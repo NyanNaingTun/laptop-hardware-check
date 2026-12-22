@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LaptopCheck Portable — Second-Hand Hardware Inspector</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">⚡</div>
+        <div>
+          <div class="brand-title">LaptopCheck</div>
+          <div class="brand-sub">USB Portable v1.0</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="overview">📊 Overview & Score</button>
+        <button class="nav-btn" data-tab="battery">🔋 Battery & Power</button>
+        <button class="nav-btn" data-tab="cpugpu">🚀 CPU & GPU Stress</button>
+        <button class="nav-btn" data-tab="ramdisk">💾 RAM & Storage</button>
+        <button class="nav-btn" data-tab="board">🔌 Board, Ports & Lock</button>
+        <button class="nav-btn" data-tab="interactive">🧪 Interactive Tests</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btnRescan" class="btn btn-primary full-width">🔄 Re-Scan Hardware</button>
+        <button id="btnExport" class="btn btn-secondary full-width" style="margin-top:8px;">🖨️ Export / Print Report</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+      <!-- Top Live Bar -->
+      <header class="topbar">
+        <div>
+          <h1 id="deviceTitle">Scanning Hardware...</h1>
+          <div id="deviceSub" class="muted">Detecting system specifications & sensors</div>
+        </div>
+        <div class="live-pills">
+          <div class="pill">CPU <strong id="liveCpu">--%</strong></div>
+          <div class="pill">TEMP <strong id="liveTemp">--°C</strong></div>
+          <div class="pill">RAM <strong id="liveRam">--%</strong></div>
+          <div class="pill">PWR <strong id="livePwr">--</strong></div>
+        </div>
+      </header>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="score-hero">
+          <div class="score-ring-wrap">
+            <svg class="score-ring" viewBox="0 0 120 120">
+              <circle class="ring-bg" cx="60" cy="60" r="52" />
+              <circle id="scoreArc" class="ring-fg" cx="60" cy="60" r="52" stroke-dasharray="326.7" stroke-dashoffset="326.7" />
+            </svg>
+            <div class="score-center">
+              <div id="overallScore" class="score-num">--</div>
+              <div id="overallGrade" class="score-grade">-</div>
+            </div>
+          </div>
+          <div class="score-info">
+            <div id="verdictBadge" class="verdict-badge">Scanning...</div>
+            <h2 id="verdictTitle">Analyzing Laptop Health</h2>
+            <p id="verdictBurmese" class="muted">Hardware များကို အလိုအလျောက် စစ်ဆေးနေပါသည်...</p>
+            <div id="scoreBreakdown" class="breakdown-grid"></div>
+          </div>
+        </div>
+
+        <div class="cards-grid" id="overviewCards"></div>
+      </section>
+
+      <!-- TAB 2: BATTERY & POWER -->
+      <section id="tab-battery" class="tab-panel">
+        <h2>🔋 Battery Life & Power Source Test</h2>
+        <div id="batteryContent" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB 3: CPU & GPU -->
+      <section id="tab-cpugpu" class="tab-panel">
+        <h2>🚀 CPU Thermal Stress & GPU 3D Performance</h2>
+        <div class="two-col">
+          <div class="card">
+            <h3>CPU Info & Stress Burst</h3>
+            <div id="cpuInfoList" class="kv-list"></div>
+            <button id="btnCpuStress" class="btn btn-primary" style="margin-top:14px;">🔥 Run CPU Stress Test (2s)</button>
+            <div id="cpuBenchResult" class="bench-out"></div>
+          </div>
+          <div class="card">
+            <h3>GPU Info & WebGL 3D FPS Benchmark</h3>
+            <div id="gpuInfoList" class="kv-list"></div>
+            <canvas id="gpuCanvas" width="420" height="180" class="gpu-canvas"></canvas>
+            <div class="row-gap">
+              <button id="btnGpuBench" class="btn btn-primary">🎮 Start 3D FPS Test</button>
+              <span id="gpuFpsOut" class="mono">FPS: --</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: RAM & STORAGE -->
+      <section id="tab-ramdisk" class="tab-panel">
+        <h2>💾 RAM Stability & Storage Bad Sector / Speed Test</h2>
+        <div class="two-col">
+          <div class="card">
+            <h3>RAM / Memory Modules</h3>
+            <div id="ramInfoList" class="kv-list"></div>
+            <button id="btnRamBench" class="btn btn-primary" style="margin-top:14px;">🧪 Run 128MB RAM Pattern Test</button>
+            <div id="ramBenchResult" class="bench-out"></div>
+          </div>
+          <div class="card">
+            <h3>Storage SMART Health & Speed</h3>
+            <div id="diskInfoList" class="kv-list"></div>
+            <button id="btnDiskBench" class="btn btn-primary" style="margin-top:14px;">⚡ Run 64MB Read/Write Speed Test</button>
+            <div id="diskBenchResult" class="bench-out"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: MOTHERBOARD, PORTS & SECURITY -->
+      <section id="tab-board" class="tab-panel">
+        <h2>🔌 Motherboard, BIOS, Network, USB & Lock Check</h2>
+        <div id="boardContent" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB 6: INTERACTIVE TESTS -->
+      <section id="tab-interactive" class="tab-panel">
+        <h2>🧪 Interactive Hardware Tests (Pass/Fail updates Overall Score)</h2>
+        <div class="interactive-grid">
+          <!-- LCD -->
+          <div class="card">
+            <div class="card-head">
+              <h3>🖥️ LCD / Dead Pixel Test</h3>
+              <div class="pf-btns" data-test="lcd">
+                <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">Click to cycle fullscreen Red, Green, Blue, White, Black, Gray. Press ESC to exit.</p>
+            <button id="btnLcdTest" class="btn btn-primary">Launch Fullscreen LCD Test</button>
+          </div>
+
+          <!-- Sound & Mic -->
+          <div class="card">
+            <div class="card-head">
+              <h3>🔊 Sound & Microphone Test</h3>
+              <div class="pf-btns" data-test="sound">
+                <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
+              </div>
+            </div>
+            <div class="row-gap" style="margin-bottom:10px;">
+              <button id="btnToneL" class="btn btn-secondary">◀ Left Speaker</button>
+              <button id="btnToneR" class="btn btn-secondary">Right Speaker ▶</button>
+              <button id="btnMicTest" class="btn btn-primary">🎤 Test Mic</button>
+            </div>
+            <div class="mic-bar-wrap"><div id="micLevel" class="mic-bar"></div></div>
+            <div id="micStatus" class="muted" style="margin-top:6px;">Mic idle</div>
+          </div>
+
+          <!-- Touchpad -->
+          <div class="card">
+            <div class="card-head">
+              <h3>🖱️ Touchpad & Mouse Test</h3>
+              <div class="pf-btns" data-test="touchpad">
+                <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
+              </div>
+            </div>
+            <div id="touchpadZone" class="test-zone">Move cursor, Left/Right Click & Scroll here</div>
+            <div id="touchpadLog" class="mono muted" style="margin-top:8px;">Waiting for input...</div>
+          </div>
+
+          <!-- Touchscreen -->
+          <div class="card">
+            <div class="card-head">
+              <h3>👆 Touchscreen Test</h3>
+              <div class="pf-btns" data-test="touchscreen">
+                <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
+              </div>
+            </div>
+            <div id="touchDetect" class="muted" style="margin-bottom:8px;">Detecting touch capability...</div>
+            <div id="touchGrid" class="touch-grid"></div>
+          </div>
+
+          <!-- Keyboard -->
+          <div class="card">
+            <div class="card-head">
+              <h3>⌨️ Keyboard Matrix Test</h3>
+              <div class="pf-btns" data-test="keyboard">
+                <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">Press any keys on the laptop keyboard to verify they register:</p>
+            <div id="kbDisplay" class="kb-display">Press keys...</div>
+            <div id="kbCount" class="mono muted" style="margin-top:8px;">Unique keys tested: 0</div>
+          </div>
+
+          <!-- Webcam -->
+          <div class="card">
+            <div class="card-head">
+              <h3>📷 Webcam Test</h3>
+              <div class="pf-btns" data-test="webcam">
+                <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
+              </div>
+            </div>
+            <video id="webcamVideo" autoplay playsinline muted class="webcam-video"></video>
+            <div class="row-gap" style="margin-top:8px;">
+              <button id="btnCamStart" class="btn btn-primary">Start Camera</button>
+              <button id="btnCamStop" class="btn btn-secondary">Stop</button>
+              <span id="camStatus" class="muted">Idle</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Fullscreen LCD Overlay -->
+  <div id="lcdOverlay" class="lcd-overlay hidden">
+    <div class="lcd-hint">Click anywhere to change color • Press ESC to exit</div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
