@@ -381,14 +381,17 @@ async function startHeatStress(durationSec) {
     if (progBar) progBar.style.width = '2%';
 
     const threads = data.state.threads;
+    const spin = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    let tick = 0;
     cpuHeatTimer = setInterval(() => {
+      tick++;
       const elapsed = Math.min(durationSec, Math.floor((Date.now() - cpuHeatStartMs) / 1000));
       const pct = Math.min(100, Math.round((elapsed / durationSec) * 100));
       if (progBar) progBar.style.width = `${pct}%`;
       const tempStr = cpuHeatLatestTemp !== null
         ? `Temp: ${cpuHeatLatestTemp}°C (Peak: ${cpuHeatPeakTemp ?? cpuHeatLatestTemp}°C)`
         : 'Reading Temp...';
-      out.textContent = `🔥 Running: ${elapsed}/${durationSec}s (${pct}%) • Load: ${cpuHeatLatestLoad || 100}% (${threads}T) • ${tempStr}`;
+      out.innerHTML = `<span style="color:#10b981;font-weight:700">${spin[tick % spin.length]} ACTIVE</span> • ${elapsed}/${durationSec}s (${pct}%) • Load: ${cpuHeatLatestLoad || 100}% (${threads}T) • ${tempStr}`;
       if (elapsed >= durationSec) {
         finishCpuHeatStress(false);
       }
@@ -400,18 +403,19 @@ async function startHeatStress(durationSec) {
 
 document.getElementById('btnHeat30')?.addEventListener('click', () => startHeatStress(30));
 document.getElementById('btnHeat60')?.addEventListener('click', () => startHeatStress(60));
+document.getElementById('btnHeat120')?.addEventListener('click', () => startHeatStress(120));
 document.getElementById('btnHeatStop')?.addEventListener('click', async () => {
   await fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
   finishCpuHeatStress(true);
 });
 
-// --- FurMark-Style 3D WebGL GPU Stress Test (30s Auto-Benchmark + Verdict) ---
+// --- FurMark-Style 3D WebGL GPU Stress Test (30s/60s/120s + Throttling Check) ---
 let latestGpuTemp = null;
 let peakGpuTemp = null;
 let latestGpuLoad = null;
 let gpuStartMs = 0;
 let gpuFpsSamples = [];
-const GPU_BENCH_DURATION_SEC = 30;
+let gpuBenchDurationSec = 60;
 
 function stopGpuBench(completed = false) {
   if (gpuAnimId) {
@@ -421,23 +425,35 @@ function stopGpuBench(completed = false) {
     const progWrap = document.getElementById('gpuProgWrap');
     const progBar = document.getElementById('gpuProgBar');
     const fpsOut = document.getElementById('gpuFpsOut');
-    if (btn) btn.textContent = '🔥 Start 30s GPU Stress';
+    if (btn) btn.textContent = '🔥 Start GPU Stress';
     if (progBar) progBar.style.width = '100%';
     setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
 
     if (gpuFpsSamples.length > 0 && fpsOut) {
       const avgFps = Math.round(gpuFpsSamples.reduce((a, b) => a + b, 0) / gpuFpsSamples.length);
       const minFps = Math.min(...gpuFpsSamples);
+      const n = Math.min(5, Math.max(1, Math.floor(gpuFpsSamples.length / 3)));
+      const startAvg = Math.round(gpuFpsSamples.slice(0, n).reduce((a, b) => a + b, 0) / n);
+      const endAvg = Math.round(gpuFpsSamples.slice(-n).reduce((a, b) => a + b, 0) / n);
+      const dropPct = startAvg > 0 ? Math.round(((startAvg - endAvg) / startAvg) * 100) : 0;
+      const throttled = gpuFpsSamples.length >= 10 && dropPct > 20;
+
       const tempOk = peakGpuTemp === null || peakGpuTemp < 85;
       const fpsOk = avgFps >= 30;
-      const verdict = (tempOk && fpsOk)
-        ? { color: '#10b981', text: '✅ PASS — GPU Healthy & Stable • ကောင်းမွန်ပါတယ်' }
-        : (!tempOk)
-          ? { color: '#ef4444', text: '❌ FAIL — GPU Overheating (>85°C) • အပူလွန်နေပါတယ်' }
-          : { color: '#f59e0b', text: '⚠️ WARN — Low 3D FPS (Integrated / Weak GPU)' };
+      let verdict;
+      if (!tempOk) {
+        verdict = { color: '#ef4444', text: '❌ FAIL — GPU Overheating (>85°C) • အပူလွန်နေပါတယ်' };
+      } else if (throttled) {
+        verdict = { color: '#f59e0b', text: `⚠️ WARN — FPS Throttling (-${dropPct}%) • အပူကြောင့် FPS ကျသွားတယ်` };
+      } else if (!fpsOk) {
+        verdict = { color: '#f59e0b', text: '⚠️ WARN — Low 3D FPS (Integrated / Weak GPU)' };
+      } else {
+        verdict = { color: '#10b981', text: '✅ PASS — GPU Healthy & Stable (No Throttling) • ကောင်းမွန်ပါတယ်' };
+      }
       const tempSummary = peakGpuTemp !== null ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
-      const prefix = completed ? 'Finished (30s)' : 'Stopped';
-      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Min: ${minFps} FPS)${tempSummary}</span>`;
+      const throttleStr = gpuFpsSamples.length >= 10 ? ` • Start ${startAvg} → End ${endAvg} FPS` : '';
+      const prefix = completed ? `Finished (${gpuBenchDurationSec}s)` : 'Stopped';
+      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Min: ${minFps})${throttleStr}${tempSummary}</span>`;
     }
   }
 }
@@ -451,6 +467,7 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     stopGpuBench(false);
     return;
   }
+  gpuBenchDurationSec = Number(document.getElementById('gpuDuration')?.value || 60);
   peakGpuTemp = latestGpuTemp;
   gpuFpsSamples = [];
   gpuStartMs = performance.now();
@@ -556,7 +573,7 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
 
     function glLoop(now) {
       const elapsedSec = (now - gpuStartMs) / 1000;
-      const pct = Math.min(100, Math.round((elapsedSec / GPU_BENCH_DURATION_SEC) * 100));
+      const pct = Math.min(100, Math.round((elapsedSec / gpuBenchDurationSec) * 100));
       if (progBar) progBar.style.width = `${pct}%`;
 
       const intensity = Number(document.getElementById('gpuIntensity')?.value || 2);
@@ -574,11 +591,11 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
         gpuFpsSamples.push(frames);
         const tempStr = latestGpuTemp !== null ? ` • Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
         const loadStr = latestGpuLoad !== null ? ` • Load: ${latestGpuLoad}%` : '';
-        fpsOut.textContent = `🔥 ${Math.min(GPU_BENCH_DURATION_SEC, Math.floor(elapsedSec))}/${GPU_BENCH_DURATION_SEC}s (${pct}%) • FPS: ${frames}${tempStr}${loadStr}`;
+        fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • FPS: ${frames}${tempStr}${loadStr}`;
         frames = 0;
         lastSec = now;
       }
-      if (elapsedSec >= GPU_BENCH_DURATION_SEC) {
+      if (elapsedSec >= gpuBenchDurationSec) {
         stopGpuBench(true);
         return;
       }
@@ -593,7 +610,7 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
   let angle = 0;
   function loop(now) {
     const elapsedSec = (now - gpuStartMs) / 1000;
-    const pct = Math.min(100, Math.round((elapsedSec / GPU_BENCH_DURATION_SEC) * 100));
+    const pct = Math.min(100, Math.round((elapsedSec / gpuBenchDurationSec) * 100));
     if (progBar) progBar.style.width = `${pct}%`;
     ctx.fillStyle = 'rgba(5, 8, 17, 0.25)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);

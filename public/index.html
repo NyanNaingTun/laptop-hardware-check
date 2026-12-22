@@ -89,27 +89,33 @@
             <div id="cpuInfoList" class="kv-list"></div>
             <div class="row-gap" style="margin-top:14px;">
               <button id="btnCpuStress" class="btn btn-primary">⚡ Quick Bench (3s)</button>
-              <button id="btnHeat30" class="btn btn-secondary">🌡️ Heat Stress 30s</button>
+              <button id="btnHeat30" class="btn btn-secondary">🌡️ 30s</button>
               <button id="btnHeat60" class="btn btn-secondary">🌡️ 60s</button>
-              <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop Stress</button>
+              <button id="btnHeat120" class="btn btn-secondary">🌡️ 120s</button>
+              <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop</button>
             </div>
             <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
-            <div id="cpuBenchResult" class="bench-out">Ready — Run Quick Bench or 30s/60s Heat Stress Test</div>
+            <div id="cpuBenchResult" class="bench-out">Ready — Run Quick Bench or 30s / 60s / 120s Heat Stress Test</div>
           </div>
           <div class="card">
-            <h3>🎮 GPU 3D Stress Test (30s Auto-Benchmark)</h3>
+            <h3>🎮 GPU 3D Stress & Thermal Test</h3>
             <div id="gpuInfoList" class="kv-list"></div>
             <canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas>
             <div class="row-gap">
-              <button id="btnGpuBench" class="btn btn-primary">🔥 Start 30s GPU Stress</button>
+              <button id="btnGpuBench" class="btn btn-primary">🔥 Start GPU Stress</button>
+              <select id="gpuDuration" class="btn btn-secondary" style="padding:8px 10px;">
+                <option value="30">30s (Quick)</option>
+                <option value="60" selected>60s (Thermal)</option>
+                <option value="120">120s (Burn-in)</option>
+              </select>
               <select id="gpuIntensity" class="btn btn-secondary" style="padding:8px 10px;">
-                <option value="1">Normal Load</option>
-                <option value="2" selected>Heavy Stress (RTX/Gaming)</option>
+                <option value="1">Normal (Office/iGPU)</option>
+                <option value="2" selected>Heavy (Gaming/RTX)</option>
                 <option value="3">Extreme Burn-in</option>
               </select>
             </div>
             <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
-            <div id="gpuFpsOut" class="bench-out">Idle — Click "Start 30s GPU Stress" to test GPU Performance & Heat</div>
+            <div id="gpuFpsOut" class="bench-out">Idle — Select Duration (30s/60s/120s) & Load, then click Start</div>
           </div>
         </div>
       </section>
