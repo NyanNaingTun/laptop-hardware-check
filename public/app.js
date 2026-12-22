@@ -867,11 +867,11 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     frames++;
     if (now - lastSec >= 1000) {
       gpuFpsSamples.push(frames);
-      fpsOut.textContent = `🔥 ${Math.min(GPU_BENCH_DURATION_SEC, Math.floor(elapsedSec))}/${GPU_BENCH_DURATION_SEC}s (${pct}%) • FPS: ${frames} (2D)`;
+      fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • FPS: ${frames} (2D)`;
       frames = 0;
       lastSec = now;
     }
-    if (elapsedSec >= GPU_BENCH_DURATION_SEC) {
+    if (elapsedSec >= gpuBenchDurationSec) {
       stopGpuBench(true);
       return;
     }
@@ -923,19 +923,46 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Stereo Speaker Test
+// Stereo Speaker Test — Full Do-Re-Mi-Fa-Sol-La-Ti-Do Scale
+const SCALE_NOTES = [
+  { name: 'Do', freq: 261.63 },
+  { name: 'Re', freq: 293.66 },
+  { name: 'Mi', freq: 329.63 },
+  { name: 'Fa', freq: 349.23 },
+  { name: 'Sol', freq: 392.00 },
+  { name: 'La', freq: 440.00 },
+  { name: 'Ti', freq: 493.88 },
+  { name: 'Do', freq: 523.25 }
+];
+
 function playTone(panValue) {
   audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-  const osc = audioCtx.createOscillator();
-  const panner = audioCtx.createStereoPanner();
-  const gain = audioCtx.createGain();
-  osc.type = 'sine';
-  osc.frequency.value = panValue < 0 ? 440 : 587;
-  panner.pan.value = panValue;
-  gain.gain.value = 0.2;
-  osc.connect(panner).connect(gain).connect(audioCtx.destination);
-  osc.start();
-  setTimeout(() => osc.stop(), 600);
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const sideLabel = panValue < 0 ? '◀ Left Speaker' : panValue > 0 ? 'Right Speaker ▶' : 'Stereo';
+  const statusEl = document.getElementById('micStatus');
+  if (statusEl) statusEl.textContent = `🔊 ${sideLabel}: Playing Do - Re - Mi - Fa - Sol - La - Ti - Do`;
+
+  const now = audioCtx.currentTime;
+  const noteDur = 0.24;
+  const gap = 0.04;
+
+  SCALE_NOTES.forEach((note, idx) => {
+    const start = now + idx * (noteDur + gap);
+    const osc = audioCtx.createOscillator();
+    const panner = audioCtx.createStereoPanner();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(note.freq, start);
+    panner.pan.setValueAtTime(panValue, start);
+
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(0.28, start + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + noteDur);
+
+    osc.connect(panner).connect(gain).connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + noteDur + 0.02);
+  });
 }
 document.getElementById('btnToneL').addEventListener('click', () => playTone(-1));
 document.getElementById('btnToneR').addEventListener('click', () => playTone(1));
