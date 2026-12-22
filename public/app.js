@@ -329,11 +329,45 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
   }
 });
 
-// --- Sustained CPU Heat Stress (30s / 60s) ---
+// --- Sustained CPU Heat Stress (30s / 60s) with smooth 1s progress bar & verdict ---
+let cpuHeatTimer = null;
+let cpuHeatStartMs = 0;
+let cpuHeatDurSec = 0;
+let cpuHeatPeakTemp = null;
+let cpuHeatLatestTemp = null;
+let cpuHeatLatestLoad = 0;
+
+function getThermalVerdict(peakC, label = 'Cooling') {
+  if (peakC === null) return { color: '#f59e0b', text: `⚠️ PASS (Load OK) — Temp sensor N/A` };
+  if (peakC < 80) return { color: '#10b981', text: `✅ PASS — Excellent ${label} (Peak ${peakC}°C < 80°C) • ကောင်းမွန်ပါတယ်` };
+  if (peakC <= 90) return { color: '#f59e0b', text: `⚠️ WARN — Warm (Peak ${peakC}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
+  return { color: '#ef4444', text: `❌ FAIL — Overheating! (Peak ${peakC}°C > 90°C) • အပူလွန်နေပါတယ်` };
+}
+
+function finishCpuHeatStress(stoppedManually = false) {
+  if (cpuHeatTimer) { clearInterval(cpuHeatTimer); cpuHeatTimer = null; }
+  const stopBtn = document.getElementById('btnHeatStop');
+  const progWrap = document.getElementById('cpuProgWrap');
+  const progBar = document.getElementById('cpuProgBar');
+  const out = document.getElementById('cpuBenchResult');
+  if (stopBtn) stopBtn.style.display = 'none';
+  if (progBar) progBar.style.width = '100%';
+  setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+  const v = getThermalVerdict(cpuHeatPeakTemp, 'CPU Cooling');
+  const prefix = stoppedManually ? '⏹ Stopped Early • ' : `Finished (${cpuHeatDurSec}s) • `;
+  if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span>`;
+}
+
 async function startHeatStress(durationSec) {
   const out = document.getElementById('cpuBenchResult');
   const stopBtn = document.getElementById('btnHeatStop');
-  out.textContent = `🔥 Starting ${durationSec}s Multi-Core Heat Stress Test...`;
+  const progWrap = document.getElementById('cpuProgWrap');
+  const progBar = document.getElementById('cpuProgBar');
+  if (cpuHeatTimer) clearInterval(cpuHeatTimer);
+  cpuHeatPeakTemp = cpuHeatLatestTemp;
+  cpuHeatDurSec = durationSec;
+  cpuHeatStartMs = Date.now();
+  out.textContent = `🔥 Starting ${durationSec}s Multi-Core Heat Stress...`;
   try {
     const resp = await fetch('/api/stress/cpu/start', {
       method: 'POST',
@@ -343,7 +377,22 @@ async function startHeatStress(durationSec) {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
     stopBtn.style.display = 'inline-block';
-    out.textContent = `🔥 Heat Stress Running (${data.state.threads} threads, 0/${durationSec}s)... Watching CPU Load & Temp`;
+    if (progWrap) progWrap.style.display = 'block';
+    if (progBar) progBar.style.width = '2%';
+
+    const threads = data.state.threads;
+    cpuHeatTimer = setInterval(() => {
+      const elapsed = Math.min(durationSec, Math.floor((Date.now() - cpuHeatStartMs) / 1000));
+      const pct = Math.min(100, Math.round((elapsed / durationSec) * 100));
+      if (progBar) progBar.style.width = `${pct}%`;
+      const tempStr = cpuHeatLatestTemp !== null
+        ? `Temp: ${cpuHeatLatestTemp}°C (Peak: ${cpuHeatPeakTemp ?? cpuHeatLatestTemp}°C)`
+        : 'Reading Temp...';
+      out.textContent = `🔥 Running: ${elapsed}/${durationSec}s (${pct}%) • Load: ${cpuHeatLatestLoad || 100}% (${threads}T) • ${tempStr}`;
+      if (elapsed >= durationSec) {
+        finishCpuHeatStress(false);
+      }
+    }, 1000);
   } catch (err) {
     out.textContent = `Heat stress failed: ${err.message}`;
   }
@@ -353,33 +402,62 @@ document.getElementById('btnHeat30')?.addEventListener('click', () => startHeatS
 document.getElementById('btnHeat60')?.addEventListener('click', () => startHeatStress(60));
 document.getElementById('btnHeatStop')?.addEventListener('click', async () => {
   await fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
-  document.getElementById('btnHeatStop').style.display = 'none';
-  document.getElementById('cpuBenchResult').textContent = '⏹ CPU Heat Stress Stopped.';
+  finishCpuHeatStress(true);
 });
 
-// --- FurMark-Style 3D WebGL GPU Stress Test ---
+// --- FurMark-Style 3D WebGL GPU Stress Test (30s Auto-Benchmark + Verdict) ---
 let latestGpuTemp = null;
 let peakGpuTemp = null;
 let latestGpuLoad = null;
+let gpuStartMs = 0;
+let gpuFpsSamples = [];
+const GPU_BENCH_DURATION_SEC = 30;
 
-function stopGpuBench() {
+function stopGpuBench(completed = false) {
   if (gpuAnimId) {
     cancelAnimationFrame(gpuAnimId);
     gpuAnimId = null;
     const btn = document.getElementById('btnGpuBench');
-    if (btn) btn.textContent = '🔥 Start 3D GPU Stress';
+    const progWrap = document.getElementById('gpuProgWrap');
+    const progBar = document.getElementById('gpuProgBar');
+    const fpsOut = document.getElementById('gpuFpsOut');
+    if (btn) btn.textContent = '🔥 Start 30s GPU Stress';
+    if (progBar) progBar.style.width = '100%';
+    setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+
+    if (gpuFpsSamples.length > 0 && fpsOut) {
+      const avgFps = Math.round(gpuFpsSamples.reduce((a, b) => a + b, 0) / gpuFpsSamples.length);
+      const minFps = Math.min(...gpuFpsSamples);
+      const tempOk = peakGpuTemp === null || peakGpuTemp < 85;
+      const fpsOk = avgFps >= 30;
+      const verdict = (tempOk && fpsOk)
+        ? { color: '#10b981', text: '✅ PASS — GPU Healthy & Stable • ကောင်းမွန်ပါတယ်' }
+        : (!tempOk)
+          ? { color: '#ef4444', text: '❌ FAIL — GPU Overheating (>85°C) • အပူလွန်နေပါတယ်' }
+          : { color: '#f59e0b', text: '⚠️ WARN — Low 3D FPS (Integrated / Weak GPU)' };
+      const tempSummary = peakGpuTemp !== null ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
+      const prefix = completed ? 'Finished (30s)' : 'Stopped';
+      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Min: ${minFps} FPS)${tempSummary}</span>`;
+    }
   }
 }
 
 document.getElementById('btnGpuBench').addEventListener('click', () => {
   const btn = document.getElementById('btnGpuBench');
   const fpsOut = document.getElementById('gpuFpsOut');
+  const progWrap = document.getElementById('gpuProgWrap');
+  const progBar = document.getElementById('gpuProgBar');
   if (gpuAnimId) {
-    stopGpuBench();
+    stopGpuBench(false);
     return;
   }
   peakGpuTemp = latestGpuTemp;
-  btn.textContent = '⏹ Stop 3D GPU Stress';
+  gpuFpsSamples = [];
+  gpuStartMs = performance.now();
+  btn.textContent = '⏹ Stop GPU Stress';
+  if (progWrap) progWrap.style.display = 'block';
+  if (progBar) progBar.style.width = '2%';
+
   const canvas = document.getElementById('gpuCanvas');
   const gl = canvas.getContext('webgl', { powerPreference: 'high-performance', antialias: false })
     || canvas.getContext('experimental-webgl', { powerPreference: 'high-performance' });
@@ -400,7 +478,6 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
         gl_Position = vec4(aPos, 0.0, 1.0);
       }
     `;
-    // FurMark-style spinning glowing 3D furry torus + plasma tunnel raymarcher
     const fsSrc = `
       precision highp float;
       varying vec2 vUv;
@@ -440,12 +517,10 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
           t += d * 0.65;
         }
 
-        // Background tunnel plasma
         float bg = 0.5 + 0.5 * sin(length(uv) * 10.0 - uTime * 4.0 + atan(uv.y, uv.x) * 4.0);
         vec3 col = mix(vec3(0.04, 0.05, 0.14), vec3(0.18, 0.06, 0.25), bg);
 
         if (hit) {
-          vec3 p = ro + rd * t;
           float shade = 1.0 - t / 6.5;
           vec3 fire = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.88, 0.2), clamp(shade * 1.4, 0.0, 1.0));
           col = fire * (0.45 + 0.8 * shade);
@@ -478,14 +553,17 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     const uTime = gl.getUniformLocation(prog, 'uTime');
     const uRes = gl.getUniformLocation(prog, 'uRes');
     const uSteps = gl.getUniformLocation(prog, 'uSteps');
-    const startMs = performance.now();
 
     function glLoop(now) {
+      const elapsedSec = (now - gpuStartMs) / 1000;
+      const pct = Math.min(100, Math.round((elapsedSec / GPU_BENCH_DURATION_SEC) * 100));
+      if (progBar) progBar.style.width = `${pct}%`;
+
       const intensity = Number(document.getElementById('gpuIntensity')?.value || 2);
       const steps = intensity === 1 ? 36 : intensity === 2 ? 68 : 96;
       const passes = intensity === 3 ? 3 : intensity === 2 ? 2 : 1;
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform1f(uTime, (now - startMs) / 1000);
+      gl.uniform1f(uTime, elapsedSec);
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform1f(uSteps, steps);
       for (let p = 0; p < passes; p++) {
@@ -493,11 +571,16 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
       }
       frames++;
       if (now - lastSec >= 1000) {
-        const tempStr = latestGpuTemp !== null ? ` • GPU Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
+        gpuFpsSamples.push(frames);
+        const tempStr = latestGpuTemp !== null ? ` • Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
         const loadStr = latestGpuLoad !== null ? ` • Load: ${latestGpuLoad}%` : '';
-        fpsOut.textContent = `FPS: ${frames}${tempStr}${loadStr} • ${renderer}`;
+        fpsOut.textContent = `🔥 ${Math.min(GPU_BENCH_DURATION_SEC, Math.floor(elapsedSec))}/${GPU_BENCH_DURATION_SEC}s (${pct}%) • FPS: ${frames}${tempStr}${loadStr}`;
         frames = 0;
         lastSec = now;
+      }
+      if (elapsedSec >= GPU_BENCH_DURATION_SEC) {
+        stopGpuBench(true);
+        return;
       }
       gpuAnimId = requestAnimationFrame(glLoop);
     }
@@ -509,6 +592,9 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
   const ctx = canvas.getContext('2d');
   let angle = 0;
   function loop(now) {
+    const elapsedSec = (now - gpuStartMs) / 1000;
+    const pct = Math.min(100, Math.round((elapsedSec / GPU_BENCH_DURATION_SEC) * 100));
+    if (progBar) progBar.style.width = `${pct}%`;
     ctx.fillStyle = 'rgba(5, 8, 17, 0.25)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     angle += 0.05;
@@ -520,9 +606,14 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     }
     frames++;
     if (now - lastSec >= 1000) {
-      fpsOut.textContent = `FPS: ${frames} • 2D Canvas Fallback`;
+      gpuFpsSamples.push(frames);
+      fpsOut.textContent = `🔥 ${Math.min(GPU_BENCH_DURATION_SEC, Math.floor(elapsedSec))}/${GPU_BENCH_DURATION_SEC}s (${pct}%) • FPS: ${frames} (2D)`;
       frames = 0;
       lastSec = now;
+    }
+    if (elapsedSec >= GPU_BENCH_DURATION_SEC) {
+      stopGpuBench(true);
+      return;
     }
     gpuAnimId = requestAnimationFrame(loop);
   }
@@ -675,27 +766,18 @@ socket.on('hardware:live', (t) => {
   document.getElementById('liveRam').textContent = `${t.memUsedPercent}%`;
   document.getElementById('livePwr').textContent = t.acConnected ? 'AC' : (t.batteryPercent !== null ? `${t.batteryPercent}%` : 'AC');
 
+  cpuHeatLatestLoad = t.cpuLoad || 0;
+  if (typeof t.cpuTemp === 'number') {
+    cpuHeatLatestTemp = t.cpuTemp;
+    if (cpuHeatTimer && (cpuHeatPeakTemp === null || t.cpuTemp > cpuHeatPeakTemp)) {
+      cpuHeatPeakTemp = t.cpuTemp;
+    }
+  }
   if (typeof t.gpuTemp === 'number') {
     latestGpuTemp = t.gpuTemp;
     if (peakGpuTemp === null || t.gpuTemp > peakGpuTemp) peakGpuTemp = t.gpuTemp;
   }
   if (typeof t.gpuLoad === 'number') latestGpuLoad = t.gpuLoad;
-
-  if (t.cpuStress) {
-    const stopBtn = document.getElementById('btnHeatStop');
-    const out = document.getElementById('cpuBenchResult');
-    if (t.cpuStress.running) {
-      if (stopBtn) stopBtn.style.display = 'inline-block';
-      const tempLabel = t.cpuTemp !== null
-        ? `${t.cpuTemp}°C (Peak: ${t.cpuStress.peakTempC ?? t.cpuTemp}°C — ${(t.cpuStress.peakTempC ?? t.cpuTemp) > 90 ? 'OVERHEATING!' : (t.cpuStress.peakTempC ?? t.cpuTemp) >= 80 ? 'Warm' : 'Cool'})`
-        : 'Temp Sensor N/A';
-      if (out) out.textContent = `🔥 Heat Stress: ${t.cpuStress.elapsedSec}/${t.cpuStress.durationSec}s • Load: ${t.cpuLoad}% (${t.cpuStress.threads}T) • ${tempLabel}`;
-    } else if (stopBtn && stopBtn.style.display !== 'none') {
-      stopBtn.style.display = 'none';
-      const peakStr = t.cpuStress.peakTempC !== null ? ` • Peak Temp: ${t.cpuStress.peakTempC}°C` : '';
-      if (out) out.textContent = `✅ Heat Stress Finished (${t.cpuStress.durationSec}s)${peakStr}`;
-    }
-  }
 });
 
 // Initial Hardware Scan
