@@ -608,6 +608,39 @@ let gpuFpsSamples = [];
 let gpuBenchDurationSec = 60;
 let gpuActiveTarget = 'high-performance';
 
+let gpuActiveRenderer = '';
+
+function getGpuTierExpectedFps(rendererName, isIgpu) {
+  const name = (rendererName || '').toLowerCase();
+  // Detect screen refresh rate (default 60Hz) for VSync-aware cap
+  const rawHz = currentScan?.graphics?.displays?.[0]?.refreshRate || '60 Hz';
+  const screenHz = parseInt(rawHz, 10) || 60;
+  const vsyncCap = Math.round(screenHz * 0.85);
+
+  let tierName = 'Standard GPU';
+  let rawExpected = isIgpu ? 15 : 45;
+
+  if (/rtx\s*(40[789]0|50[789]0|30[789]0)|rx\s*(68|69|78|79)\d\d/i.test(name)) {
+    tierName = 'Tier 1 (High-End Gaming)';
+    rawExpected = 110;
+  } else if (/rtx\s*(40[56]0|50[56]0|30[56]0|20[678]0)|rx\s*(66|67|76|77)\d\d/i.test(name)) {
+    tierName = 'Tier 2 (Mid-Range Gaming)';
+    rawExpected = 75;
+  } else if (/gtx\s*16[56]0|rtx\s*2050|mx\s*[45]50|quadro|rtx\s*a\d+|rx\s*(55|56|65)\d\d/i.test(name)) {
+    tierName = 'Tier 3 (Entry Gaming / Pro)';
+    rawExpected = 45;
+  } else if (/iris\s*xe|arc|radeon.*(680m|780m|880m|890m|vega)/i.test(name)) {
+    tierName = 'Tier 4 (Modern iGPU)';
+    rawExpected = 25;
+  } else if (/uhd|hd\s*graphics|intel|integrated/i.test(name) || isIgpu) {
+    tierName = 'Tier 5 (Basic iGPU)';
+    rawExpected = 12;
+  }
+
+  const expectedFps = Math.min(rawExpected, vsyncCap);
+  return { tierName, expectedFps, screenHz };
+}
+
 function stopGpuBench(completed = false) {
   if (gpuAnimId) {
     cancelAnimationFrame(gpuAnimId);
@@ -630,27 +663,35 @@ function stopGpuBench(completed = false) {
       const throttled = gpuFpsSamples.length >= 10 && dropPct > 20;
 
       const isIgpu = gpuActiveTarget === 'low-power';
-      const fpsPassThreshold = isIgpu ? 15 : 45;
       const targetLabel = isIgpu ? 'Built-in (iGPU)' : 'Add-on (dGPU)';
+      const { tierName, expectedFps, screenHz } = getGpuTierExpectedFps(gpuActiveRenderer, isIgpu);
+      const onBattery = currentScan?.battery?.hasBattery && !currentScan?.battery?.acConnected;
       const tempOk = isIgpu || peakGpuTemp === null || peakGpuTemp < 85;
-      const fpsOk = avgFps >= fpsPassThreshold;
+      const tempWarn = !isIgpu && peakGpuTemp !== null && peakGpuTemp >= 85 && peakGpuTemp <= 90;
+      const tempFail = !isIgpu && peakGpuTemp !== null && peakGpuTemp > 90;
+      const fpsOk = avgFps >= expectedFps;
+
       let verdict;
-      if (!tempOk) {
-        verdict = { color: '#ef4444', text: '❌ FAIL — GPU Overheating (>85°C) • အပူလွန်နေပါတယ်' };
+      if (tempFail) {
+        verdict = { color: '#ef4444', text: `❌ FAIL — GPU Overheating (${peakGpuTemp}°C > 90°C) • အပူလွန်နေပါတယ်` };
       } else if (throttled) {
         verdict = { color: '#f59e0b', text: `⚠️ WARN — FPS Throttling (-${dropPct}%) • အပူကြောင့် FPS ကျသွားတယ်` };
+      } else if (tempWarn) {
+        verdict = { color: '#f59e0b', text: `⚠️ WARN — GPU Warm (${peakGpuTemp}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
       } else if (!fpsOk) {
-        verdict = { color: '#f59e0b', text: `⚠️ WARN — Low FPS for ${targetLabel} (<${fpsPassThreshold} FPS)` };
+        const batHint = onBattery ? ' (On Battery — Plug in Charger!)' : ' (Check Driver / Power)';
+        verdict = { color: '#f59e0b', text: `⚠️ WARN — Below Expected for ${tierName} (<${expectedFps} FPS @ ${screenHz}Hz)${batHint}` };
       } else {
-        verdict = { color: '#10b981', text: `✅ PASS — ${targetLabel} Healthy & Stable • ကောင်းမွန်ပါတယ်` };
+        verdict = { color: '#10b981', text: `✅ PASS — ${targetLabel} Healthy & Above Expected (${tierName}) • ကောင်းမွန်ပါတယ်` };
       }
       const tempSummary = (!isIgpu && peakGpuTemp !== null) ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
       const throttleStr = gpuFpsSamples.length >= 10 ? ` • Start ${startAvg} → End ${endAvg} FPS` : '';
+      const batNote = onBattery ? ' • ⚡ On Battery' : '';
       const prefix = completed ? `Finished (${gpuBenchDurationSec}s)` : 'Stopped';
-      const summaryLine = `${prefix}: ${verdict.text} | Avg: ${avgFps} FPS (Min: ${minFps})${throttleStr}${tempSummary}`;
+      const summaryLine = `${prefix}: ${verdict.text} | Avg: ${avgFps} FPS (Expected ≥${expectedFps}, Min: ${minFps})${throttleStr}${tempSummary}${batNote}`;
       if (isIgpu) sessionResults.gpuIgpu = summaryLine;
       else sessionResults.gpuDgpu = summaryLine;
-      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Min: ${minFps})${throttleStr}${tempSummary}</span>`;
+      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Expected ≥${expectedFps} @ ${screenHz}Hz, Min: ${minFps})${throttleStr}${tempSummary}${batNote}</span>`;
     }
   }
 }
@@ -687,6 +728,7 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     let renderer = 'WebGL (High-Performance)';
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg) renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || renderer;
+    gpuActiveRenderer = renderer;
 
     const vsSrc = `
       attribute vec2 aPos;
