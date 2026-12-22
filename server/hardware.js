@@ -398,20 +398,78 @@ async function runFullScan() {
   return scanData;
 }
 
+let activeThermalWorkers = [];
+let thermalStressState = { running: false, startedAt: 0, durationSec: 0, peakTempC: null, threads: 0 };
+
+function stopCpuThermalStress() {
+  for (const w of activeThermalWorkers) {
+    try { w.terminate(); } catch (_) {}
+  }
+  activeThermalWorkers = [];
+  thermalStressState.running = false;
+  return { ...thermalStressState };
+}
+
+function startCpuThermalStress(durationSec = 30) {
+  stopCpuThermalStress();
+  const safeDur = Math.min(Math.max(Number(durationSec) || 30, 5), 300);
+  const threads = Math.min(os.cpus().length || 1, 16);
+  const workerCode = `
+    while (true) {
+      let x = 0;
+      for (let i = 0; i < 500000; i++) x += Math.sqrt(i * 1.234567);
+    }
+  `;
+  thermalStressState = {
+    running: true,
+    startedAt: Date.now(),
+    durationSec: safeDur,
+    peakTempC: null,
+    threads
+  };
+  for (let i = 0; i < threads; i++) {
+    const w = new Worker(workerCode, { eval: true });
+    activeThermalWorkers.push(w);
+  }
+  setTimeout(() => {
+    if (thermalStressState.running && Date.now() - thermalStressState.startedAt >= safeDur * 1000 - 200) {
+      stopCpuThermalStress();
+    }
+  }, safeDur * 1000);
+  return { ...thermalStressState };
+}
+
 async function getLiveTelemetry() {
-  const [cpuLoad, cpuTemp, mem, battery] = await Promise.all([
+  const [cpuLoad, cpuTemp, mem, battery, dgpu] = await Promise.all([
     si.currentLoad().catch(() => ({})),
     si.cpuTemperature().catch(() => ({})),
     si.mem().catch(() => ({})),
-    si.battery().catch(() => ({}))
+    si.battery().catch(() => ({})),
+    getNvidiaDgpuTelemetry().catch(() => [])
   ]);
+  const mainCpuTemp = cpuTemp.main > 0 ? Math.round(cpuTemp.main) : null;
+  if (thermalStressState.running && mainCpuTemp !== null) {
+    if (thermalStressState.peakTempC === null || mainCpuTemp > thermalStressState.peakTempC) {
+      thermalStressState.peakTempC = mainCpuTemp;
+    }
+  }
+  const primaryDgpu = dgpu && dgpu.length ? dgpu[0] : null;
   return {
     cpuLoad: Math.round(cpuLoad.currentLoad || 0),
-    cpuTemp: cpuTemp.main > 0 ? Math.round(cpuTemp.main) : null,
+    cpuTemp: mainCpuTemp,
+    gpuTemp: primaryDgpu?.tempC ?? null,
+    gpuLoad: primaryDgpu?.utilPercent ?? null,
     memUsedPercent: mem.total ? Math.round((mem.active / mem.total) * 100) : 0,
     batteryPercent: battery.percent ?? null,
     acConnected: Boolean(battery.acConnected),
     isCharging: Boolean(battery.isCharging),
+    cpuStress: {
+      running: thermalStressState.running,
+      elapsedSec: thermalStressState.running ? Math.floor((Date.now() - thermalStressState.startedAt) / 1000) : 0,
+      durationSec: thermalStressState.durationSec,
+      peakTempC: thermalStressState.peakTempC,
+      threads: thermalStressState.threads
+    },
     timestamp: Date.now()
   };
 }
@@ -560,5 +618,7 @@ module.exports = {
   runDiskBenchmark,
   runRamTest,
   runCpuStress,
+  startCpuThermalStress,
+  stopCpuThermalStress,
   calculateOverallScore
 };

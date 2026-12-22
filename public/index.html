@@ -82,22 +82,32 @@
 
       <!-- TAB 3: CPU & GPU -->
       <section id="tab-cpugpu" class="tab-panel">
-        <h2>🚀 CPU Thermal Stress & GPU 3D Performance</h2>
+        <h2>🚀 CPU Thermal Stress & GPU 3D Stress Test</h2>
         <div class="two-col">
           <div class="card">
-            <h3>CPU Info & Stress Burst</h3>
+            <h3>🔥 CPU Benchmark & Heat Stress Test</h3>
             <div id="cpuInfoList" class="kv-list"></div>
-            <button id="btnCpuStress" class="btn btn-primary" style="margin-top:14px;">🔥 Run CPU Stress Test (2s)</button>
-            <div id="cpuBenchResult" class="bench-out"></div>
+            <div class="row-gap" style="margin-top:14px;">
+              <button id="btnCpuStress" class="btn btn-primary">⚡ Quick Bench (3s)</button>
+              <button id="btnHeat30" class="btn btn-secondary">🌡️ Heat Stress 30s</button>
+              <button id="btnHeat60" class="btn btn-secondary">🌡️ 60s</button>
+              <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop Stress</button>
+            </div>
+            <div id="cpuBenchResult" class="bench-out">Ready — Run Quick Bench or 30s/60s Heat Stress Test</div>
           </div>
           <div class="card">
-            <h3>GPU Info & WebGL 3D FPS Benchmark</h3>
+            <h3>🎮 GPU 3D Stress Test (FurMark-Style WebGL)</h3>
             <div id="gpuInfoList" class="kv-list"></div>
-            <canvas id="gpuCanvas" width="420" height="180" class="gpu-canvas"></canvas>
+            <canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas>
             <div class="row-gap">
-              <button id="btnGpuBench" class="btn btn-primary">🎮 Start 3D FPS Test</button>
-              <span id="gpuFpsOut" class="mono">FPS: --</span>
+              <button id="btnGpuBench" class="btn btn-primary">🔥 Start 3D GPU Stress</button>
+              <select id="gpuIntensity" class="btn btn-secondary" style="padding:8px 10px;">
+                <option value="1">Normal Load</option>
+                <option value="2" selected>Heavy Stress (RTX/Gaming)</option>
+                <option value="3">Extreme Burn-in</option>
+              </select>
             </div>
+            <div id="gpuFpsOut" class="bench-out">Idle — Click "Start 3D GPU Stress" to test GPU & Heat</div>
           </div>
         </div>
       </section>

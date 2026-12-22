@@ -66,7 +66,18 @@ function startServer(port = process.env.PORT || 3456) {
     }
   });
 
-  // Live telemetry stream every 3s while clients are connected
+  app.post('/api/stress/cpu/start', (req, res) => {
+    const durationSec = req.body?.durationSec || 30;
+    const state = hw.startCpuThermalStress(durationSec);
+    res.json({ ok: true, state });
+  });
+
+  app.post('/api/stress/cpu/stop', (req, res) => {
+    const state = hw.stopCpuThermalStress();
+    res.json({ ok: true, state });
+  });
+
+  // Live telemetry stream every 2s while clients are connected
   let liveInterval = null;
   io.on('connection', (socket) => {
     if (!liveInterval) {
@@ -81,13 +92,16 @@ function startServer(port = process.env.PORT || 3456) {
         } finally {
           telemetryInFlight = false;
         }
-      }, 3000);
+      }, 2000);
     }
 
     socket.on('disconnect', () => {
-      if (io.engine.clientsCount === 0 && liveInterval) {
-        clearInterval(liveInterval);
-        liveInterval = null;
+      if (io.engine.clientsCount === 0) {
+        hw.stopCpuThermalStress();
+        if (liveInterval) {
+          clearInterval(liveInterval);
+          liveInterval = null;
+        }
       }
     });
   });

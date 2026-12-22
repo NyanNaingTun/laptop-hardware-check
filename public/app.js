@@ -329,13 +329,45 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
   }
 });
 
-// GPU 3D Canvas FPS Benchmark
+// --- Sustained CPU Heat Stress (30s / 60s) ---
+async function startHeatStress(durationSec) {
+  const out = document.getElementById('cpuBenchResult');
+  const stopBtn = document.getElementById('btnHeatStop');
+  out.textContent = `🔥 Starting ${durationSec}s Multi-Core Heat Stress Test...`;
+  try {
+    const resp = await fetch('/api/stress/cpu/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ durationSec })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    stopBtn.style.display = 'inline-block';
+    out.textContent = `🔥 Heat Stress Running (${data.state.threads} threads, 0/${durationSec}s)... Watching CPU Load & Temp`;
+  } catch (err) {
+    out.textContent = `Heat stress failed: ${err.message}`;
+  }
+}
+
+document.getElementById('btnHeat30')?.addEventListener('click', () => startHeatStress(30));
+document.getElementById('btnHeat60')?.addEventListener('click', () => startHeatStress(60));
+document.getElementById('btnHeatStop')?.addEventListener('click', async () => {
+  await fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
+  document.getElementById('btnHeatStop').style.display = 'none';
+  document.getElementById('cpuBenchResult').textContent = '⏹ CPU Heat Stress Stopped.';
+});
+
+// --- FurMark-Style 3D WebGL GPU Stress Test ---
+let latestGpuTemp = null;
+let peakGpuTemp = null;
+let latestGpuLoad = null;
+
 function stopGpuBench() {
   if (gpuAnimId) {
     cancelAnimationFrame(gpuAnimId);
     gpuAnimId = null;
     const btn = document.getElementById('btnGpuBench');
-    if (btn) btn.textContent = '🎮 Start 3D FPS Test';
+    if (btn) btn.textContent = '🔥 Start 3D GPU Stress';
   }
 }
 
@@ -346,9 +378,10 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     stopGpuBench();
     return;
   }
-  btn.textContent = '⏹ Stop 3D Test';
+  peakGpuTemp = latestGpuTemp;
+  btn.textContent = '⏹ Stop 3D GPU Stress';
   const canvas = document.getElementById('gpuCanvas');
-  const gl = canvas.getContext('webgl', { powerPreference: 'high-performance' })
+  const gl = canvas.getContext('webgl', { powerPreference: 'high-performance', antialias: false })
     || canvas.getContext('experimental-webgl', { powerPreference: 'high-performance' });
 
   let frames = 0;
@@ -357,49 +390,112 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
   if (gl) {
     let renderer = 'WebGL (High-Performance)';
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    if (dbg) {
-      renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || renderer;
-    }
-    fpsOut.textContent = `FPS: -- • ${renderer}`;
+    if (dbg) renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || renderer;
 
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    gl.shaderSource(vs, 'attribute vec2 p; uniform float a; void main(){ float c=cos(a),s=sin(a); gl_Position=vec4(p.x*c-p.y*s, p.x*s+p.y*c, 0.0, 1.0); gl_PointSize=3.0; }');
-    gl.compileShader(vs);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    gl.shaderSource(fs, 'precision mediump float; uniform float a; void main(){ gl_FragColor=vec4(0.3+0.3*sin(a), 0.7+0.3*cos(a*1.3), 0.95, 1.0); }');
-    gl.compileShader(fs);
+    const vsSrc = `
+      attribute vec2 aPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = aPos;
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }
+    `;
+    // FurMark-style spinning glowing 3D furry torus + plasma tunnel raymarcher
+    const fsSrc = `
+      precision highp float;
+      varying vec2 vUv;
+      uniform float uTime;
+      uniform vec2 uRes;
+      uniform float uSteps;
+
+      mat2 rot(float a) {
+        float c = cos(a), s = sin(a);
+        return mat2(c, -s, s, c);
+      }
+
+      float map(vec3 p) {
+        p.xz *= rot(uTime * 0.7);
+        p.xy *= rot(uTime * 0.45);
+        vec2 q = vec2(length(p.xz) - 1.15, p.y);
+        float fur = 0.09 * sin(p.x * 18.0 + uTime * 3.0) * sin(p.y * 18.0) * sin(p.z * 18.0);
+        return length(q) - 0.48 + fur;
+      }
+
+      void main() {
+        vec2 uv = vUv;
+        uv.x *= uRes.x / uRes.y;
+        vec3 ro = vec3(0.0, 0.0, -2.7);
+        vec3 rd = normalize(vec3(uv, 1.35));
+
+        float t = 0.0;
+        float glow = 0.0;
+        bool hit = false;
+        for (int i = 0; i < 96; i++) {
+          if (float(i) >= uSteps) break;
+          vec3 p = ro + rd * t;
+          float d = map(p);
+          glow += 0.018 / (abs(d) + 0.03);
+          if (d < 0.004) { hit = true; break; }
+          if (t > 6.5) break;
+          t += d * 0.65;
+        }
+
+        // Background tunnel plasma
+        float bg = 0.5 + 0.5 * sin(length(uv) * 10.0 - uTime * 4.0 + atan(uv.y, uv.x) * 4.0);
+        vec3 col = mix(vec3(0.04, 0.05, 0.14), vec3(0.18, 0.06, 0.25), bg);
+
+        if (hit) {
+          vec3 p = ro + rd * t;
+          float shade = 1.0 - t / 6.5;
+          vec3 fire = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.88, 0.2), clamp(shade * 1.4, 0.0, 1.0));
+          col = fire * (0.45 + 0.8 * shade);
+        }
+        col += vec3(0.95, 0.42, 0.1) * glow * 0.12;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `;
+
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
     const prog = gl.createProgram();
-    gl.attachShader(prog, vs);
-    gl.attachShader(prog, fs);
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
     gl.linkProgram(prog);
     gl.useProgram(prog);
 
-    const pts = new Float32Array(2000 * 2);
-    for (let i = 0; i < 2000; i++) {
-      const ang = (i / 2000) * Math.PI * 16;
-      const rad = 0.1 + (i / 2000) * 0.85;
-      pts[i * 2] = Math.cos(ang) * rad;
-      pts[i * 2 + 1] = Math.sin(ang) * rad;
-    }
+    const quad = new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'p');
+    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'aPos');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const uAngle = gl.getUniformLocation(prog, 'a');
-    let angle = 0;
+
+    const uTime = gl.getUniformLocation(prog, 'uTime');
+    const uRes = gl.getUniformLocation(prog, 'uRes');
+    const uSteps = gl.getUniformLocation(prog, 'uSteps');
+    const startMs = performance.now();
 
     function glLoop(now) {
-      angle += 0.03;
+      const intensity = Number(document.getElementById('gpuIntensity')?.value || 2);
+      const steps = intensity === 1 ? 36 : intensity === 2 ? 68 : 96;
+      const passes = intensity === 3 ? 3 : intensity === 2 ? 2 : 1;
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0.02, 0.03, 0.07, 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform1f(uAngle, angle);
-      gl.drawArrays(gl.POINTS, 0, 2000);
+      gl.uniform1f(uTime, (now - startMs) / 1000);
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform1f(uSteps, steps);
+      for (let p = 0; p < passes; p++) {
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
       frames++;
       if (now - lastSec >= 1000) {
-        fpsOut.textContent = `FPS: ${frames} • ${renderer}`;
+        const tempStr = latestGpuTemp !== null ? ` • GPU Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
+        const loadStr = latestGpuLoad !== null ? ` • Load: ${latestGpuLoad}%` : '';
+        fpsOut.textContent = `FPS: ${frames}${tempStr}${loadStr} • ${renderer}`;
         frames = 0;
         lastSec = now;
       }
@@ -412,26 +508,19 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
   // Fallback to 2D Canvas
   const ctx = canvas.getContext('2d');
   let angle = 0;
-  const particles = Array.from({ length: 180 }, (_, i) => ({
-    a: (i / 180) * Math.PI * 2,
-    r: 20 + (i % 60),
-    s: 0.02 + (i % 5) * 0.008
-  }));
-
   function loop(now) {
     ctx.fillStyle = 'rgba(5, 8, 17, 0.25)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    angle += 0.04;
-    particles.forEach((p, idx) => {
-      p.a += p.s;
-      const x = canvas.width / 2 + Math.cos(p.a + angle) * p.r * 2.2;
-      const y = canvas.height / 2 + Math.sin(p.a * 1.5) * p.r;
-      ctx.fillStyle = `hsl(${(idx * 2 + angle * 40) % 360}, 85%, 60%)`;
-      ctx.fillRect(x, y, 4, 4);
-    });
+    angle += 0.05;
+    for (let i = 0; i < 120; i++) {
+      const x = canvas.width / 2 + Math.cos(angle + i * 0.2) * (40 + i * 1.4);
+      const y = canvas.height / 2 + Math.sin(angle * 1.3 + i * 0.15) * (30 + i * 0.6);
+      ctx.fillStyle = `hsl(${(i * 3 + angle * 40) % 360}, 90%, 60%)`;
+      ctx.fillRect(x, y, 5, 5);
+    }
     frames++;
     if (now - lastSec >= 1000) {
-      fpsOut.textContent = `FPS: ${frames} • 2D Canvas`;
+      fpsOut.textContent = `FPS: ${frames} • 2D Canvas Fallback`;
       frames = 0;
       lastSec = now;
     }
@@ -582,9 +671,31 @@ document.getElementById('btnCamStop').addEventListener('click', stopMediaStreams
 // Socket.IO live telemetry
 socket.on('hardware:live', (t) => {
   document.getElementById('liveCpu').textContent = `${t.cpuLoad}%`;
-  document.getElementById('liveTemp').textContent = t.cpuTemp ? `${t.cpuTemp}°C` : 'N/A';
+  document.getElementById('liveTemp').textContent = t.cpuTemp ? `${t.cpuTemp}°C` : (t.gpuTemp ? `GPU ${t.gpuTemp}°C` : 'N/A');
   document.getElementById('liveRam').textContent = `${t.memUsedPercent}%`;
   document.getElementById('livePwr').textContent = t.acConnected ? 'AC' : (t.batteryPercent !== null ? `${t.batteryPercent}%` : 'AC');
+
+  if (typeof t.gpuTemp === 'number') {
+    latestGpuTemp = t.gpuTemp;
+    if (peakGpuTemp === null || t.gpuTemp > peakGpuTemp) peakGpuTemp = t.gpuTemp;
+  }
+  if (typeof t.gpuLoad === 'number') latestGpuLoad = t.gpuLoad;
+
+  if (t.cpuStress) {
+    const stopBtn = document.getElementById('btnHeatStop');
+    const out = document.getElementById('cpuBenchResult');
+    if (t.cpuStress.running) {
+      if (stopBtn) stopBtn.style.display = 'inline-block';
+      const tempLabel = t.cpuTemp !== null
+        ? `${t.cpuTemp}°C (Peak: ${t.cpuStress.peakTempC ?? t.cpuTemp}°C — ${(t.cpuStress.peakTempC ?? t.cpuTemp) > 90 ? 'OVERHEATING!' : (t.cpuStress.peakTempC ?? t.cpuTemp) >= 80 ? 'Warm' : 'Cool'})`
+        : 'Temp Sensor N/A';
+      if (out) out.textContent = `🔥 Heat Stress: ${t.cpuStress.elapsedSec}/${t.cpuStress.durationSec}s • Load: ${t.cpuLoad}% (${t.cpuStress.threads}T) • ${tempLabel}`;
+    } else if (stopBtn && stopBtn.style.display !== 'none') {
+      stopBtn.style.display = 'none';
+      const peakStr = t.cpuStress.peakTempC !== null ? ` • Peak Temp: ${t.cpuStress.peakTempC}°C` : '';
+      if (out) out.textContent = `✅ Heat Stress Finished (${t.cpuStress.durationSec}s)${peakStr}`;
+    }
+  }
 });
 
 // Initial Hardware Scan
