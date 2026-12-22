@@ -21,8 +21,8 @@
     "electron-builder": "^26.0.12"
   },
   "build": {
-    "appId": "com.laptopcheck.portable",
-    "productName": "LaptopCheck Portable",
+    "appId": "com.flamelion.deskcheck",
+    "productName": "FlameLion DeskCheck",
     "directories": {
       "output": "dist"
     },
@@ -42,7 +42,7 @@
           ]
         }
       ],
-      "artifactName": "LaptopCheck-Portable-${version}.exe"
+      "artifactName": "FlameLion-DeskCheck-${version}.exe"
     }
   }
 }

@@ -1,66 +1,94 @@
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const fs = require('fs');
 const net = require('net');
-const { app, BrowserWindow, dialog } = require('electron');
+const path = require('path');
 const { startServer } = require('../server/index');
-
-// Prefer discrete GPU on dual-GPU gaming laptops (NVIDIA Optimus / AMD Switchable)
-app.commandLine.appendSwitch('force_high_performance_gpu');
 
 let mainWindow = null;
 
-function findAvailablePort(preferredPort = 3456) {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.unref();
-    probe.once('error', () => {
-      // Preferred port is busy; fall back to an OS-assigned ephemeral port
+function findAvailablePort(preferredPort) {
+  return new Promise((resolve) => {
+    const tester = net.createServer();
+    tester.once('error', () => {
       const fallback = net.createServer();
-      fallback.unref();
-      fallback.once('error', reject);
+      fallback.once('error', () => resolve(preferredPort));
       fallback.listen(0, '127.0.0.1', () => {
-        const { port } = fallback.address();
-        fallback.close(() => resolve(port));
+        const assignedPort = fallback.address().port;
+        fallback.close(() => resolve(assignedPort));
       });
     });
-    probe.listen(preferredPort, '127.0.0.1', () => {
-      probe.close(() => resolve(preferredPort));
+    tester.once('listening', () => {
+      tester.close(() => resolve(preferredPort));
     });
+    tester.listen(preferredPort, '127.0.0.1');
   });
 }
 
-async function createWindow() {
-  let port;
+// Direct PDF export without opening the Print dialog
+ipcMain.handle('export-pdf-report', async (event, { htmlContent, defaultFilename }) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save FlameLion DeskCheck PDF Report',
+    defaultPath: defaultFilename || 'FlameLion-DeskCheck-Report.pdf',
+    filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+
+  let pdfWin = null;
   try {
-    const targetPort = await findAvailablePort(3456);
-    const started = await startServer(targetPort);
-    port = started.port;
+    pdfWin = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1200,
+      webPreferences: { offscreen: true }
+    });
+    await pdfWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlContent));
+    const pdfBuffer = await pdfWin.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'A4',
+      margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }
+    });
+    fs.writeFileSync(filePath, pdfBuffer);
+    return { ok: true, filePath };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    if (pdfWin) pdfWin.close();
+  }
+});
+
+async function createWindow() {
+  try {
+    const preferredPort = Number(process.env.PORT) || 3456;
+    const port = await findAvailablePort(preferredPort);
+    const started = await startServer(port);
+
+    mainWindow = new BrowserWindow({
+      width: 1360,
+      height: 880,
+      minWidth: 1024,
+      minHeight: 700,
+      title: 'FlameLion DeskCheck — Portable Hardware Inspector',
+      backgroundColor: '#0b0f19',
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        preload: path.join(__dirname, 'preload.js')
+      }
+    });
+
+    mainWindow.setMenuBarVisibility(false);
+    mainWindow.loadURL(`http://localhost:${started.port}`);
+
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    });
   } catch (err) {
     dialog.showErrorBox(
-      'LaptopCheck Portable — Startup Error',
-      `Failed to start the local inspection server:\n${err.message || err}`
+      'FlameLion DeskCheck — Startup Error',
+      `Failed to start the local hardware inspection server:\n\n${err && err.message ? err.message : String(err)}`
     );
     app.quit();
-    return;
   }
-
-  mainWindow = new BrowserWindow({
-    width: 1360,
-    height: 880,
-    minWidth: 1024,
-    minHeight: 700,
-    title: 'LaptopCheck Portable — Second-Hand Hardware Inspector',
-    backgroundColor: '#0b0f19',
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true
-    }
-  });
-
-  mainWindow.setMenuBarVisibility(false);
-  mainWindow.loadURL(`http://localhost:${port}`);
-
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
 }
 
 app.whenReady().then(createWindow);

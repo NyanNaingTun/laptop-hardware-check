@@ -1,0 +1,6 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('flameLionAPI', {
+  exportPdfReport: (htmlContent, defaultFilename) =>
+    ipcRenderer.invoke('export-pdf-report', { htmlContent, defaultFilename })
+});

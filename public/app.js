@@ -274,8 +274,191 @@ async function fetchScan() {
   }
 }
 
+const sessionResults = {
+  cpuBench: 'Not Run',
+  cpuHeat: 'Not Run',
+  gpuDgpu: 'Not Run',
+  gpuIgpu: 'Not Run',
+  ramBench: 'Not Run',
+  diskBench: 'Not Run',
+  interactive: {}
+};
+
+function buildPdfReportHtml() {
+  const d = currentScan;
+  if (!d) return '<h1>No scan data available</h1>';
+  const sc = d.score || { overall: '--', grade: '-', verdict: { label: 'N/A', burmese: '' }, breakdown: {} };
+  const dateStr = new Date().toLocaleString();
+  const badgeColor = sc.overall >= 80 ? '#059669' : sc.overall >= 60 ? '#d97706' : '#dc2626';
+
+  const slotsStr = d.memory.slots?.length
+    ? d.memory.slots.map((s, i) => `Slot ${i + 1}: ${s.sizeGB}GB ${s.type} ${s.clockSpeed}`).join(' | ')
+    : 'Detected via OS';
+  const disksStr = d.storage.disks?.length
+    ? d.storage.disks.map(dk => `${dk.name} (${dk.sizeGB}GB ${dk.type}, SMART: ${dk.smartStatus})`).join('<br>')
+    : 'Detected via OS';
+  const gpusStr = d.graphics.controllers?.length
+    ? d.graphics.controllers.map(g => `${g.model}${g.vramMB ? ` (${g.vramMB}MB)` : ''}`).join('<br>')
+    : 'Standard Display Adapter';
+  const dispStr = d.graphics.displays?.length
+    ? d.graphics.displays.map(dp => `${dp.resolution} @ ${dp.refreshRate}`).join(' | ')
+    : `${window.screen.width}x${window.screen.height}`;
+
+  const interactiveTests = [
+    ['lcd', 'LCD / Dead Pixel'],
+    ['sound', 'Sound & Microphone'],
+    ['touchpad', 'Touchpad & Mouse'],
+    ['touchscreen', 'Touchscreen'],
+    ['keyboard', 'Keyboard Matrix'],
+    ['webcam', 'Webcam']
+  ];
+  const interactiveRows = interactiveTests.map(([key, label]) => {
+    const st = sessionResults.interactive[key] || 'not_tested';
+    const badge = st === 'pass'
+      ? '<span style="color:#059669;font-weight:700">PASS</span>'
+      : st === 'fail'
+        ? '<span style="color:#dc2626;font-weight:700">FAIL</span>'
+        : st === 'skip'
+          ? '<span style="color:#6b7280;font-weight:700">N/A</span>'
+          : '<span style="color:#9ca3af">Not Tested</span>';
+    return `<tr><td>${label}</td><td>${badge}</td></tr>`;
+  }).join('');
+
+  const breakdownRows = Object.entries(sc.breakdown || {}).map(([k, v]) => `
+    <tr>
+      <td style="text-transform:uppercase;font-weight:600">${k}</td>
+      <td>${v.score !== null ? `${v.score} / 100` : (v.status === 'pending' ? 'Pending' : 'N/A')}</td>
+      <td>${v.detail || '-'}</td>
+    </tr>
+  `).join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  body { font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #111827; margin: 0; padding: 24px; background: #ffffff; font-size: 12px; }
+  .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #ea580c; padding-bottom: 12px; margin-bottom: 18px; }
+  .brand { font-size: 22px; font-weight: 800; color: #ea580c; }
+  .sub { font-size: 11px; color: #6b7280; }
+  .hero { display: flex; gap: 20px; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 18px; }
+  .score-box { width: 96px; height: 96px; border-radius: 50%; border: 6px solid ${badgeColor}; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
+  .score-num { font-size: 28px; font-weight: 800; color: ${badgeColor}; line-height: 1; }
+  .score-grade { font-size: 12px; font-weight: 700; color: #334155; margin-top: 2px; }
+  .verdict { display: inline-block; background: ${badgeColor}; color: #fff; padding: 3px 10px; border-radius: 99px; font-weight: 700; font-size: 11px; margin-bottom: 4px; }
+  h2 { font-size: 14px; color: #0f172a; border-left: 4px solid #ea580c; padding-left: 8px; margin: 16px 0 8px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  th, td { border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 700; color: #334155; width: 28%; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .footer { margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 10px; color: #64748b; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">🦁 FlameLion DeskCheck</div>
+      <div class="sub">Hardware Inspection & Diagnostic Report</div>
+    </div>
+    <div style="text-align:right">
+      <div><strong>${d.system.manufacturer} ${d.system.model}</strong></div>
+      <div class="sub">Serial: ${d.system.serial} • ${d.system.os} (${d.system.arch})</div>
+      <div class="sub">Generated: ${dateStr}</div>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div class="score-box">
+      <div class="score-num">${sc.overall}</div>
+      <div class="score-grade">GRADE ${sc.grade}</div>
+    </div>
+    <div>
+      <div class="verdict">${sc.verdict.label}</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Hardware Score: ${sc.overall} / 100</div>
+      <div style="color:#475569">${sc.verdict.burmese || ''}</div>
+    </div>
+  </div>
+
+  <h2>1. Installed Hardware Specifications</h2>
+  <table>
+    <tr><th>Processor (CPU)</th><td>${d.cpu.brand} (${d.cpu.physicalCores}P / ${d.cpu.cores}T @ ${d.cpu.speedGHz || 'N/A'} GHz)</td></tr>
+    <tr><th>Memory (RAM)</th><td>${d.memory.totalGB.toFixed(1)} GB Total • ${slotsStr}</td></tr>
+    <tr><th>Storage Drives</th><td>${disksStr}</td></tr>
+    <tr><th>Graphics (GPU)</th><td>${gpusStr}</td></tr>
+    <tr><th>Display</th><td>${dispStr}</td></tr>
+    <tr><th>Battery & Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}</td></tr>
+    <tr><th>Motherboard & BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} (${d.motherboard.biosDate})</td></tr>
+    <tr><th>Security & BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
+  </table>
+
+  <h2>2. Performance & Stress Test Results</h2>
+  <table>
+    <tr><th>CPU Quick Benchmark</th><td>${sessionResults.cpuBench}</td></tr>
+    <tr><th>CPU Heat Stress Test</th><td>${sessionResults.cpuHeat}</td></tr>
+    <tr><th>GPU Stress (Add-on / dGPU)</th><td>${sessionResults.gpuDgpu}</td></tr>
+    <tr><th>GPU Stress (Built-in / iGPU)</th><td>${sessionResults.gpuIgpu}</td></tr>
+    <tr><th>RAM Stability (128MB)</th><td>${sessionResults.ramBench}</td></tr>
+    <tr><th>Storage Speed (64MB)</th><td>${sessionResults.diskBench}</td></tr>
+  </table>
+
+  <div class="grid2">
+    <div>
+      <h2>3. Score Breakdown</h2>
+      <table>
+        <tr><th>Category</th><th>Score</th><th>Detail</th></tr>
+        ${breakdownRows}
+      </table>
+    </div>
+    <div>
+      <h2>4. Interactive Hardware Checklist</h2>
+      <table>
+        <tr><th>Device Test</th><th>Status</th></tr>
+        ${interactiveRows}
+      </table>
+    </div>
+  </div>
+
+  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector • ${dateStr}</div>
+</body>
+</html>`;
+}
+
 document.getElementById('btnRescan').addEventListener('click', fetchScan);
-document.getElementById('btnExport').addEventListener('click', () => window.print());
+document.getElementById('btnExport').addEventListener('click', async () => {
+  const btn = document.getElementById('btnExport');
+  if (!currentScan) return;
+  const safeModel = (currentScan.system?.model || 'Laptop').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `FlameLion-DeskCheck-${safeModel}.pdf`;
+  const html = buildPdfReportHtml();
+
+  if (window.flameLionAPI?.exportPdfReport) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Saving PDF...';
+    try {
+      const res = await window.flameLionAPI.exportPdfReport(html, filename);
+      if (res?.ok) {
+        btn.textContent = '✅ PDF Saved!';
+        setTimeout(() => { btn.textContent = '📄 Save PDF Report'; }, 2500);
+      } else if (!res?.canceled) {
+        alert('PDF export failed: ' + (res?.error || 'Unknown error'));
+        btn.textContent = '📄 Save PDF Report';
+      } else {
+        btn.textContent = '📄 Save PDF Report';
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  } else {
+    // Browser mode fallback: download clean HTML report file directly (no print dialog)
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename.replace('.pdf', '.html');
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+});
 
 // --- Benchmarks ---
 document.getElementById('btnCpuStress').addEventListener('click', async () => {
@@ -287,7 +470,9 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
     const resp = await fetch('/api/bench/cpu', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    out.textContent = `Single-Core: ${res.singleCoreKOps.toLocaleString()} kOps/s • Multi-Core (${res.threadsUsed}T): ${res.multiCoreKOps.toLocaleString()} kOps/s • Rating: ${res.rating}` + (res.tempAfterC ? ` • Temp: ${res.tempAfterC}°C` : '');
+    const txt = `Single-Core: ${res.singleCoreKOps.toLocaleString()} kOps/s • Multi-Core (${res.threadsUsed}T): ${res.multiCoreKOps.toLocaleString()} kOps/s • Rating: ${res.rating}` + (res.tempAfterC ? ` • Temp: ${res.tempAfterC}°C` : '');
+    out.textContent = txt;
+    sessionResults.cpuBench = txt;
   } catch (err) {
     out.textContent = `CPU benchmark failed: ${err.message}`;
   } finally {
@@ -304,7 +489,9 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
     const resp = await fetch('/api/bench/ram', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    out.textContent = `${res.status} • Bandwidth: ~${res.bandwidthMBs} MB/s (${res.elapsedMs}ms)`;
+    const txt = `${res.status} • Bandwidth: ~${res.bandwidthMBs} MB/s (${res.elapsedMs}ms)`;
+    out.textContent = txt;
+    sessionResults.ramBench = txt;
   } catch (err) {
     out.textContent = `RAM test failed: ${err.message}`;
   } finally {
@@ -321,7 +508,9 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
     const resp = await fetch('/api/bench/disk', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    out.textContent = `Read: ${res.readMBs} MB/s • Write: ${res.writeMBs} MB/s • ${res.rating}`;
+    const txt = `Read: ${res.readMBs} MB/s • Write: ${res.writeMBs} MB/s • ${res.rating}`;
+    out.textContent = txt;
+    sessionResults.diskBench = txt;
   } catch (err) {
     out.textContent = `Disk benchmark failed: ${err.message}`;
   } finally {
@@ -355,6 +544,7 @@ function finishCpuHeatStress(stoppedManually = false) {
   setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
   const v = getThermalVerdict(cpuHeatPeakTemp, 'CPU Cooling');
   const prefix = stoppedManually ? '⏹ Stopped Early • ' : `Finished (${cpuHeatDurSec}s) • `;
+  sessionResults.cpuHeat = `${prefix}${v.text}`;
   if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span>`;
 }
 
@@ -416,6 +606,7 @@ let latestGpuLoad = null;
 let gpuStartMs = 0;
 let gpuFpsSamples = [];
 let gpuBenchDurationSec = 60;
+let gpuActiveTarget = 'high-performance';
 
 function stopGpuBench(completed = false) {
   if (gpuAnimId) {
@@ -438,21 +629,27 @@ function stopGpuBench(completed = false) {
       const dropPct = startAvg > 0 ? Math.round(((startAvg - endAvg) / startAvg) * 100) : 0;
       const throttled = gpuFpsSamples.length >= 10 && dropPct > 20;
 
-      const tempOk = peakGpuTemp === null || peakGpuTemp < 85;
-      const fpsOk = avgFps >= 30;
+      const isIgpu = gpuActiveTarget === 'low-power';
+      const fpsPassThreshold = isIgpu ? 15 : 45;
+      const targetLabel = isIgpu ? 'Built-in (iGPU)' : 'Add-on (dGPU)';
+      const tempOk = isIgpu || peakGpuTemp === null || peakGpuTemp < 85;
+      const fpsOk = avgFps >= fpsPassThreshold;
       let verdict;
       if (!tempOk) {
         verdict = { color: '#ef4444', text: '❌ FAIL — GPU Overheating (>85°C) • အပူလွန်နေပါတယ်' };
       } else if (throttled) {
         verdict = { color: '#f59e0b', text: `⚠️ WARN — FPS Throttling (-${dropPct}%) • အပူကြောင့် FPS ကျသွားတယ်` };
       } else if (!fpsOk) {
-        verdict = { color: '#f59e0b', text: '⚠️ WARN — Low 3D FPS (Integrated / Weak GPU)' };
+        verdict = { color: '#f59e0b', text: `⚠️ WARN — Low FPS for ${targetLabel} (<${fpsPassThreshold} FPS)` };
       } else {
-        verdict = { color: '#10b981', text: '✅ PASS — GPU Healthy & Stable (No Throttling) • ကောင်းမွန်ပါတယ်' };
+        verdict = { color: '#10b981', text: `✅ PASS — ${targetLabel} Healthy & Stable • ကောင်းမွန်ပါတယ်` };
       }
-      const tempSummary = peakGpuTemp !== null ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
+      const tempSummary = (!isIgpu && peakGpuTemp !== null) ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
       const throttleStr = gpuFpsSamples.length >= 10 ? ` • Start ${startAvg} → End ${endAvg} FPS` : '';
       const prefix = completed ? `Finished (${gpuBenchDurationSec}s)` : 'Stopped';
+      const summaryLine = `${prefix}: ${verdict.text} | Avg: ${avgFps} FPS (Min: ${minFps})${throttleStr}${tempSummary}`;
+      if (isIgpu) sessionResults.gpuIgpu = summaryLine;
+      else sessionResults.gpuDgpu = summaryLine;
       fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Min: ${minFps})${throttleStr}${tempSummary}</span>`;
     }
   }
@@ -468,6 +665,7 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     return;
   }
   gpuBenchDurationSec = Number(document.getElementById('gpuDuration')?.value || 60);
+  gpuActiveTarget = document.getElementById('gpuTarget')?.value || 'high-performance';
   peakGpuTemp = latestGpuTemp;
   gpuFpsSamples = [];
   gpuStartMs = performance.now();
@@ -475,9 +673,12 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
   if (progWrap) progWrap.style.display = 'block';
   if (progBar) progBar.style.width = '2%';
 
+  // Recreate canvas so WebGL cleanly binds to low-power (iGPU) or high-performance (dGPU)
+  const wrap = document.getElementById('gpuCanvasWrap');
+  if (wrap) wrap.innerHTML = '<canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas>';
   const canvas = document.getElementById('gpuCanvas');
-  const gl = canvas.getContext('webgl', { powerPreference: 'high-performance', antialias: false })
-    || canvas.getContext('experimental-webgl', { powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl', { powerPreference: gpuActiveTarget, antialias: false })
+    || canvas.getContext('experimental-webgl', { powerPreference: gpuActiveTarget });
 
   let frames = 0;
   let lastSec = performance.now();
@@ -647,6 +848,7 @@ document.querySelectorAll('.pf-btns').forEach(group => {
 });
 
 async function setInteractive(test, status, group) {
+  sessionResults.interactive[test] = status;
   group.querySelectorAll('button').forEach(b => b.classList.remove('selected'));
   const sel = status === 'pass' ? '.btn-pass' : status === 'fail' ? '.btn-fail' : '.btn-na';
   group.querySelector(sel)?.classList.add('selected');

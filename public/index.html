@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LaptopCheck Portable — Second-Hand Hardware Inspector</title>
+  <title>FlameLion DeskCheck — Portable Hardware Inspector</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="/socket.io/socket.io.js"></script>
 </head>
@@ -12,10 +12,10 @@
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-icon">⚡</div>
+        <div class="brand-icon">🦁</div>
         <div>
-          <div class="brand-title">LaptopCheck</div>
-          <div class="brand-sub">USB Portable v1.0</div>
+          <div class="brand-title">FlameLion DeskCheck</div>
+          <div class="brand-sub">Portable Inspector v1.0</div>
         </div>
       </div>
 
@@ -30,7 +30,7 @@
 
       <div class="sidebar-footer">
         <button id="btnRescan" class="btn btn-primary full-width">🔄 Re-Scan Hardware</button>
-        <button id="btnExport" class="btn btn-secondary full-width" style="margin-top:8px;">🖨️ Export / Print Report</button>
+        <button id="btnExport" class="btn btn-secondary full-width" style="margin-top:8px;">📄 Save PDF Report</button>
       </div>
     </aside>
 
@@ -100,22 +100,26 @@
           <div class="card">
             <h3>🎮 GPU 3D Stress & Thermal Test</h3>
             <div id="gpuInfoList" class="kv-list"></div>
-            <canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas>
+            <div id="gpuCanvasWrap"><canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas></div>
             <div class="row-gap">
               <button id="btnGpuBench" class="btn btn-primary">🔥 Start GPU Stress</button>
+              <select id="gpuTarget" class="btn btn-secondary" style="padding:8px 10px;">
+                <option value="high-performance" selected>Add-on / dGPU (RTX/RX)</option>
+                <option value="low-power">Built-in / iGPU (Intel/AMD)</option>
+              </select>
               <select id="gpuDuration" class="btn btn-secondary" style="padding:8px 10px;">
                 <option value="30">30s (Quick)</option>
                 <option value="60" selected>60s (Thermal)</option>
                 <option value="120">120s (Burn-in)</option>
               </select>
               <select id="gpuIntensity" class="btn btn-secondary" style="padding:8px 10px;">
-                <option value="1">Normal (Office/iGPU)</option>
-                <option value="2" selected>Heavy (Gaming/RTX)</option>
-                <option value="3">Extreme Burn-in</option>
+                <option value="1">Normal</option>
+                <option value="2" selected>Heavy</option>
+                <option value="3">Extreme</option>
               </select>
             </div>
             <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
-            <div id="gpuFpsOut" class="bench-out">Idle — Select Duration (30s/60s/120s) & Load, then click Start</div>
+            <div id="gpuFpsOut" class="bench-out">Idle — Choose Built-in (iGPU) or Add-on (dGPU), Duration & Load, then Start</div>
           </div>
         </div>
       </section>

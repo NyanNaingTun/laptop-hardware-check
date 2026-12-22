@@ -26,5 +26,5 @@ jobs:
       - name: Upload Portable EXE Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LaptopCheck-Portable-Windows
+          name: FlameLion-DeskCheck-Windows
           path: dist/*.exe
