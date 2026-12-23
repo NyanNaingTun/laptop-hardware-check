@@ -703,9 +703,15 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
     const resp = await fetch('/api/bench/cpu', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    const txt = `Single-Core: ${res.singleCoreKOps.toLocaleString()} kOps/s • Multi-Core (${res.threadsUsed}T): ${res.multiCoreKOps.toLocaleString()} kOps/s • Rating: ${res.rating}` + (res.tempAfterC ? ` • Temp: ${res.tempAfterC}°C` : '');
+    const lowScaling = res.threadsUsed >= 4 && res.multiCoreKOps < res.singleCoreKOps * 1.5;
+    const txt = `Single-Core: ${res.singleCoreKOps.toLocaleString()} kOps/s • Multi-Core (${res.threadsUsed}T): ${res.multiCoreKOps.toLocaleString()} kOps/s • Rating: ${res.rating}` +
+      (res.tempAfterC ? ` • Temp: ${res.tempAfterC}°C` : '') +
+      (lowScaling ? ' • ⚠️ Low Multi-Core Scaling / Throttling' : '');
     out.textContent = txt;
     sessionResults.cpuBench = txt;
+    if (lowScaling && currentScan?.score?.breakdown?.cpu?.status !== 'fail') {
+      reportStressResult('cpuHeat', 'warn', 'Low Multi-Core Scaling / Throttling');
+    }
   } catch (err) {
     out.textContent = `CPU benchmark failed: ${err.message}`;
   } finally {
@@ -737,10 +743,19 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
     const resp = await fetch('/api/bench/ram', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    const txt = `${res.status} • Bandwidth: ~${res.bandwidthMBs} MB/s (${res.elapsedMs}ms)`;
+    const ddrType = (currentScan?.memory?.slots?.[0]?.type || '').toUpperCase();
+    const minBw = ddrType.includes('DDR5') ? 2500 : ddrType.includes('DDR4') ? 1500 : ddrType.includes('DDR3') ? 800 : 800;
+    const isSlowBw = res.ok && typeof res.bandwidthMBs === 'number' && res.bandwidthMBs < minBw;
+    const ramSt = !res.ok ? 'fail' : isSlowBw ? 'warn' : 'pass';
+    const ramDetail = !res.ok
+      ? res.status
+      : isSlowBw
+        ? `Low ${ddrType || 'RAM'} Bandwidth (${res.bandwidthMBs} MB/s < ${minBw} MB/s)`
+        : `${res.status} (${res.bandwidthMBs} MB/s)`;
+    const txt = `${res.status} • Bandwidth: ~${res.bandwidthMBs} MB/s (${res.elapsedMs}ms)` + (isSlowBw ? ` • ⚠️ Below ${ddrType || 'DDR'} expected (${minBw} MB/s)` : '');
     out.textContent = txt;
     sessionResults.ramBench = txt;
-    reportStressResult('ramBench', res.ok ? 'pass' : 'fail', res.status);
+    reportStressResult('ramBench', ramSt, ramDetail);
   } catch (err) {
     out.textContent = `RAM test failed: ${err.message}`;
   } finally {
@@ -757,11 +772,26 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
     const resp = await fetch('/api/bench/disk', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    const txt = `Read: ${res.readMBs} MB/s • Write: ${res.writeMBs} MB/s • ${res.rating}`;
+    const primaryDisk = currentScan?.storage?.disks?.[0] || {};
+    const primaryNvme = currentScan?.storage?.nvmeHealth?.[0] || {};
+    const driveDesc = `${primaryDisk.interfaceType || ''} ${primaryDisk.type || ''} ${primaryDisk.name || ''} ${primaryNvme.mediaType || ''} ${primaryNvme.name || ''}`.toUpperCase();
+    const isNvme = driveDesc.includes('NVME');
+    const isSsd = !isNvme && driveDesc.includes('SSD');
+
+    let st = 'pass';
+    let detail = `Read ${res.readMBs} MB/s`;
+    if (isNvme) {
+      if (res.readMBs < 400) { st = 'warn'; detail = `NVMe Degraded Speed (${res.readMBs} MB/s)`; }
+    } else if (isSsd) {
+      if (res.readMBs < 150) { st = 'warn'; detail = `SATA SSD Slow (${res.readMBs} MB/s)`; }
+    } else {
+      if (res.readMBs < 40) { st = 'warn'; detail = `HDD Slow / Aging (${res.readMBs} MB/s)`; }
+    }
+
+    const txt = `Read: ${res.readMBs} MB/s • Write: ${res.writeMBs} MB/s • ${st === 'warn' ? `⚠️ ${detail}` : res.rating}`;
     out.textContent = txt;
     sessionResults.diskBench = txt;
-    const st = res.readMBs < 80 ? 'warn' : 'pass';
-    reportStressResult('diskBench', st, `Read ${res.readMBs} MB/s`);
+    reportStressResult('diskBench', st, detail);
   } catch (err) {
     out.textContent = `Disk benchmark failed: ${err.message}`;
   } finally {

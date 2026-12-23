@@ -370,6 +370,10 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
     ramScore = 10;
     ramStatus = 'fail';
     ramDetail = stressResults.ramBench.detail || 'RAM Pattern Errors Detected';
+  } else if (stressResults.ramBench?.status === 'warn') {
+    ramScore = Math.min(ramScore, 70);
+    ramStatus = 'warn';
+    ramDetail = stressResults.ramBench.detail || 'Low RAM Bandwidth';
   }
   breakdown.ram = {
     score: ramScore,
