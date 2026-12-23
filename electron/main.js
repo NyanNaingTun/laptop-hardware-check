@@ -56,13 +56,24 @@ ipcMain.handle('export-pdf-report', async (event, { htmlContent, defaultFilename
   }
 });
 
-// 1-Click In-App GPU Switch (relaunch with or without --force_high_performance_gpu)
+// 1-Click In-App GPU Switch (works reliably for both Portable .exe and unpacked Electron)
+const { spawn } = require('child_process');
 ipcMain.handle('switch-gpu', async (event, mode) => {
   const filteredArgs = process.argv.slice(1).filter(arg => arg !== '--force_high_performance_gpu');
   const nextArgs = mode === 'dgpu'
     ? [...filteredArgs, '--force_high_performance_gpu']
     : filteredArgs;
-  app.relaunch({ args: nextArgs });
+  const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (portableExe && fs.existsSync(portableExe)) {
+    const child = spawn(portableExe, nextArgs, {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false
+    });
+    child.unref();
+  } else {
+    app.relaunch({ args: nextArgs });
+  }
   app.exit(0);
   return { ok: true };
 });

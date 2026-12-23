@@ -260,10 +260,10 @@ function renderScan(data) {
         ${kv('AC Power Connected', data.battery.acConnected ? 'YES (Plugged In)' : 'NO (On Battery)')}
         ${kv('Charging Status', data.battery.isCharging ? 'Charging' : 'Not Charging')}
         ${kv('Voltage', data.battery.voltage ? data.battery.voltage + ' V' : 'N/A')}
-        ${kv('Charge Rate', typeof data.battery.chargeRateW === 'number' ? data.battery.chargeRateW + ' W' : 'N/A')}
-        ${kv('Discharge Rate', typeof data.battery.dischargeRateW === 'number' ? data.battery.dischargeRateW + ' W' : 'N/A')}
-        ${kv('Power Draw', typeof data.battery.powerDrawW === 'number' ? data.battery.powerDrawW + ' W' : 'N/A')}
-        ${kv('Time Remaining', data.battery.timeRemaining ? data.battery.timeRemaining + ' min' : 'N/A')}
+        ${typeof data.battery.chargeRateW === 'number' ? kv('Charge Rate', data.battery.chargeRateW + ' W') : ''}
+        ${typeof data.battery.dischargeRateW === 'number' ? kv('Discharge Rate', data.battery.dischargeRateW + ' W') : ''}
+        ${kv('Power Status', typeof data.battery.powerDrawW === 'number' ? `${data.battery.powerDrawW} W` : (data.battery.acConnected ? 'AC Connected (Full / Idle)' : 'On Battery (Sensor N/A)'))}
+        ${data.battery.timeRemaining ? kv('Time Remaining', data.battery.timeRemaining + ' min') : ''}
       </div>
     </div>
   `;
@@ -275,7 +275,7 @@ function renderScan(data) {
     kv('Base Speed', data.cpu.speedGHz ? `${data.cpu.speedGHz} GHz` : 'N/A') +
     kv('Current Load', `${data.cpu.loadPercent}%`) +
     kv('Temperature', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'N/A (Sensor Restricted)') +
-    kv('Package Power', typeof data.cpu.powerW === 'number' ? `${data.cpu.powerW} W` : 'N/A');
+    (typeof data.cpu.powerW === 'number' ? kv('Package Power', `${data.cpu.powerW} W`) : '');
 
   const dgpuHtml = (data.graphics.dgpu || []).map((g, i) =>
     kv(`dGPU #${i + 1} (NVIDIA)`, `${g.name}${g.vramMB ? ` • ${g.vramMB}MB` : ''}${g.tempC !== null ? ` • ${g.tempC}°C` : ''}${g.utilizationPercent !== null ? ` • ${g.utilizationPercent}%` : ''}${typeof g.powerDrawW === 'number' ? ` • ${g.powerDrawW}W${typeof g.powerLimitW === 'number' ? ` / ${g.powerLimitW}W` : ''}` : ''}`)
