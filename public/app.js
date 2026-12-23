@@ -14,7 +14,7 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
     if (btn.dataset.tab !== 'interactive') stopMediaStreams();
-    if (btn.dataset.tab !== 'cpu-gpu') stopGpuBench();
+    if (btn.dataset.tab !== 'cpugpu') stopGpuBench();
   });
 });
 
@@ -105,7 +105,7 @@ function renderScan(data) {
         ${kv('Model', data.cpu.brand)}
         ${kv('Cores / Threads', `${data.cpu.physicalCores}P / ${data.cpu.cores}T`)}
         ${kv('Base Speed', data.cpu.speedGHz ? `${data.cpu.speedGHz} GHz` : 'N/A')}
-        ${kv('Temp', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'Sensor N/A')}
+        ${kv('Temp', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'N/A (Sensor Restricted)')}
       </div>
     </div>
     <div class="card">
@@ -179,7 +179,7 @@ function renderScan(data) {
     kv('Cores / Threads', `${data.cpu.physicalCores} / ${data.cpu.cores}`) +
     kv('Base Speed', data.cpu.speedGHz ? `${data.cpu.speedGHz} GHz` : 'N/A') +
     kv('Current Load', `${data.cpu.loadPercent}%`) +
-    kv('Temperature', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'Sensor N/A');
+    kv('Temperature', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'N/A (Sensor Restricted)');
 
   const dgpuHtml = (data.graphics.dgpu || []).map((g, i) =>
     kv(`dGPU #${i + 1} (NVIDIA)`, `${g.name}${g.vramMB ? ` • ${g.vramMB}MB` : ''}${g.tempC !== null ? ` • ${g.tempC}°C` : ''}${g.utilizationPercent !== null ? ` • ${g.utilizationPercent}%` : ''}`)
@@ -515,6 +515,21 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
   }
 });
 
+async function reportStressResult(type, status, detail) {
+  try {
+    const resp = await fetch('/api/stress-result', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, status, detail })
+    });
+    const res = await resp.json();
+    if (res?.score) {
+      if (currentScan) currentScan.score = res.score;
+      renderScore(res.score);
+    }
+  } catch (_) {}
+}
+
 document.getElementById('btnRamBench').addEventListener('click', async () => {
   const btn = document.getElementById('btnRamBench');
   const out = document.getElementById('ramBenchResult');
@@ -527,6 +542,7 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
     const txt = `${res.status} • Bandwidth: ~${res.bandwidthMBs} MB/s (${res.elapsedMs}ms)`;
     out.textContent = txt;
     sessionResults.ramBench = txt;
+    reportStressResult('ramBench', res.ok ? 'pass' : 'fail', res.status);
   } catch (err) {
     out.textContent = `RAM test failed: ${err.message}`;
   } finally {
@@ -546,8 +562,31 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
     const txt = `Read: ${res.readMBs} MB/s • Write: ${res.writeMBs} MB/s • ${res.rating}`;
     out.textContent = txt;
     sessionResults.diskBench = txt;
+    const st = res.readMBs < 80 ? 'warn' : 'pass';
+    reportStressResult('diskBench', st, `Read ${res.readMBs} MB/s`);
   } catch (err) {
     out.textContent = `Disk benchmark failed: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btnSurfaceSample')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnSurfaceSample');
+  const out = document.getElementById('diskBenchResult');
+  btn.disabled = true;
+  out.textContent = '🔍 Running 32MB Quick Surface Sample (random 1MB read-verify)...';
+  try {
+    const resp = await fetch('/api/bench/surface', { method: 'POST' });
+    const res = await resp.json();
+    if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
+    const color = res.status === 'fail' ? '#ef4444' : res.status === 'warn' ? '#f59e0b' : '#10b981';
+    const txt = `Quick Surface Sample (32MB): ${res.label} • Avg: ${res.avgLatencyMs}ms • Max: ${res.maxLatencyMs}ms`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${txt}</span>`;
+    sessionResults.diskBench = txt;
+    reportStressResult('diskBench', res.status, res.label);
+  } catch (err) {
+    out.textContent = `Quick Surface Sample failed: ${err.message}`;
   } finally {
     btn.disabled = false;
   }
@@ -562,10 +601,10 @@ let cpuHeatLatestTemp = null;
 let cpuHeatLatestLoad = 0;
 
 function getThermalVerdict(peakC, label = 'Cooling') {
-  if (peakC === null) return { color: '#f59e0b', text: `⚠️ PASS (Load OK) — Temp sensor N/A` };
-  if (peakC < 80) return { color: '#10b981', text: `✅ PASS — Excellent ${label} (Peak ${peakC}°C < 80°C) • ကောင်းမွန်ပါတယ်` };
-  if (peakC <= 90) return { color: '#f59e0b', text: `⚠️ WARN — Warm (Peak ${peakC}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
-  return { color: '#ef4444', text: `❌ FAIL — Overheating! (Peak ${peakC}°C > 90°C) • အပူလွန်နေပါတယ်` };
+  if (peakC === null) return { status: 'pass', color: '#f59e0b', text: `⚠️ PASS (Load OK) — N/A (Sensor Restricted)` };
+  if (peakC < 80) return { status: 'pass', color: '#10b981', text: `✅ PASS — Excellent ${label} (Peak ${peakC}°C < 80°C) • ကောင်းမွန်ပါတယ်` };
+  if (peakC <= 90) return { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — Warm (Peak ${peakC}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
+  return { status: 'fail', color: '#ef4444', text: `❌ FAIL — Overheating! (Peak ${peakC}°C > 90°C) • အပူလွန်နေပါတယ်` };
 }
 
 function finishCpuHeatStress(stoppedManually = false) {
@@ -581,6 +620,7 @@ function finishCpuHeatStress(stoppedManually = false) {
   const prefix = stoppedManually ? '⏹ Stopped Early • ' : `Finished (${cpuHeatDurSec}s) • `;
   sessionResults.cpuHeat = `${prefix}${v.text}`;
   if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span>`;
+  reportStressResult('cpuHeat', v.status, cpuHeatPeakTemp !== null ? `Peak ${cpuHeatPeakTemp}°C` : 'Load OK (Temp N/A)');
 }
 
 async function startHeatStress(durationSec) {
@@ -708,16 +748,16 @@ function stopGpuBench(completed = false) {
 
       let verdict;
       if (tempFail) {
-        verdict = { color: '#ef4444', text: `❌ FAIL — GPU Overheating (${peakGpuTemp}°C > 90°C) • အပူလွန်နေပါတယ်` };
+        verdict = { status: 'fail', color: '#ef4444', text: `❌ FAIL — GPU Overheating (${peakGpuTemp}°C > 90°C) • အပူလွန်နေပါတယ်` };
       } else if (throttled) {
-        verdict = { color: '#f59e0b', text: `⚠️ WARN — FPS Throttling (-${dropPct}%) • အပူကြောင့် FPS ကျသွားတယ်` };
+        verdict = { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — FPS Throttling (-${dropPct}%) • အပူကြောင့် FPS ကျသွားတယ်` };
       } else if (tempWarn) {
-        verdict = { color: '#f59e0b', text: `⚠️ WARN — GPU Warm (${peakGpuTemp}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
+        verdict = { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — GPU Warm (${peakGpuTemp}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
       } else if (!fpsOk) {
         const batHint = onBattery ? ' (On Battery — Plug in Charger!)' : ' (Check Driver / Power)';
-        verdict = { color: '#f59e0b', text: `⚠️ WARN — Below Expected for ${tierName} (<${expectedFps} FPS @ ${screenHz}Hz)${batHint}` };
+        verdict = { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — Below Expected for ${tierName} (<${expectedFps} FPS @ ${screenHz}Hz)${batHint}` };
       } else {
-        verdict = { color: '#10b981', text: `✅ PASS — ${targetLabel} Healthy & Above Expected (${tierName}) • ကောင်းမွန်ပါတယ်` };
+        verdict = { status: 'pass', color: '#10b981', text: `✅ PASS — ${targetLabel} Healthy & Above Expected (${tierName}) • ကောင်းမွန်ပါတယ်` };
       }
       const tempSummary = (!isIgpu && peakGpuTemp !== null) ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
       const throttleStr = gpuFpsSamples.length >= 10 ? ` • Start ${startAvg} → End ${endAvg} FPS` : '';
@@ -727,6 +767,7 @@ function stopGpuBench(completed = false) {
       if (isIgpu) sessionResults.gpuIgpu = summaryLine;
       else sessionResults.gpuDgpu = summaryLine;
       fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Expected ≥${expectedFps} @ ${screenHz}Hz, Min: ${minFps})${throttleStr}${tempSummary}${batNote}</span>`;
+      reportStressResult('gpuStress', verdict.status, `${targetLabel} Avg ${avgFps} FPS${tempSummary}`);
     }
   }
 }
@@ -934,7 +975,10 @@ async function setInteractive(test, status, group) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ test, status })
   }).then(r => r.json());
-  if (res.score) renderScore(res.score);
+  if (res.score) {
+    if (currentScan) currentScan.score = res.score;
+    renderScore(res.score);
+  }
 }
 
 // LCD Fullscreen Test

@@ -138,6 +138,28 @@ async function getWindowsBiosInfo() {
   }
 }
 
+async function getWindowsCpuTempFallback() {
+  if (os.platform() !== 'win32') return null;
+  const ps = [
+    "$t = $null;",
+    "foreach ($ns in @('root\\LibreHardwareMonitor', 'root\\OpenHardwareMonitor')) {",
+    "  if ($null -eq $t) {",
+    "    $s = Get-CimInstance -Namespace $ns -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'Package|CPU|Core|Tctl|Tdie' } | Select-Object -First 1;",
+    "    if ($s -and $s.Value -gt 0) { $t = [math]::Round([double]$s.Value) }",
+    "  }",
+    "}",
+    "if ($null -eq $t) {",
+    "  $acpi = Get-CimInstance -Namespace 'root\\wmi' -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1;",
+    "  if ($acpi -and $acpi.CurrentTemperature -gt 2732) { $t = [math]::Round(($acpi.CurrentTemperature - 2732) / 10.0) }",
+    "}",
+    "if ($null -ne $t) { Write-Output $t }"
+  ].join(' ');
+  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
+  const val = Number.parseInt(out, 10);
+  if (Number.isFinite(val) && val >= 15 && val <= 115) return val;
+  return null;
+}
+
 async function getSecurityAndLocks() {
   const platform = os.platform();
   if (platform === 'win32') {
@@ -177,7 +199,7 @@ async function getSecurityAndLocks() {
   };
 }
 
-function calculateOverallScore(data, interactiveResults = {}) {
+function calculateOverallScore(data, interactiveResults = {}, stressResults = {}) {
   const breakdown = {};
   let totalWeight = 0;
   let weightedSum = 0;
@@ -246,6 +268,18 @@ function calculateOverallScore(data, interactiveResults = {}) {
     storageScore = hasSSD ? 100 : 80;
     storageDetail = hasSSD ? 'SSD Healthy' : 'Disk Healthy';
   }
+
+  // Fold optional diskBench / surface sample result into Storage
+  if (stressResults.diskBench?.status === 'fail') {
+    storageScore = Math.min(storageScore, 20);
+    storageStatus = 'fail';
+    storageDetail = stressResults.diskBench.detail || 'Disk I/O Errors / Failed';
+  } else if (stressResults.diskBench?.status === 'warn' && storageStatus !== 'fail') {
+    storageScore = Math.min(storageScore, 60);
+    storageStatus = 'warn';
+    storageDetail = stressResults.diskBench.detail || 'Disk Slow / Latency Spikes';
+  }
+
   breakdown.storage = { score: storageScore, weight: 20, status: storageStatus, detail: storageDetail };
   weightedSum += storageScore * 20;
   totalWeight += 20;
@@ -260,30 +294,65 @@ function calculateOverallScore(data, interactiveResults = {}) {
     else if (temp <= 85) { cpuScore = 75; cpuStatus = 'warn'; cpuDetail = `${temp}°C (Warm)`; }
     else { cpuScore = 40; cpuStatus = 'fail'; cpuDetail = `${temp}°C (Overheating)`; }
   }
+  if (stressResults.cpuHeat?.status === 'pass') {
+    cpuScore = 100;
+    cpuStatus = 'pass';
+    cpuDetail = stressResults.cpuHeat.detail || 'Heat Stress Passed';
+  } else if (stressResults.cpuHeat?.status === 'warn') {
+    cpuScore = 65;
+    cpuStatus = 'warn';
+    cpuDetail = stressResults.cpuHeat.detail || 'Heat Stress Warm';
+  } else if (stressResults.cpuHeat?.status === 'fail') {
+    cpuScore = 25;
+    cpuStatus = 'fail';
+    cpuDetail = stressResults.cpuHeat.detail || 'CPU Overheating';
+  }
   breakdown.cpu = { score: cpuScore, weight: 15, status: cpuStatus, detail: cpuDetail };
   weightedSum += cpuScore * 15;
   totalWeight += 15;
 
   // 4. RAM / Memory (15%)
   const totalGb = data.memory?.totalGB || 0;
-  const ramScore = totalGb >= 16 ? 100 : totalGb >= 8 ? 85 : totalGb >= 4 ? 55 : 30;
+  let ramScore = totalGb >= 16 ? 100 : totalGb >= 8 ? 85 : totalGb >= 4 ? 55 : 30;
+  let ramStatus = ramScore >= 80 ? 'pass' : ramScore >= 55 ? 'warn' : 'fail';
+  let ramDetail = `${totalGb.toFixed(1)} GB RAM`;
+  if (stressResults.ramBench?.status === 'fail') {
+    ramScore = 10;
+    ramStatus = 'fail';
+    ramDetail = stressResults.ramBench.detail || 'RAM Pattern Errors Detected';
+  }
   breakdown.ram = {
     score: ramScore,
     weight: 15,
-    status: ramScore >= 80 ? 'pass' : ramScore >= 55 ? 'warn' : 'fail',
-    detail: `${totalGb.toFixed(1)} GB RAM`
+    status: ramStatus,
+    detail: ramDetail
   };
   weightedSum += ramScore * 15;
   totalWeight += 15;
 
   // 5. GPU & Display (10%)
   const gpuCount = data.graphics?.controllers?.length || 0;
-  const gpuScore = gpuCount > 0 ? 95 : 70;
+  let gpuScore = gpuCount > 0 ? 95 : 70;
+  let gpuStatus = gpuScore >= 80 ? 'pass' : 'warn';
+  let gpuDetail = data.graphics?.controllers?.[0]?.model || 'Standard Display';
+  if (stressResults.gpuStress?.status === 'pass') {
+    gpuScore = 100;
+    gpuStatus = 'pass';
+    gpuDetail = stressResults.gpuStress.detail || 'GPU Stress Passed';
+  } else if (stressResults.gpuStress?.status === 'warn') {
+    gpuScore = 60;
+    gpuStatus = 'warn';
+    gpuDetail = stressResults.gpuStress.detail || 'GPU Throttling / Warm';
+  } else if (stressResults.gpuStress?.status === 'fail') {
+    gpuScore = 20;
+    gpuStatus = 'fail';
+    gpuDetail = stressResults.gpuStress.detail || 'GPU Overheating / Failed';
+  }
   breakdown.gpu = {
     score: gpuScore,
     weight: 10,
-    status: gpuScore >= 80 ? 'pass' : 'warn',
-    detail: data.graphics?.controllers?.[0]?.model || 'Standard Display'
+    status: gpuStatus,
+    detail: gpuDetail
   };
   weightedSum += gpuScore * 10;
   totalWeight += 10;
@@ -306,7 +375,37 @@ function calculateOverallScore(data, interactiveResults = {}) {
     breakdown.interactive = { score: null, weight: 0, status: 'pending', detail: 'Run Interactive Tests' };
   }
 
-  const overall = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
+  let overall = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : 0;
+
+  // Critical Hardware Safety Caps (a broken/locked laptop must NEVER get "Recommended Buy")
+  const blockers = [];
+  const blockersMm = [];
+  if (stressResults.ramBench?.status === 'fail') {
+    overall = Math.min(overall, 49);
+    blockers.push('Failing RAM');
+    blockersMm.push('RAM Error ရှိ');
+  }
+  if (breakdown.storage.status === 'fail') {
+    overall = Math.min(overall, 55);
+    blockers.push('Failing Disk');
+    blockersMm.push('Disk ပျက်စီး/Error ရှိ');
+  }
+  if (typeof data.security?.biosLock === 'string' && data.security.biosLock.startsWith('LOCKED')) {
+    overall = Math.min(overall, 55);
+    blockers.push('BIOS Locked');
+    blockersMm.push('BIOS Lock ကျနေ');
+  }
+  if (stressResults.cpuHeat?.status === 'fail') {
+    overall = Math.min(overall, 55);
+    blockers.push('CPU Overheating');
+    blockersMm.push('CPU အပူလွန်');
+  }
+  if (stressResults.gpuStress?.status === 'fail') {
+    overall = Math.min(overall, 55);
+    blockers.push('GPU Overheating');
+    blockersMm.push('GPU အပူလွန်');
+  }
+
   let grade = 'F';
   if (overall >= 95) grade = 'A+';
   else if (overall >= 85) grade = 'A';
@@ -314,13 +413,22 @@ function calculateOverallScore(data, interactiveResults = {}) {
   else if (overall >= 60) grade = 'C';
   else if (overall >= 45) grade = 'D';
 
-  const verdict = overall >= 80
-    ? { label: 'Recommended Buy', color: 'emerald', burmese: 'ဝယ်ယူရန် သင့်တော်ပါတယ် (ကောင်းမွန်)' }
-    : overall >= 60
-      ? { label: 'Caution / Negotiate', color: 'amber', burmese: 'ဈေးညှိဝယ်သင့် / အနည်းငယ်စစ်ဆေးရန်လို' }
-      : { label: 'Major Issues Found', color: 'rose', burmese: 'ပြဿနာရှိနေပါတယ် — မဝယ်မီ သေချာစစ်ပါ' };
+  let verdict;
+  if (blockers.length > 0) {
+    verdict = {
+      label: `Major Issues: ${blockers.join(', ')}`,
+      color: 'rose',
+      burmese: `အရေးကြီးပြဿနာ (${blockersMm.join('၊ ')}) — မဝယ်မီ သေချာစစ်ပါ`
+    };
+  } else if (overall >= 80) {
+    verdict = { label: 'Recommended Buy', color: 'emerald', burmese: 'ဝယ်ယူရန် သင့်တော်ပါတယ် (ကောင်းမွန်)' };
+  } else if (overall >= 60) {
+    verdict = { label: 'Caution / Negotiate', color: 'amber', burmese: 'ဈေးညှိဝယ်သင့် / အနည်းငယ်စစ်ဆေးရန်လို' };
+  } else {
+    verdict = { label: 'Major Issues Found', color: 'rose', burmese: 'ပြဿနာရှိနေပါတယ် — မဝယ်မီ သေချာစစ်ပါ' };
+  }
 
-  return { overall, grade, verdict, breakdown };
+  return { overall, grade, verdict, breakdown, blockers };
 }
 
 async function runFullScan() {
@@ -367,6 +475,9 @@ async function runFullScan() {
   ]);
 
   const gpuUtilizationPercent = dgpu.length === 0 ? await getWindowsGpuUtilization() : null;
+  const resolvedCpuTemp = cpuTemp.main > 0
+    ? Math.round(cpuTemp.main)
+    : await getWindowsCpuTempFallback();
 
   const designCap = battery.designedCapacity || 0;
   const maxCap = battery.maxCapacity || 0;
@@ -403,7 +514,7 @@ async function runFullScan() {
       physicalCores: cpu.physicalCores || os.cpus().length,
       speedGHz: cpu.speed || 0,
       loadPercent: Math.round(cpuLoad.currentLoad || 0),
-      temperature: cpuTemp.main > 0 ? Math.round(cpuTemp.main) : null
+      temperature: resolvedCpuTemp
     },
     memory: {
       totalGB: (mem.total || os.totalmem()) / (1024 ** 3),
@@ -533,7 +644,9 @@ async function getLiveTelemetry() {
     si.battery().catch(() => ({})),
     getNvidiaDgpuTelemetry().catch(() => [])
   ]);
-  const mainCpuTemp = cpuTemp.main > 0 ? Math.round(cpuTemp.main) : null;
+  const mainCpuTemp = cpuTemp.main > 0
+    ? Math.round(cpuTemp.main)
+    : await getWindowsCpuTempFallback();
   if (thermalStressState.running && mainCpuTemp !== null) {
     if (thermalStressState.peakTempC === null || mainCpuTemp > thermalStressState.peakTempC) {
       thermalStressState.peakTempC = mainCpuTemp;
@@ -698,10 +811,86 @@ async function runCpuStress() {
   };
 }
 
+// Quick Surface Sample (32MB random 1MB block read-verify, measuring max latency ms & I/O errors)
+async function runQuickSurfaceSample() {
+  const tmpFile = path.join(os.tmpdir(), `laptopcheck_surface_${Date.now()}.bin`);
+  const totalBlocks = 32;
+  const blockSize = 1024 * 1024; // 1MB
+  const writeBuf = Buffer.alloc(blockSize, 0x5C);
+
+  let fd = null;
+  let rfd = null;
+  try {
+    fd = fs.openSync(tmpFile, 'w');
+    for (let i = 0; i < totalBlocks; i++) {
+      fs.writeSync(fd, writeBuf);
+    }
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+
+    // Shuffle block indices for random-access read sample
+    const indices = Array.from({ length: totalBlocks }, (_, i) => i);
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+
+    const readBuf = Buffer.alloc(blockSize);
+    rfd = fs.openSync(tmpFile, 'r');
+    let ioErrors = 0;
+    let maxLatencyMs = 0;
+    let totalLatencyMs = 0;
+
+    for (const idx of indices) {
+      const t0 = performance.now();
+      try {
+        const bytesRead = fs.readSync(rfd, readBuf, 0, blockSize, idx * blockSize);
+        if (bytesRead !== blockSize || readBuf[0] !== 0x5C || readBuf[blockSize - 1] !== 0x5C) {
+          ioErrors++;
+        }
+      } catch (_) {
+        ioErrors++;
+      }
+      const lat = performance.now() - t0;
+      if (lat > maxLatencyMs) maxLatencyMs = lat;
+      totalLatencyMs += lat;
+    }
+
+    fs.closeSync(rfd);
+    rfd = null;
+
+    const avgLatencyMs = Number((totalLatencyMs / totalBlocks).toFixed(2));
+    const maxLatRounded = Number(maxLatencyMs.toFixed(2));
+    const status = ioErrors > 0 ? 'fail' : maxLatRounded >= 500 ? 'warn' : 'pass';
+    const label = status === 'fail'
+      ? `FAIL — ${ioErrors} I/O Error(s) Detected`
+      : status === 'warn'
+        ? `WARN — Latency Spike (${maxLatRounded}ms >= 500ms)`
+        : `PASS — 0 I/O Errors (Max ${maxLatRounded}ms)`;
+
+    return {
+      ok: status !== 'fail',
+      status,
+      blocksTested: totalBlocks,
+      sizeMB: totalBlocks,
+      ioErrors,
+      avgLatencyMs,
+      maxLatencyMs: maxLatRounded,
+      label
+    };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
+    if (rfd !== null) { try { fs.closeSync(rfd); } catch (_) {} }
+    try { fs.unlinkSync(tmpFile); } catch (_) {}
+  }
+}
+
 module.exports = {
   runFullScan,
   getLiveTelemetry,
   runDiskBenchmark,
+  runQuickSurfaceSample,
   runRamTest,
   runCpuStress,
   startCpuThermalStress,

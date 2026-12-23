@@ -14,11 +14,12 @@ function startServer(port = process.env.PORT || 3456) {
 
   let lastScan = null;
   let interactiveResults = {};
+  let stressResults = {};
 
   app.get('/api/scan', async (req, res) => {
     try {
       lastScan = await hw.runFullScan();
-      lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults);
+      lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
       res.json(lastScan);
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -30,7 +31,7 @@ function startServer(port = process.env.PORT || 3456) {
     if (test && ['pass', 'fail', 'skip'].includes(status)) {
       interactiveResults[test] = status;
       if (lastScan) {
-        lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults);
+        lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
       }
     }
     res.json({
@@ -39,9 +40,33 @@ function startServer(port = process.env.PORT || 3456) {
     });
   });
 
+  app.post('/api/stress-result', (req, res) => {
+    const { type, status, detail } = req.body || {};
+    const validTypes = ['cpuHeat', 'gpuStress', 'ramBench', 'diskBench'];
+    if (validTypes.includes(type) && ['pass', 'warn', 'fail'].includes(status)) {
+      stressResults[type] = { status, detail: typeof detail === 'string' ? detail : '' };
+      if (lastScan) {
+        lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
+      }
+    }
+    res.json({
+      stressResults,
+      score: lastScan ? lastScan.score : null
+    });
+  });
+
   app.post('/api/bench/disk', async (req, res) => {
     try {
       const result = await hw.runDiskBenchmark();
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/bench/surface', async (req, res) => {
+    try {
+      const result = await hw.runQuickSurfaceSample();
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err.message });
