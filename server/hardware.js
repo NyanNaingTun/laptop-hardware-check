@@ -41,7 +41,7 @@ async function checkWindowsBiosLock() {
 }
 
 async function getNvidiaDgpuTelemetry() {
-  const out = await runCmd('nvidia-smi --query-gpu=name,temperature.gpu,memory.total,utilization.gpu --format=csv,noheader,nounits', 3000);
+  const out = await runCmd('nvidia-smi --query-gpu=name,temperature.gpu,memory.total,utilization.gpu,power.draw,power.limit --format=csv,noheader,nounits', 3000);
   if (!out) return [];
   return out.split(/\r?\n/).map(line => {
     const parts = line.split(',').map(s => s.trim());
@@ -49,11 +49,15 @@ async function getNvidiaDgpuTelemetry() {
     const tempC = Number(parts[1]);
     const vramMB = Number(parts[2]);
     const utilizationPercent = Number(parts[3]);
+    const powerDraw = parts.length >= 5 ? Number(parts[4]) : NaN;
+    const powerLimit = parts.length >= 6 ? Number(parts[5]) : NaN;
     return {
       name: parts[0] || 'NVIDIA GPU',
       tempC: Number.isFinite(tempC) ? tempC : null,
       vramMB: Number.isFinite(vramMB) ? vramMB : null,
-      utilizationPercent: Number.isFinite(utilizationPercent) ? utilizationPercent : null
+      utilizationPercent: Number.isFinite(utilizationPercent) ? utilizationPercent : null,
+      powerDrawW: Number.isFinite(powerDraw) && powerDraw >= 0 ? Number(powerDraw.toFixed(1)) : null,
+      powerLimitW: Number.isFinite(powerLimit) && powerLimit > 0 ? Number(powerLimit.toFixed(1)) : null
     };
   }).filter(Boolean);
 }
@@ -157,6 +161,45 @@ async function getWindowsCpuTempFallback() {
   const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
   const val = Number.parseInt(out, 10);
   if (Number.isFinite(val) && val >= 15 && val <= 115) return val;
+  return null;
+}
+
+async function getWindowsBatteryPower() {
+  const empty = { chargeRateW: null, dischargeRateW: null, powerDrawW: null, voltageV: null };
+  if (os.platform() !== 'win32') return empty;
+  const ps = "Get-CimInstance -Namespace 'root\\wmi' -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1 ChargeRate, DischargeRate, Voltage | ConvertTo-Json -Compress";
+  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
+  if (!out) return empty;
+  try {
+    const parsed = JSON.parse(out);
+    const cr = Number(parsed?.ChargeRate);
+    const dr = Number(parsed?.DischargeRate);
+    const mv = Number(parsed?.Voltage);
+    const chargeRateW = Number.isFinite(cr) && cr > 0 && cr < 500000 ? Number((cr / 1000).toFixed(1)) : null;
+    const dischargeRateW = Number.isFinite(dr) && dr > 0 && dr < 500000 ? Number((dr / 1000).toFixed(1)) : null;
+    const voltageV = Number.isFinite(mv) && mv > 0 && mv < 100000 ? Number((mv / 1000).toFixed(2)) : null;
+    const powerDrawW = chargeRateW ?? dischargeRateW ?? null;
+    return { chargeRateW, dischargeRateW, powerDrawW, voltageV };
+  } catch (_) {
+    return empty;
+  }
+}
+
+async function getWindowsCpuPowerW() {
+  if (os.platform() !== 'win32') return null;
+  const ps = [
+    "$p = $null;",
+    "foreach ($ns in @('root\\LibreHardwareMonitor', 'root\\OpenHardwareMonitor')) {",
+    "  if ($null -eq $p) {",
+    "    $s = Get-CimInstance -Namespace $ns -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object { $_.SensorType -eq 'Power' -and $_.Name -match 'Package|CPU' } | Select-Object -First 1;",
+    "    if ($s -and $s.Value -gt 0) { $p = [math]::Round([double]$s.Value, 1) }",
+    "  }",
+    "}",
+    "if ($null -ne $p) { Write-Output $p }"
+  ].join(' ');
+  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
+  const val = Number.parseFloat(out);
+  if (Number.isFinite(val) && val > 0 && val < 500) return Number(val.toFixed(1));
   return null;
 }
 
@@ -535,7 +578,9 @@ async function runFullScan() {
     security,
     dgpu,
     nvmeHealth,
-    winBios
+    winBios,
+    batPower,
+    cpuPowerW
   ] = await Promise.all([
     si.system().catch(() => ({})),
     si.baseboard().catch(() => ({})),
@@ -555,7 +600,9 @@ async function runFullScan() {
     getSecurityAndLocks(),
     getNvidiaDgpuTelemetry(),
     getWindowsNvmeHealth(),
-    getWindowsBiosInfo()
+    getWindowsBiosInfo(),
+    getWindowsBatteryPower(),
+    getWindowsCpuPowerW()
   ]);
 
   const gpuUtilizationPercent = dgpu.length === 0 ? await getWindowsGpuUtilization() : null;
@@ -598,7 +645,8 @@ async function runFullScan() {
       physicalCores: cpu.physicalCores || os.cpus().length,
       speedGHz: cpu.speed || 0,
       loadPercent: Math.round(cpuLoad.currentLoad || 0),
-      temperature: resolvedCpuTemp
+      temperature: resolvedCpuTemp,
+      powerW: cpuPowerW
     },
     memory: {
       totalGB: (mem.total || os.totalmem()) / (1024 ** 3),
@@ -621,7 +669,10 @@ async function runFullScan() {
       maxCapacity: maxCap || null,
       healthPercent,
       wearPercent: healthPercent !== null ? Math.max(0, 100 - healthPercent) : null,
-      voltage: battery.voltage || null,
+      voltage: battery.voltage || batPower.voltageV || null,
+      chargeRateW: batPower.chargeRateW,
+      dischargeRateW: batPower.dischargeRateW,
+      powerDrawW: batPower.powerDrawW,
       timeRemaining: battery.timeRemaining || null
     },
     graphics: {
@@ -721,12 +772,14 @@ function startCpuThermalStress(durationSec = 30) {
 }
 
 async function getLiveTelemetry() {
-  const [cpuLoad, cpuTemp, mem, battery, dgpu] = await Promise.all([
+  const [cpuLoad, cpuTemp, mem, battery, dgpu, batPower, cpuPowerW] = await Promise.all([
     si.currentLoad().catch(() => ({})),
     si.cpuTemperature().catch(() => ({})),
     si.mem().catch(() => ({})),
     si.battery().catch(() => ({})),
-    getNvidiaDgpuTelemetry().catch(() => [])
+    getNvidiaDgpuTelemetry().catch(() => []),
+    getWindowsBatteryPower().catch(() => ({ chargeRateW: null, dischargeRateW: null, powerDrawW: null, voltageV: null })),
+    getWindowsCpuPowerW().catch(() => null)
   ]);
   const mainCpuTemp = cpuTemp.main > 0
     ? Math.round(cpuTemp.main)
@@ -740,10 +793,16 @@ async function getLiveTelemetry() {
   return {
     cpuLoad: Math.round(cpuLoad.currentLoad || 0),
     cpuTemp: mainCpuTemp,
+    cpuPowerW,
     gpuTemp: primaryDgpu?.tempC ?? null,
-    gpuLoad: primaryDgpu?.utilPercent ?? null,
+    gpuLoad: primaryDgpu?.utilizationPercent ?? null,
+    gpuPowerW: primaryDgpu?.powerDrawW ?? null,
+    gpuPowerLimitW: primaryDgpu?.powerLimitW ?? null,
     memUsedPercent: mem.total ? Math.round((mem.active / mem.total) * 100) : 0,
     batteryPercent: battery.percent ?? null,
+    batteryChargeRateW: batPower.chargeRateW,
+    batteryDischargeRateW: batPower.dischargeRateW,
+    batteryPowerDrawW: batPower.powerDrawW,
     acConnected: Boolean(battery.acConnected),
     isCharging: Boolean(battery.isCharging),
     cpuStress: {

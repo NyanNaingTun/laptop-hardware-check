@@ -56,6 +56,17 @@ ipcMain.handle('export-pdf-report', async (event, { htmlContent, defaultFilename
   }
 });
 
+// 1-Click In-App GPU Switch (relaunch with or without --force_high_performance_gpu)
+ipcMain.handle('switch-gpu', async (event, mode) => {
+  const filteredArgs = process.argv.slice(1).filter(arg => arg !== '--force_high_performance_gpu');
+  const nextArgs = mode === 'dgpu'
+    ? [...filteredArgs, '--force_high_performance_gpu']
+    : filteredArgs;
+  app.relaunch({ args: nextArgs });
+  app.exit(0);
+  return { ok: true };
+});
+
 async function createWindow() {
   try {
     const preferredPort = Number(process.env.PORT) || 3456;

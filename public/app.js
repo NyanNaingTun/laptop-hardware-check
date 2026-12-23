@@ -260,6 +260,9 @@ function renderScan(data) {
         ${kv('AC Power Connected', data.battery.acConnected ? 'YES (Plugged In)' : 'NO (On Battery)')}
         ${kv('Charging Status', data.battery.isCharging ? 'Charging' : 'Not Charging')}
         ${kv('Voltage', data.battery.voltage ? data.battery.voltage + ' V' : 'N/A')}
+        ${kv('Charge Rate', typeof data.battery.chargeRateW === 'number' ? data.battery.chargeRateW + ' W' : 'N/A')}
+        ${kv('Discharge Rate', typeof data.battery.dischargeRateW === 'number' ? data.battery.dischargeRateW + ' W' : 'N/A')}
+        ${kv('Power Draw', typeof data.battery.powerDrawW === 'number' ? data.battery.powerDrawW + ' W' : 'N/A')}
         ${kv('Time Remaining', data.battery.timeRemaining ? data.battery.timeRemaining + ' min' : 'N/A')}
       </div>
     </div>
@@ -271,10 +274,11 @@ function renderScan(data) {
     kv('Cores / Threads', `${data.cpu.physicalCores} / ${data.cpu.cores}`) +
     kv('Base Speed', data.cpu.speedGHz ? `${data.cpu.speedGHz} GHz` : 'N/A') +
     kv('Current Load', `${data.cpu.loadPercent}%`) +
-    kv('Temperature', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'N/A (Sensor Restricted)');
+    kv('Temperature', data.cpu.temperature ? `${data.cpu.temperature}°C` : 'N/A (Sensor Restricted)') +
+    kv('Package Power', typeof data.cpu.powerW === 'number' ? `${data.cpu.powerW} W` : 'N/A');
 
   const dgpuHtml = (data.graphics.dgpu || []).map((g, i) =>
-    kv(`dGPU #${i + 1} (NVIDIA)`, `${g.name}${g.vramMB ? ` • ${g.vramMB}MB` : ''}${g.tempC !== null ? ` • ${g.tempC}°C` : ''}${g.utilizationPercent !== null ? ` • ${g.utilizationPercent}%` : ''}`)
+    kv(`dGPU #${i + 1} (NVIDIA)`, `${g.name}${g.vramMB ? ` • ${g.vramMB}MB` : ''}${g.tempC !== null ? ` • ${g.tempC}°C` : ''}${g.utilizationPercent !== null ? ` • ${g.utilizationPercent}%` : ''}${typeof g.powerDrawW === 'number' ? ` • ${g.powerDrawW}W${typeof g.powerLimitW === 'number' ? ` / ${g.powerLimitW}W` : ''}` : ''}`)
   ).join('');
   const displaysHtml = (data.graphics.displays || []).length
     ? data.graphics.displays.map((d, i) => kv(`Display #${i + 1}`, `${d.resolution} @ ${d.refreshRate}${d.main ? ' (Main)' : ''}`)).join('')
@@ -585,12 +589,12 @@ function buildPdfReportHtml() {
 
   <h2>1. Installed Hardware Specifications</h2>
   <table>
-    <tr><th>Processor (CPU)</th><td>${d.cpu.brand} (${d.cpu.physicalCores}P / ${d.cpu.cores}T @ ${d.cpu.speedGHz || 'N/A'} GHz)</td></tr>
+    <tr><th>Processor (CPU)</th><td>${d.cpu.brand} (${d.cpu.physicalCores}P / ${d.cpu.cores}T @ ${d.cpu.speedGHz || 'N/A'} GHz${typeof d.cpu.powerW === 'number' ? ` • ${d.cpu.powerW}W` : ''})</td></tr>
     <tr><th>Memory (RAM)</th><td>${d.memory.totalGB.toFixed(1)} GB Total • ${slotsStr}</td></tr>
     <tr><th>Storage Drives</th><td>${disksStr}${(d.storage.nvmeHealth || []).length ? '<br>' + d.storage.nvmeHealth.map(n => `• ${n.name} [${n.healthStatus || 'Unknown'}]${n.tempC !== null ? ` • ${n.tempC}°C` : ''}${n.wearPercent !== null ? ` • Wear: ${n.wearPercent}%` : ''}${n.powerOnHours !== null ? ` • ${n.powerOnHours}h` : ''} • Err R/W: ${n.readErrorsUncorrected ?? 'N/A'}/${n.writeErrorsUncorrected ?? 'N/A'} • FW: ${n.firmwareVersion || 'N/A'} • S/N: ${n.serialNumber || 'N/A'}`).join('<br>') : ''}</td></tr>
-    <tr><th>Graphics (GPU)</th><td>${gpusStr}</td></tr>
+    <tr><th>Graphics (GPU)</th><td>${gpusStr}${(d.graphics.dgpu || []).some(g => typeof g.powerDrawW === 'number') ? '<br>' + d.graphics.dgpu.filter(g => typeof g.powerDrawW === 'number').map(g => `• ${g.name}: ${g.powerDrawW}W${typeof g.powerLimitW === 'number' ? ` / ${g.powerLimitW}W` : ''}`).join('<br>') : ''}</td></tr>
     <tr><th>Display</th><td>${dispStr}</td></tr>
-    <tr><th>Battery & Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}</td></tr>
+    <tr><th>Battery & Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}${typeof d.battery.powerDrawW === 'number' ? ` • Power: ${d.battery.powerDrawW}W` : ''}${d.battery.voltage ? ` • ${d.battery.voltage}V` : ''}</td></tr>
     <tr><th>Motherboard & BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} • Date: ${d.motherboard.biosDate || 'N/A'} • BIOS Serial: ${d.motherboard.biosSerial || d.system.serial || 'N/A'}</td></tr>
     <tr><th>Security & BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
   </table>
@@ -721,7 +725,11 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
   }
 });
 
+const savedStressResults = {};
+
 async function reportStressResult(type, status, detail) {
+  savedStressResults[type] = { status, detail };
+  if (typeof saveSessionState === 'function') saveSessionState();
   try {
     const resp = await fetch('/api/stress-result', {
       method: 'POST',
@@ -981,13 +989,31 @@ function renderGpuSlotStrip() {
   };
 
   if (dual) {
+    const canSwitch = Boolean(window.flameLionAPI?.switchGpu);
+    const switchBtns = canSwitch
+      ? `<div class="row-gap" style="margin-top:8px;">
+           <button id="btnSwitchDgpu" class="btn btn-secondary" style="padding:5px 10px;font-size:11.5px;">🚀 Switch to dGPU</button>
+           <button id="btnSwitchIgpu" class="btn btn-secondary" style="padding:5px 10px;font-size:11.5px;">🔋 Switch to iGPU</button>
+           <span class="muted" style="font-size:11px;">(Auto-relaunches &amp; keeps your test scores)</span>
+         </div>`
+      : `<div class="muted" style="font-size:11px;margin-top:6px;">💡 Windows 10/11 Tip: To test the other GPU, switch in <strong>Settings → System → Display → Graphics</strong> (Power Saving = iGPU / High Performance = dGPU).</div>`;
     el.innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         ${pill('Slot 1: Built-in (iGPU)', gpuSlotStatus.igpu)}
         ${pill('Slot 2: Add-on (dGPU)', gpuSlotStatus.dgpu)}
       </div>
-      <div class="muted" style="font-size:11px;margin-top:6px;">💡 Windows 10/11 Tip: To test the other GPU, switch in <strong>Settings → System → Display → Graphics</strong> (Power Saving = iGPU / High Performance = dGPU).</div>
+      ${switchBtns}
     `;
+    if (canSwitch) {
+      document.getElementById('btnSwitchDgpu')?.addEventListener('click', () => {
+        saveSessionState();
+        window.flameLionAPI.switchGpu('dgpu');
+      });
+      document.getElementById('btnSwitchIgpu')?.addEventListener('click', () => {
+        saveSessionState();
+        window.flameLionAPI.switchGpu('igpu');
+      });
+    }
   } else {
     el.innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -1198,7 +1224,8 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
         gpuFpsSamples.push(frames);
         const tempStr = latestGpuTemp !== null ? ` • Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
         const loadStr = latestGpuLoad !== null ? ` • Load: ${latestGpuLoad}%` : '';
-        fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • Active GPU: ${gpuActiveRenderer} • FPS: ${frames}${tempStr}${loadStr}`;
+        const pwrStr = typeof latestGpuPowerW === 'number' ? ` • Power: ${latestGpuPowerW}W` : '';
+        fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • Active GPU: ${gpuActiveRenderer} • FPS: ${frames}${tempStr}${loadStr}${pwrStr}`;
         frames = 0;
         lastSec = now;
       }
@@ -1414,12 +1441,76 @@ document.getElementById('btnCamStart').addEventListener('click', async () => {
 });
 document.getElementById('btnCamStop').addEventListener('click', stopMediaStreams);
 
+let latestGpuPowerW = null;
+let latestCpuPowerW = null;
+
+// Session Persistence across 1-Click GPU Switch relaunches
+const SESSION_STORAGE_KEY = 'flamelion_session_v1';
+
+function saveSessionState() {
+  try {
+    const payload = {
+      sessionResults,
+      gpuSlotStatus,
+      savedStressResults,
+      savedAt: Date.now()
+    };
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+async function restoreSessionState() {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+    if (parsed.sessionResults && typeof parsed.sessionResults === 'object') {
+      Object.assign(sessionResults, parsed.sessionResults);
+      if (parsed.sessionResults.interactive && typeof parsed.sessionResults.interactive === 'object') {
+        sessionResults.interactive = { ...parsed.sessionResults.interactive };
+      }
+      if (parsed.sessionResults.physical && typeof parsed.sessionResults.physical === 'object') {
+        sessionResults.physical = { ...parsed.sessionResults.physical };
+      }
+    }
+    if (parsed.gpuSlotStatus && typeof parsed.gpuSlotStatus === 'object') {
+      gpuSlotStatus.igpu = parsed.gpuSlotStatus.igpu || null;
+      gpuSlotStatus.dgpu = parsed.gpuSlotStatus.dgpu || null;
+    }
+    // Re-apply Physical Check button highlights & Physical Score
+    document.querySelectorAll('.phys-btns').forEach(group => {
+      const key = group.dataset.phys;
+      const val = sessionResults.physical?.[key];
+      if (val) {
+        group.querySelectorAll('button').forEach(b => {
+          b.classList.toggle('selected', b.dataset.val === val);
+        });
+      }
+    });
+    if (typeof renderPhysicalScore === 'function') renderPhysicalScore();
+    if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
+
+    // Sync restored stress results back to backend so Overall Score includes both iGPU & dGPU
+    if (parsed.savedStressResults && typeof parsed.savedStressResults === 'object') {
+      for (const [type, item] of Object.entries(parsed.savedStressResults)) {
+        if (item && item.status) {
+          savedStressResults[type] = item;
+          await reportStressResult(type, item.status, item.detail || '');
+        }
+      }
+    }
+  } catch (_) {}
+}
+
 // Socket.IO live telemetry
 socket.on('hardware:live', (t) => {
   document.getElementById('liveCpu').textContent = `${t.cpuLoad}%`;
   document.getElementById('liveTemp').textContent = t.cpuTemp ? `${t.cpuTemp}°C` : (t.gpuTemp ? `GPU ${t.gpuTemp}°C` : 'N/A');
   document.getElementById('liveRam').textContent = `${t.memUsedPercent}%`;
-  document.getElementById('livePwr').textContent = t.acConnected ? 'AC' : (t.batteryPercent !== null ? `${t.batteryPercent}%` : 'AC');
+  document.getElementById('livePwr').textContent = t.acConnected
+    ? (typeof t.batteryChargeRateW === 'number' ? `AC ${t.batteryChargeRateW}W` : 'AC')
+    : (t.batteryPercent !== null ? `${t.batteryPercent}%${typeof t.batteryDischargeRateW === 'number' ? ` (${t.batteryDischargeRateW}W)` : ''}` : 'AC');
 
   cpuHeatLatestLoad = t.cpuLoad || 0;
   if (typeof t.cpuTemp === 'number') {
@@ -1428,12 +1519,14 @@ socket.on('hardware:live', (t) => {
       cpuHeatPeakTemp = t.cpuTemp;
     }
   }
+  if (typeof t.cpuPowerW === 'number') latestCpuPowerW = t.cpuPowerW;
   if (typeof t.gpuTemp === 'number') {
     latestGpuTemp = t.gpuTemp;
     if (peakGpuTemp === null || t.gpuTemp > peakGpuTemp) peakGpuTemp = t.gpuTemp;
   }
   if (typeof t.gpuLoad === 'number') latestGpuLoad = t.gpuLoad;
+  if (typeof t.gpuPowerW === 'number') latestGpuPowerW = t.gpuPowerW;
 });
 
-// Initial Hardware Scan
-fetchScan();
+// Initial Hardware Scan + Restore Persisted Session
+fetchScan().then(() => restoreSessionState());
