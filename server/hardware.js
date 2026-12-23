@@ -449,6 +449,13 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
     blockers.push('GPU Overheating');
     blockersMm.push('GPU အပူလွန်');
   }
+  if (stressResults.fanNoise?.status === 'warn') {
+    overall = Math.max(0, overall - 5);
+  } else if (stressResults.fanNoise?.status === 'fail') {
+    overall = Math.min(overall, 55);
+    blockers.push('Bad Cooling Fan');
+    blockersMm.push('ပန်ကာပျက်/အသံဆိုး');
+  }
 
   let grade = 'F';
   if (overall >= 95) grade = 'A+';

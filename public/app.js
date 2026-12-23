@@ -464,7 +464,7 @@ function renderPhysicalScore() {
     gradeEl.style.color = ps.color;
   }
   if (verdictEl) {
-    verdictEl.textContent = ps.score !== null ? `${ps.label} (${ps.ratedCount}/6 rated)` : 'Not Checked Yet';
+    verdictEl.textContent = ps.score !== null ? `${ps.label} (${ps.ratedCount}/${PHYSICAL_ITEMS.length} rated)` : 'Not Checked Yet';
     verdictEl.style.color = ps.color;
   }
 }
@@ -477,6 +477,12 @@ document.querySelectorAll('.phys-btns').forEach(group => {
       btn.classList.add('selected');
       sessionResults.physical[key] = btn.dataset.val;
       renderPhysicalScore();
+      if (key === 'fan') {
+        const map = { good: 'pass', fair: 'warn', damaged: 'fail' };
+        if (map[btn.dataset.val]) {
+          reportStressResult('fanNoise', map[btn.dataset.val], `Fan: ${btn.dataset.val}`);
+        }
+      }
     });
   });
 });
