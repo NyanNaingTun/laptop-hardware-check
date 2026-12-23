@@ -198,8 +198,32 @@ body {
   border-radius: 99px; font-size: 13px; pointer-events: none;
 }
 
+/* Custom Multi-Line Tooltip & Per-Tab Score Banners */
+.b-item { position: relative; cursor: help; }
+.b-item .custom-tip {
+  display: none; position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%);
+  min-width: 240px; max-width: 300px; background: #0f172a; border: 1px solid #38bdf8;
+  border-radius: 8px; padding: 10px 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  z-index: 50; text-align: left; font-size: 12px; line-height: 1.45; color: #e2e8f0; pointer-events: none;
+}
+.b-item:hover .custom-tip { display: block; }
+.custom-tip-title { font-weight: 700; color: #38bdf8; margin-bottom: 5px; font-size: 12.5px; }
+.custom-tip ul { margin: 0; padding-left: 16px; }
+.custom-tip li { margin-bottom: 2px; }
+.custom-tip-cur { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); color: #94a3b8; font-size: 11.5px; }
+
+.tab-score-banner {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;
+}
+.tab-score-pill {
+  flex: 1; min-width: 260px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border); border-left: 4px solid #38bdf8;
+  border-radius: 10px; padding: 10px 14px; font-size: 12.5px;
+}
+.tab-score-pill .tsp-score { font-size: 15px; font-weight: 800; white-space: nowrap; }
+.tab-score-pill .tsp-rules { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+
 /* Rating Guide Modal */
-.b-item[title] { cursor: help; }
 .modal-overlay {
   position: fixed; inset: 0; z-index: 9500;
   background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px);

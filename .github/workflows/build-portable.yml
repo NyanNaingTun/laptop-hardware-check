@@ -1,8 +1,6 @@
 name: Build Windows Portable EXE
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

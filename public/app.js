@@ -56,26 +56,88 @@ function renderScore(score) {
   document.getElementById('verdictTitle').textContent = `Overall Hardware Score: ${score.overall} / 100`;
   document.getElementById('verdictBurmese').textContent = score.verdict.burmese;
 
-  const categoryCriteria = {
-    battery: 'Battery (20%): ≥85% = 100, 70–84% = 80, 50–69% = 55, <50% = 25',
-    storage: 'Storage (20%): NVMe/SSD <70°C Good (70–79°C Caution, ≥80°C Critical); HDD <50°C Good; Wear <80% Good (80–94% Caution, ≥95% Critical); Errors = 15',
-    cpu: 'CPU (15%): <80°C Cool (100), 80–90°C Warm (65), >90°C Overheat (25, caps Overall at 55)',
-    ram: 'RAM (15%): ≥16GB = 100, 8GB = 85, 4GB = 55, <4GB = 30; Pattern Errors = 10 (caps Overall at 49)',
-    gpu: 'GPU (10%): VSync-Aware Tier FPS & <85°C = 100, Throttling/Warm = 60, >90°C = 20 (caps Overall at 55)',
-    interactive: 'Interactive (20%): Pass/Fail ratio of LCD, Sound/Mic, Touchpad, Touchscreen, Keyboard, Webcam'
+  const tipRules = {
+    battery: {
+      title: '🔋 Battery Health (20% Weight)',
+      lines: ['≥85% Health = 100', '70–84% Health = 80', '50–69% Health = 55', '<50% Health = 25 (Desktop/N/A excluded)']
+    },
+    storage: {
+      title: '💿 Storage & SMART (20% Weight)',
+      lines: ['NVMe/SSD <70°C = 100 • 70–79°C = 75 • ≥80°C = 40', 'HDD <50°C = 80 • 50–59°C = 65 • ≥60°C = 35', 'Wear <80% Good • 80–94% = 55 • ≥95% = 25', 'Bad SMART / Uncorrected Errors = 15 (Cap 55)']
+    },
+    cpu: {
+      title: '🧠 CPU & Thermals (15% Weight)',
+      lines: ['Heat Stress <80°C = 100 (Cool)', '80–90°C = 65 (Warm)', '>90°C = 25 (Overheating • Cap 55)']
+    },
+    ram: {
+      title: '💾 RAM / Memory (15% Weight)',
+      lines: ['≥16GB = 100 • 8GB = 85 • 4GB = 55 • <4GB = 30', 'Pattern Test Errors > 0 = 10 (Cap 49)']
+    },
+    gpu: {
+      title: '🎮 GPU & Display (10% Weight)',
+      lines: ['VSync-Aware Tier PASS & <85°C = 100', 'Throttling / Warm (85–90°C) = 60', 'Overheating (>90°C) = 20 (Cap 55)']
+    },
+    interactive: {
+      title: '🧪 Interactive Tests (20% Weight)',
+      lines: ['Score = Pass / (Pass + Fail) × 100', 'N/A items are excluded from penalty']
+    }
   };
 
   const bd = document.getElementById('scoreBreakdown');
   bd.innerHTML = Object.entries(score.breakdown).map(([k, v]) => {
-    const tip = `${categoryCriteria[k] || k} • Current: ${v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A')} (${v.detail || '-'})`;
+    const rule = tipRules[k] || { title: k.toUpperCase(), lines: [] };
+    const valStr = v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A');
     return `
-    <div class="b-item" title="${tip.replace(/"/g, '&quot;')}">
+    <div class="b-item">
       <div class="b-label">${k}</div>
-      <div class="b-val">${v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A')}</div>
+      <div class="b-val">${valStr}</div>
       <div class="b-det">${v.detail}</div>
+      <div class="custom-tip">
+        <div class="custom-tip-title">${rule.title}</div>
+        <ul>${rule.lines.map(l => `<li>${l}</li>`).join('')}</ul>
+        <div class="custom-tip-cur">Current: <strong>${valStr}</strong> — ${v.detail || '-'}</div>
+      </div>
     </div>
   `;
   }).join('');
+
+  // Update Per-Tab Score & Ranking Rules Banners
+  const makePill = (label, item, rules) => {
+    const sc = item?.score;
+    const st = item?.status;
+    const color = st === 'fail' ? '#ef4444' : st === 'warn' ? '#f59e0b' : st === 'pass' ? '#10b981' : '#94a3b8';
+    const valStr = sc !== null && sc !== undefined ? `${sc}/100` : (st === 'pending' ? 'Pending' : 'N/A');
+    return `
+      <div class="tab-score-pill" style="border-left-color:${color};">
+        <div>
+          <div><strong>${label}</strong> <span class="muted">(${item?.detail || '-'})</span></div>
+          <div class="tsp-rules">${rules}</div>
+        </div>
+        <div class="tsp-score" style="color:${color};">${valStr}</div>
+      </div>
+    `;
+  };
+
+  const bBat = document.getElementById('bannerBattery');
+  if (bBat) {
+    bBat.innerHTML = makePill('🔋 Battery Score', score.breakdown.battery, '≥85% = 100 • 70–84% = 80 • 50–69% = 55 • <50% = 25');
+  }
+  const bCpuGpu = document.getElementById('bannerCpuGpu');
+  if (bCpuGpu) {
+    bCpuGpu.innerHTML =
+      makePill('🧠 CPU Score', score.breakdown.cpu, '<80°C = 100 • 80–90°C = 65 • >90°C = 25 [Cap 55]') +
+      makePill('🎮 GPU Score', score.breakdown.gpu, 'PASS = 100 • WARN/Throttle = 60 • >90°C = 20 [Cap 55]');
+  }
+  const bRamDisk = document.getElementById('bannerRamDisk');
+  if (bRamDisk) {
+    bRamDisk.innerHTML =
+      makePill('💾 RAM Score', score.breakdown.ram, '16GB+ = 100 • 8GB = 85 • 4GB = 55 • Errors>0 = 10 [Cap 49]') +
+      makePill('💿 Storage Score', score.breakdown.storage, 'NVMe <70°C = 100 • HDD <50°C = 80 • Wear≥80% = 55 • Bad/Errors = 15 [Cap 55]');
+  }
+  const bInt = document.getElementById('bannerInteractive');
+  if (bInt) {
+    bInt.innerHTML = makePill('🧪 Interactive Score', score.breakdown.interactive, 'Pass / (Pass + Fail) × 100 • N/A excluded');
+  }
 }
 
 // --- Rating Guide Modal ---
