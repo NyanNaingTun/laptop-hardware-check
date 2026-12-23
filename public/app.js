@@ -422,7 +422,8 @@ const PHYSICAL_ITEMS = [
   ['bezel', 'Screen Glass & Bezel (မှန်ကွဲ/ဘောင်ဟ)'],
   ['ports', 'USB / USB-C / HDMI / Audio Ports (ပေါက်များ ချောင်/ပျက်)'],
   ['charger', 'Charger & Cable (အားသွင်းကြိုး အစစ်/ပေါက်ပြဲ)'],
-  ['wear', 'Keyboard & Palmrest Wear (Key ပွန်း/အရောင်ကျွတ်)']
+  ['wear', 'Keyboard & Palmrest Wear (Key ပွန်း/အရောင်ကျွတ်)'],
+  ['fan', 'Fan & Cooling Noise (ပန်ကာအသံ — Smooth / Dusty / Grinding)']
 ];
 
 // 100% SEPARATE Physical Condition Score (does NOT touch Hardware calculateOverallScore)
