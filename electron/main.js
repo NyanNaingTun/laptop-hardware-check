@@ -90,6 +90,7 @@ async function createWindow() {
       minWidth: 1024,
       minHeight: 700,
       title: 'FlameLion DeskCheck — Portable Hardware Inspector',
+      icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
       backgroundColor: '#0b0f19',
       webPreferences: {
         nodeIntegration: false,
