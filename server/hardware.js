@@ -69,19 +69,72 @@ async function getWindowsGpuUtilization() {
 
 async function getWindowsNvmeHealth() {
   if (os.platform() !== 'win32') return [];
-  const ps = "Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object { $c = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; if ($c) { [PSCustomObject]@{ name=$_.FriendlyName; wear=$c.Wear; temp=$c.Temperature } } } | ConvertTo-Json -Compress";
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 5000);
+  const ps = [
+    "Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object {",
+    "  $c = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue;",
+    "  [PSCustomObject]@{",
+    "    FriendlyName = [string]$_.FriendlyName;",
+    "    MediaType = [string]$_.MediaType;",
+    "    HealthStatus = [string]$_.HealthStatus;",
+    "    OperationalStatus = [string]$_.OperationalStatus;",
+    "    FirmwareVersion = [string]$_.FirmwareVersion;",
+    "    SerialNumber = [string]$_.SerialNumber;",
+    "    Wear = if ($c -and $null -ne $c.Wear) { [int]$c.Wear } else { $null };",
+    "    Temperature = if ($c -and $null -ne $c.Temperature) { [int]$c.Temperature } else { $null };",
+    "    PowerOnHours = if ($c -and $null -ne $c.PowerOnHours) { [int]$c.PowerOnHours } else { $null };",
+    "    ReadErrorsUncorrected = if ($c -and $null -ne $c.ReadErrorsUncorrected) { [int]$c.ReadErrorsUncorrected } else { $null };",
+    "    WriteErrorsUncorrected = if ($c -and $null -ne $c.WriteErrorsUncorrected) { [int]$c.WriteErrorsUncorrected } else { $null }",
+    "  }",
+    "} | ConvertTo-Json -Compress"
+  ].join(' ');
+  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 6000);
   if (!out) return [];
   try {
     const parsed = JSON.parse(out);
     const list = Array.isArray(parsed) ? parsed : [parsed];
     return list.filter(Boolean).map(item => ({
-      name: item.name || 'NVMe/SSD',
-      wearPercent: typeof item.wear === 'number' ? item.wear : null,
-      tempC: typeof item.temp === 'number' ? item.temp : null
+      name: (item.FriendlyName || '').trim() || 'Disk',
+      mediaType: (item.MediaType || '').trim() || 'Unknown',
+      healthStatus: (item.HealthStatus || '').trim() || 'Unknown',
+      operationalStatus: (item.OperationalStatus || '').trim() || 'Unknown',
+      firmwareVersion: (item.FirmwareVersion || '').trim() || 'N/A',
+      serialNumber: (item.SerialNumber || '').trim() || 'N/A',
+      wearPercent: typeof item.Wear === 'number' ? item.Wear : null,
+      tempC: typeof item.Temperature === 'number' ? item.Temperature : null,
+      powerOnHours: typeof item.PowerOnHours === 'number' ? item.PowerOnHours : null,
+      readErrorsUncorrected: typeof item.ReadErrorsUncorrected === 'number' ? item.ReadErrorsUncorrected : null,
+      writeErrorsUncorrected: typeof item.WriteErrorsUncorrected === 'number' ? item.WriteErrorsUncorrected : null
     }));
   } catch (_) {
     return [];
+  }
+}
+
+async function getWindowsBiosInfo() {
+  if (os.platform() !== 'win32') return null;
+  const ps = [
+    "$b = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object -First 1;",
+    "if ($b) {",
+    "  [PSCustomObject]@{",
+    "    manufacturer = [string]$b.Manufacturer;",
+    "    version = [string]$b.SMBIOSBIOSVersion;",
+    "    releaseDate = if ($b.ReleaseDate) { $b.ReleaseDate.ToString('yyyy-MM-dd') } else { '' };",
+    "    serial = [string]$b.SerialNumber",
+    "  } | ConvertTo-Json -Compress",
+    "}"
+  ].join(' ');
+  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 5000);
+  if (!out) return null;
+  try {
+    const parsed = JSON.parse(out);
+    return {
+      manufacturer: (parsed.manufacturer || '').trim() || null,
+      version: (parsed.version || '').trim() || null,
+      releaseDate: (parsed.releaseDate || '').trim() || null,
+      serial: (parsed.serial || '').trim() || null
+    };
+  } catch (_) {
+    return null;
   }
 }
 
@@ -146,10 +199,30 @@ function calculateOverallScore(data, interactiveResults = {}) {
 
   // 2. Storage & SMART (20%)
   const disks = data.storage?.disks || [];
+  const nvmeHealth = data.storage?.nvmeHealth || [];
   let storageScore = 90;
   let storageStatus = 'pass';
   let storageDetail = 'SMART OK';
-  if (disks.length > 0) {
+
+  const hasNvmeBad = nvmeHealth.some(d =>
+    (d.healthStatus && d.healthStatus.toLowerCase() !== 'healthy') ||
+    (typeof d.readErrorsUncorrected === 'number' && d.readErrorsUncorrected > 0) ||
+    (typeof d.writeErrorsUncorrected === 'number' && d.writeErrorsUncorrected > 0)
+  );
+  const hasNvmeCaution = !hasNvmeBad && nvmeHealth.some(d =>
+    (typeof d.wearPercent === 'number' && d.wearPercent >= 80) ||
+    (typeof d.tempC === 'number' && d.tempC >= 55)
+  );
+
+  if (hasNvmeBad) {
+    storageScore = 15;
+    storageStatus = 'fail';
+    storageDetail = 'Bad — Errors/Failing';
+  } else if (hasNvmeCaution) {
+    storageScore = 50;
+    storageStatus = 'warn';
+    storageDetail = 'Caution — High Wear/Temp';
+  } else if (disks.length > 0) {
     const hasFail = disks.some(d => {
       const st = (d.smartStatus || '').toLowerCase();
       return st && !['ok', 'unknown'].includes(st);
@@ -159,13 +232,19 @@ function calculateOverallScore(data, interactiveResults = {}) {
       storageStatus = 'fail';
       storageDetail = 'SMART Warning / Bad Sectors';
     } else {
-      const hasSSD = disks.some(d => (d.type || '').toUpperCase().includes('SSD') || (d.type || '').toUpperCase().includes('NVME'));
-      const anySmartOk = disks.some(d => (d.smartStatus || '').toLowerCase() === 'ok');
+      const hasSSD = disks.some(d => (d.type || '').toUpperCase().includes('SSD') || (d.type || '').toUpperCase().includes('NVME'))
+        || nvmeHealth.some(d => (d.mediaType || '').toUpperCase().includes('SSD'));
+      const anySmartOk = disks.some(d => (d.smartStatus || '').toLowerCase() === 'ok')
+        || nvmeHealth.some(d => (d.healthStatus || '').toLowerCase() === 'healthy');
       storageScore = hasSSD ? 100 : 80;
       storageDetail = hasSSD
         ? (anySmartOk ? 'SSD Healthy' : 'SSD (SMART N/A)')
         : (anySmartOk ? 'HDD Healthy' : 'HDD (SMART N/A)');
     }
+  } else if (nvmeHealth.length > 0) {
+    const hasSSD = nvmeHealth.some(d => (d.mediaType || '').toUpperCase().includes('SSD'));
+    storageScore = hasSSD ? 100 : 80;
+    storageDetail = hasSSD ? 'SSD Healthy' : 'Disk Healthy';
   }
   breakdown.storage = { score: storageScore, weight: 20, status: storageStatus, detail: storageDetail };
   weightedSum += storageScore * 20;
@@ -263,7 +342,8 @@ async function runFullScan() {
     osInfo,
     security,
     dgpu,
-    nvmeHealth
+    nvmeHealth,
+    winBios
   ] = await Promise.all([
     si.system().catch(() => ({})),
     si.baseboard().catch(() => ({})),
@@ -282,7 +362,8 @@ async function runFullScan() {
     si.osInfo().catch(() => ({})),
     getSecurityAndLocks(),
     getNvidiaDgpuTelemetry(),
-    getWindowsNvmeHealth()
+    getWindowsNvmeHealth(),
+    getWindowsBiosInfo()
   ]);
 
   const gpuUtilizationPercent = dgpu.length === 0 ? await getWindowsGpuUtilization() : null;
@@ -293,12 +374,16 @@ async function runFullScan() {
     ? Math.min(100, Math.round((maxCap / designCap) * 100))
     : null;
 
+  const cleanStr = (v) => (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'n/a') ? v.trim() : null;
+  const resolvedBiosSerial = cleanStr(winBios?.serial) || cleanStr(bios.serial) || cleanStr(system.serial) || 'N/A';
+  const resolvedSystemSerial = cleanStr(system.serial) || cleanStr(winBios?.serial) || 'N/A';
+
   const scanData = {
     timestamp: new Date().toISOString(),
     system: {
       manufacturer: system.manufacturer || 'Unknown',
       model: system.model || os.hostname(),
-      serial: system.serial || 'N/A',
+      serial: resolvedSystemSerial,
       os: `${osInfo.distro || os.type()} ${osInfo.release || ''}`.trim(),
       arch: os.arch()
     },
@@ -307,9 +392,10 @@ async function runFullScan() {
       model: baseboard.model || 'Unknown',
       version: baseboard.version || 'N/A',
       serial: baseboard.serial || 'N/A',
-      biosVendor: bios.vendor || 'Unknown',
-      biosVersion: bios.version || 'N/A',
-      biosDate: bios.releaseDate || 'N/A'
+      biosVendor: cleanStr(winBios?.manufacturer) || cleanStr(bios.vendor) || 'Unknown',
+      biosVersion: cleanStr(winBios?.version) || cleanStr(bios.version) || 'N/A',
+      biosDate: cleanStr(winBios?.releaseDate) || cleanStr(bios.releaseDate) || 'N/A',
+      biosSerial: resolvedBiosSerial
     },
     cpu: {
       brand: `${cpu.manufacturer || ''} ${cpu.brand || 'Unknown CPU'}`.trim(),

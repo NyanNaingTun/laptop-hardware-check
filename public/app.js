@@ -141,7 +141,9 @@ function renderScan(data) {
       <h3>🖥️ Motherboard & Lock</h3>
       <div class="kv-list">
         ${kv('Board', `${data.motherboard.manufacturer} ${data.motherboard.model}`.trim())}
-        ${kv('BIOS Version', `${data.motherboard.biosVersion} (${data.motherboard.biosDate})`)}
+        ${kv('BIOS Version', data.motherboard.biosVersion)}
+        ${kv('BIOS Date', data.motherboard.biosDate || 'N/A')}
+        ${kv('BIOS Serial', data.motherboard.biosSerial || data.system.serial || 'N/A')}
         ${kv('BIOS Lock', `<span style="color:${biosLockColor};font-weight:600">${biosLockVal}</span>`)}
       </div>
     </div>
@@ -201,15 +203,47 @@ function renderScan(data) {
       ? data.memory.slots.map((s, i) => kv(`Slot #${i + 1}`, `${s.sizeGB}GB ${s.type} ${s.clockSpeed}`)).join('')
       : kv('Slots', 'Detected via OS'));
 
-  const nvmeHtml = (data.storage.nvmeHealth || []).map(n =>
-    kv(`NVMe ${n.name}`, `${n.wearPercent !== null ? `Wear: ${n.wearPercent}%` : 'Wear: N/A'}${n.tempC !== null ? ` • ${n.tempC}°C` : ''}`)
-  ).join('');
+  const nvmeList = data.storage.nvmeHealth || [];
+  const diskHealthCardsHtml = nvmeList.length
+    ? nvmeList.map(n => {
+        const isBad = (n.healthStatus && n.healthStatus.toLowerCase() !== 'healthy') ||
+          (typeof n.readErrorsUncorrected === 'number' && n.readErrorsUncorrected > 0) ||
+          (typeof n.writeErrorsUncorrected === 'number' && n.writeErrorsUncorrected > 0);
+        const isCaution = !isBad && (
+          (typeof n.wearPercent === 'number' && n.wearPercent >= 80) ||
+          (typeof n.tempC === 'number' && n.tempC >= 55)
+        );
+        const statusLabel = isBad ? 'Bad' : isCaution ? 'Caution' : 'Good';
+        const statusColor = isBad ? '#ef4444' : isCaution ? '#f59e0b' : '#10b981';
+        const healthRem = typeof n.wearPercent === 'number' ? `${Math.max(0, 100 - n.wearPercent)}%` : 'N/A';
+        const wearStr = typeof n.wearPercent === 'number' ? `${n.wearPercent}% (Life: ${healthRem})` : 'N/A';
+        const tempStr = typeof n.tempC === 'number' ? `${n.tempC}°C` : 'N/A';
+        const hoursStr = typeof n.powerOnHours === 'number' ? `${n.powerOnHours.toLocaleString()} hrs` : 'N/A';
+        const errStr = `Read: ${n.readErrorsUncorrected ?? 'N/A'} / Write: ${n.writeErrorsUncorrected ?? 'N/A'}`;
+        return `
+          <div style="border:1px solid rgba(148,163,184,0.22);border-left:4px solid ${statusColor};border-radius:8px;padding:10px 12px;margin:8px 0;background:rgba(15,23,42,0.45);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+              <strong style="font-size:13px;">💿 ${n.name} <span class="muted" style="font-weight:400;">(${n.mediaType || 'Disk'})</span></strong>
+              <span style="background:${statusColor};color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;">${statusLabel} • ${n.healthStatus || 'Unknown'}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:12px;">
+              <div><span class="muted">Temp:</span> <strong>${tempStr}</strong></div>
+              <div><span class="muted">Wear:</span> <strong>${wearStr}</strong></div>
+              <div><span class="muted">Power-On Hours:</span> <strong>${hoursStr}</strong></div>
+              <div><span class="muted">Errors (Uncorr):</span> <strong>${errStr}</strong></div>
+              <div><span class="muted">Firmware:</span> <strong>${n.firmwareVersion || 'N/A'}</strong></div>
+              <div><span class="muted">Serial:</span> <strong>${n.serialNumber || 'N/A'}</strong></div>
+            </div>
+          </div>
+        `;
+      }).join('')
+    : '';
 
   document.getElementById('diskInfoList').innerHTML =
     (data.storage.disks.length
       ? data.storage.disks.map(d => kv(d.name, `${d.sizeGB}GB ${d.type} • SMART: ${d.smartStatus}`)).join('')
       : '') +
-    nvmeHtml +
+    diskHealthCardsHtml +
     data.storage.partitions.map(p => kv(`Mount ${p.mount}`, `${p.sizeGB}GB (${p.usedPercent}% used)`)).join('');
 
   // Board, Ports & Security tab
@@ -222,7 +256,8 @@ function renderScan(data) {
         ${kv('Serial', data.motherboard.serial)}
         ${kv('BIOS Vendor', data.motherboard.biosVendor)}
         ${kv('BIOS Version', data.motherboard.biosVersion)}
-        ${kv('BIOS Date', data.motherboard.biosDate)}
+        ${kv('BIOS Date', data.motherboard.biosDate || 'N/A')}
+        ${kv('BIOS Serial', data.motherboard.biosSerial || data.system.serial || 'N/A')}
       </div>
     </div>
     <div class="card">
@@ -383,11 +418,11 @@ function buildPdfReportHtml() {
   <table>
     <tr><th>Processor (CPU)</th><td>${d.cpu.brand} (${d.cpu.physicalCores}P / ${d.cpu.cores}T @ ${d.cpu.speedGHz || 'N/A'} GHz)</td></tr>
     <tr><th>Memory (RAM)</th><td>${d.memory.totalGB.toFixed(1)} GB Total • ${slotsStr}</td></tr>
-    <tr><th>Storage Drives</th><td>${disksStr}</td></tr>
+    <tr><th>Storage Drives</th><td>${disksStr}${(d.storage.nvmeHealth || []).length ? '<br>' + d.storage.nvmeHealth.map(n => `• ${n.name} [${n.healthStatus || 'Unknown'}]${n.tempC !== null ? ` • ${n.tempC}°C` : ''}${n.wearPercent !== null ? ` • Wear: ${n.wearPercent}%` : ''}${n.powerOnHours !== null ? ` • ${n.powerOnHours}h` : ''} • Err R/W: ${n.readErrorsUncorrected ?? 'N/A'}/${n.writeErrorsUncorrected ?? 'N/A'} • FW: ${n.firmwareVersion || 'N/A'} • S/N: ${n.serialNumber || 'N/A'}`).join('<br>') : ''}</td></tr>
     <tr><th>Graphics (GPU)</th><td>${gpusStr}</td></tr>
     <tr><th>Display</th><td>${dispStr}</td></tr>
     <tr><th>Battery & Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}</td></tr>
-    <tr><th>Motherboard & BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} (${d.motherboard.biosDate})</td></tr>
+    <tr><th>Motherboard & BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} • Date: ${d.motherboard.biosDate || 'N/A'} • BIOS Serial: ${d.motherboard.biosSerial || d.system.serial || 'N/A'}</td></tr>
     <tr><th>Security & BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
   </table>
 

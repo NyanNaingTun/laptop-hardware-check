@@ -48,3 +48,9 @@ Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`
 - [ ] High-Refresh Display UI: Render `refreshRate` (e.g., `120 Hz`, `144 Hz`, `165 Hz`, `240 Hz`) in Overview & CPU/GPU tabs
 - [ ] Admin Elevation & BitLocker Accuracy: Show Windows Admin status badge and report `'Unknown (Run as Admin)'` when `Get-BitLockerVolume` returns empty
 - [ ] NVMe Wear & Surface Ergonomics: Add `Get-StorageReliabilityCounter` (Admin) for NVMe wear % / temp, plus `N/A` option on Touchscreen/Keyboard tests
+
+## Milestone 8: CrystalDiskInfo-Style Disk Health, Win32_BIOS & Score Integration (`@code`, `@design`, `@reviewer`)
+- [ ] CrystalDiskInfo-style Detailed Disk Health: Display Health Status (`Good` / `Caution` / `Bad`), Temperature, Wear %, Power-On Hours, Read/Write Uncorrected Errors, Firmware, and Serial Number
+- [ ] Windows `Win32_BIOS` Telemetry: Query `ReleaseDate` and `SerialNumber` via `Get-CimInstance Win32_BIOS` and display in Motherboard & BIOS view
+- [ ] Storage & Overall Score Integration: Factor detailed Disk Health metrics (uncorrected errors, wear %, temperature) directly into the Storage Score and Overall Score (0–100)
+
