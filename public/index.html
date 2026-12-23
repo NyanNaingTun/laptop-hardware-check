@@ -65,7 +65,10 @@
             </div>
           </div>
           <div class="score-info">
-            <div id="verdictBadge" class="verdict-badge">Scanning...</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div id="verdictBadge" class="verdict-badge">Scanning...</div>
+              <button id="btnRatingGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">ℹ️ Rating Guide</button>
+            </div>
             <h2 id="verdictTitle">Analyzing Laptop Health</h2>
             <p id="verdictBurmese" class="muted">Hardware များကို အလိုအလျောက် စစ်ဆေးနေပါသည်...</p>
             <div id="scoreBreakdown" class="breakdown-grid"></div>
@@ -344,6 +347,46 @@
   <!-- Fullscreen LCD Overlay -->
   <div id="lcdOverlay" class="lcd-overlay hidden">
     <div class="lcd-hint">Click anywhere to change color • Press ESC to exit</div>
+  </div>
+
+  <!-- Rating & Scoring Guide Modal -->
+  <div id="ratingGuideModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>ℹ️ FlameLion DeskCheck — Rating &amp; Scoring Guide</h3>
+        <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
+      </div>
+
+      <div class="guide-section">
+        <h4>1. Overall Grade Scale &amp; Buy Verdict</h4>
+        <table class="guide-table">
+          <tr><th>Grade Scale</th><td><strong>A+</strong> (95–100) • <strong>A</strong> (85–94) • <strong>B</strong> (75–84) • <strong>C</strong> (60–74) • <strong>D</strong> (45–59) • <strong>F</strong> (&lt;45)</td></tr>
+          <tr><th>80–100 (Green)</th><td><strong>Recommended Buy</strong> — ဝယ်ယူရန် သင့်တော်ပါတယ် (ကောင်းမွန်)</td></tr>
+          <tr><th>60–79 (Amber)</th><td><strong>Caution / Negotiate</strong> — ဈေးညှိဝယ်သင့် / အနည်းငယ်စစ်ဆေးရန်လို</td></tr>
+          <tr><th>0–59 (Red)</th><td><strong>Major Issues Found</strong> — ပြဿနာရှိနေပါတယ် — မဝယ်မီ သေချာစစ်ပါ</td></tr>
+        </table>
+      </div>
+
+      <div class="guide-section">
+        <h4>2. Hardware Category Criteria (100% Weighted)</h4>
+        <table class="guide-table">
+          <tr><th>Battery (20%)</th><td>≥85% = 100 • 70–84% = 80 • 50–69% = 55 • &lt;50% = 25 (Desktop/N/A excluded)</td></tr>
+          <tr><th>Storage (20%)</th><td><strong>NVMe/SSD:</strong> &lt;70°C Good (100), 70–79°C Caution (75), ≥80°C Critical (40)<br><strong>HDD:</strong> &lt;50°C Good (80), 50–59°C Caution (65), ≥60°C Critical (35)<br><strong>Wear %:</strong> &lt;80% Good, 80–94% Caution (55), ≥95% Critical (25) • Uncorrected Errors = 15</td></tr>
+          <tr><th>CPU (15%)</th><td>Heat Stress: &lt;80°C Cool (100) • 80–90°C Warm (65) • &gt;90°C Overheat (25)</td></tr>
+          <tr><th>RAM (15%)</th><td>≥16GB = 100 • 8GB = 85 • 4GB = 55 • &lt;4GB = 30 • Pattern Test Errors = 10</td></tr>
+          <tr><th>GPU (10%)</th><td>VSync-Aware Tier FPS &amp; &lt;85°C = 100 • Throttling/Warm (85–90°C) = 60 • &gt;90°C = 20</td></tr>
+          <tr><th>Interactive (20%)</th><td>Pass/Fail ratio of LCD, Sound/Mic, Touchpad, Touchscreen, Keyboard, Webcam (N/A excluded)</td></tr>
+          <tr><th>Critical Safety Caps</th><td>Failing RAM caps Overall Score at <strong>49</strong>; Failing Disk, BIOS Lock, or Overheating CPU/GPU caps at <strong>55</strong> so a broken laptop never gets "Recommended Buy".</td></tr>
+        </table>
+      </div>
+
+      <div class="guide-section" style="margin-bottom:0;">
+        <h4>3. Physical Condition Score (100% Separate)</h4>
+        <table class="guide-table">
+          <tr><th>Independent Rating</th><td><strong>Good = 100</strong> • <strong>Fair = 60</strong> • <strong>Damaged = 0</strong> • <strong>N/A = Excluded</strong><br>Average of rated items (Hinges, Chassis, Bezel, Ports, Charger, Wear). Never alters Hardware Score.</td></tr>
+        </table>
+      </div>
+    </div>
   </div>
 
   <script src="app.js"></script>

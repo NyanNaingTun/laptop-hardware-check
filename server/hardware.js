@@ -226,24 +226,68 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   let storageStatus = 'pass';
   let storageDetail = 'SMART OK';
 
-  const hasNvmeBad = nvmeHealth.some(d =>
-    (d.healthStatus && d.healthStatus.toLowerCase() !== 'healthy') ||
-    (typeof d.readErrorsUncorrected === 'number' && d.readErrorsUncorrected > 0) ||
-    (typeof d.writeErrorsUncorrected === 'number' && d.writeErrorsUncorrected > 0)
-  );
-  const hasNvmeCaution = !hasNvmeBad && nvmeHealth.some(d =>
-    (typeof d.wearPercent === 'number' && d.wearPercent >= 80) ||
-    (typeof d.tempC === 'number' && d.tempC >= 55)
-  );
+  let worstNvme = null;
+  for (const d of nvmeHealth) {
+    const mt = `${d.mediaType || ''} ${d.type || ''} ${d.name || ''}`.toUpperCase();
+    const isSSD = mt.includes('SSD') || mt.includes('NVME');
+    let dScore = null;
+    let dStatus = 'pass';
+    let dDetail = '';
 
-  if (hasNvmeBad) {
-    storageScore = 15;
-    storageStatus = 'fail';
-    storageDetail = 'Bad — Errors/Failing';
-  } else if (hasNvmeCaution) {
-    storageScore = 50;
-    storageStatus = 'warn';
-    storageDetail = 'Caution — High Wear/Temp';
+    if (
+      (d.healthStatus && d.healthStatus.toLowerCase() !== 'healthy') ||
+      (typeof d.readErrorsUncorrected === 'number' && d.readErrorsUncorrected > 0) ||
+      (typeof d.writeErrorsUncorrected === 'number' && d.writeErrorsUncorrected > 0)
+    ) {
+      dScore = 15;
+      dStatus = 'fail';
+      dDetail = 'Bad — Errors/Failing';
+    } else {
+      if (typeof d.wearPercent === 'number') {
+        if (d.wearPercent >= 95) {
+          dScore = 25;
+          dStatus = 'fail';
+          dDetail = `Critical — High Wear (${d.wearPercent}%)`;
+        } else if (d.wearPercent >= 80) {
+          dScore = 55;
+          dStatus = 'warn';
+          dDetail = `Caution — High Wear (${d.wearPercent}%)`;
+        }
+      }
+      if (typeof d.tempC === 'number') {
+        if (isSSD) {
+          if (d.tempC >= 80 && (dScore === null || 40 < dScore)) {
+            dScore = 40;
+            dStatus = 'fail';
+            dDetail = `High SSD Temp (${d.tempC}°C)`;
+          } else if (d.tempC >= 70 && d.tempC < 80 && (dScore === null || 75 < dScore)) {
+            dScore = 75;
+            dStatus = 'warn';
+            dDetail = `Caution — Warm SSD (${d.tempC}°C)`;
+          }
+        } else {
+          if (d.tempC >= 60 && (dScore === null || 35 < dScore)) {
+            dScore = 35;
+            dStatus = 'fail';
+            dDetail = `High HDD Temp (${d.tempC}°C)`;
+          } else if (d.tempC >= 50 && d.tempC < 60 && (dScore === null || 65 < dScore)) {
+            dScore = 65;
+            dStatus = 'warn';
+            dDetail = `Caution — Warm HDD (${d.tempC}°C)`;
+          }
+        }
+      }
+    }
+
+    if (dScore !== null && (!worstNvme || dScore < worstNvme.score)) {
+      worstNvme = { score: dScore, status: dStatus, detail: dDetail };
+    }
+  }
+
+  if (worstNvme) {
+    storageScore = worstNvme.score;
+    storageStatus = worstNvme.status;
+    storageDetail = worstNvme.detail;
   } else if (disks.length > 0) {
     const hasFail = disks.some(d => {
       const st = (d.smartStatus || '').toLowerCase();
@@ -255,7 +299,7 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
       storageDetail = 'SMART Warning / Bad Sectors';
     } else {
       const hasSSD = disks.some(d => (d.type || '').toUpperCase().includes('SSD') || (d.type || '').toUpperCase().includes('NVME'))
-        || nvmeHealth.some(d => (d.mediaType || '').toUpperCase().includes('SSD'));
+        || nvmeHealth.some(d => `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('SSD') || `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('NVME'));
       const anySmartOk = disks.some(d => (d.smartStatus || '').toLowerCase() === 'ok')
         || nvmeHealth.some(d => (d.healthStatus || '').toLowerCase() === 'healthy');
       storageScore = hasSSD ? 100 : 80;
@@ -264,7 +308,7 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
         : (anySmartOk ? 'HDD Healthy' : 'HDD (SMART N/A)');
     }
   } else if (nvmeHealth.length > 0) {
-    const hasSSD = nvmeHealth.some(d => (d.mediaType || '').toUpperCase().includes('SSD'));
+    const hasSSD = nvmeHealth.some(d => `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('SSD') || `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('NVME'));
     storageScore = hasSSD ? 100 : 80;
     storageDetail = hasSSD ? 'SSD Healthy' : 'Disk Healthy';
   }

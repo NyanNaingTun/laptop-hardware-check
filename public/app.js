@@ -56,15 +56,45 @@ function renderScore(score) {
   document.getElementById('verdictTitle').textContent = `Overall Hardware Score: ${score.overall} / 100`;
   document.getElementById('verdictBurmese').textContent = score.verdict.burmese;
 
+  const categoryCriteria = {
+    battery: 'Battery (20%): ≥85% = 100, 70–84% = 80, 50–69% = 55, <50% = 25',
+    storage: 'Storage (20%): NVMe/SSD <70°C Good (70–79°C Caution, ≥80°C Critical); HDD <50°C Good; Wear <80% Good (80–94% Caution, ≥95% Critical); Errors = 15',
+    cpu: 'CPU (15%): <80°C Cool (100), 80–90°C Warm (65), >90°C Overheat (25, caps Overall at 55)',
+    ram: 'RAM (15%): ≥16GB = 100, 8GB = 85, 4GB = 55, <4GB = 30; Pattern Errors = 10 (caps Overall at 49)',
+    gpu: 'GPU (10%): VSync-Aware Tier FPS & <85°C = 100, Throttling/Warm = 60, >90°C = 20 (caps Overall at 55)',
+    interactive: 'Interactive (20%): Pass/Fail ratio of LCD, Sound/Mic, Touchpad, Touchscreen, Keyboard, Webcam'
+  };
+
   const bd = document.getElementById('scoreBreakdown');
-  bd.innerHTML = Object.entries(score.breakdown).map(([k, v]) => `
-    <div class="b-item">
+  bd.innerHTML = Object.entries(score.breakdown).map(([k, v]) => {
+    const tip = `${categoryCriteria[k] || k} • Current: ${v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A')} (${v.detail || '-'})`;
+    return `
+    <div class="b-item" title="${tip.replace(/"/g, '&quot;')}">
       <div class="b-label">${k}</div>
       <div class="b-val">${v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A')}</div>
       <div class="b-det">${v.detail}</div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
+
+// --- Rating Guide Modal ---
+(() => {
+  const modal = document.getElementById('ratingGuideModal');
+  const btnOpen = document.getElementById('btnRatingGuide');
+  const btnClose = document.getElementById('btnCloseGuide');
+  if (!modal) return;
+  btnOpen?.addEventListener('click', () => modal.classList.remove('hidden'));
+  btnClose?.addEventListener('click', () => modal.classList.add('hidden'));
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.classList.add('hidden');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+      modal.classList.add('hidden');
+    }
+  });
+})();
 
 // --- Render Full Scan ---
 function renderScan(data) {
@@ -206,13 +236,17 @@ function renderScan(data) {
   const nvmeList = data.storage.nvmeHealth || [];
   const diskHealthCardsHtml = nvmeList.length
     ? nvmeList.map(n => {
+        const mt = `${n.mediaType || ''} ${n.type || ''} ${n.name || ''}`.toUpperCase();
+        const isSSD = mt.includes('SSD') || mt.includes('NVME');
+        const tempBad = typeof n.tempC === 'number' && (isSSD ? n.tempC >= 80 : n.tempC >= 60);
+        const tempCaution = typeof n.tempC === 'number' && (isSSD ? (n.tempC >= 70 && n.tempC < 80) : (n.tempC >= 50 && n.tempC < 60));
+        const wearBad = typeof n.wearPercent === 'number' && n.wearPercent >= 95;
+        const wearCaution = typeof n.wearPercent === 'number' && n.wearPercent >= 80 && n.wearPercent < 95;
         const isBad = (n.healthStatus && n.healthStatus.toLowerCase() !== 'healthy') ||
           (typeof n.readErrorsUncorrected === 'number' && n.readErrorsUncorrected > 0) ||
-          (typeof n.writeErrorsUncorrected === 'number' && n.writeErrorsUncorrected > 0);
-        const isCaution = !isBad && (
-          (typeof n.wearPercent === 'number' && n.wearPercent >= 80) ||
-          (typeof n.tempC === 'number' && n.tempC >= 55)
-        );
+          (typeof n.writeErrorsUncorrected === 'number' && n.writeErrorsUncorrected > 0) ||
+          wearBad || tempBad;
+        const isCaution = !isBad && (wearCaution || tempCaution);
         const statusLabel = isBad ? 'Bad' : isCaution ? 'Caution' : 'Good';
         const statusColor = isBad ? '#ef4444' : isCaution ? '#f59e0b' : '#10b981';
         const healthRem = typeof n.wearPercent === 'number' ? `${Math.max(0, 100 - n.wearPercent)}%` : 'N/A';

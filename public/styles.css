@@ -198,6 +198,32 @@ body {
   border-radius: 99px; font-size: 13px; pointer-events: none;
 }
 
+/* Rating Guide Modal */
+.b-item[title] { cursor: help; }
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 9500;
+  background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-overlay.hidden { display: none; }
+.modal-card {
+  width: 100%; max-width: 720px; max-height: 86vh; overflow-y: auto;
+  background: #0f172a; border: 1px solid var(--border); border-radius: 14px;
+  padding: 20px 24px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 14px;
+}
+.modal-head h3 { margin: 0; font-size: 16px; }
+.guide-section { margin-bottom: 14px; }
+.guide-section h4 { margin: 0 0 8px; font-size: 13px; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.4px; }
+.guide-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.guide-table th, .guide-table td {
+  border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top;
+}
+.guide-table th { background: #1e293b; color: #cbd5e1; font-weight: 600; width: 26%; }
+
 @media print {
   .sidebar, .live-pills, .btn { display: none !important; }
   body, .app-shell, .main, .tab-panel { height: auto !important; overflow: visible !important; }
