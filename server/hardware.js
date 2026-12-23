@@ -384,11 +384,35 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   weightedSum += ramScore * 15;
   totalWeight += 15;
 
-  // 5. GPU & Display (10%) — 100% Health-Based (iGPU or dGPU both score 100 if healthy)
+  // 5. GPU & Display (10%) — Single-GPU & Dual-GPU Auto-Routed Scoring
   let gpuScore = 100;
   let gpuStatus = 'pass';
   let gpuDetail = data.graphics?.controllers?.[0]?.model || 'Standard Display';
-  if (stressResults.gpuStress?.status === 'pass') {
+  const gpuSlotScore = (st) => (st === 'fail' ? 20 : st === 'warn' ? 60 : 100);
+  const igpuRes = stressResults.gpuIgpu;
+  const dgpuRes = stressResults.gpuDgpu;
+
+  if (igpuRes && dgpuRes) {
+    const iScore = gpuSlotScore(igpuRes.status);
+    const dScore = gpuSlotScore(dgpuRes.status);
+    gpuScore = Math.min(iScore, dScore);
+    gpuStatus = (igpuRes.status === 'fail' || dgpuRes.status === 'fail')
+      ? 'fail'
+      : (igpuRes.status === 'warn' || dgpuRes.status === 'warn')
+        ? 'warn'
+        : 'pass';
+    if (dgpuRes.status === 'fail') gpuDetail = dgpuRes.detail || 'dGPU Overheating / Failed';
+    else if (igpuRes.status === 'fail') gpuDetail = igpuRes.detail || 'iGPU Overheating / Failed';
+    else gpuDetail = `iGPU ${igpuRes.status.toUpperCase()} • dGPU ${dgpuRes.status.toUpperCase()}`;
+  } else if (dgpuRes) {
+    gpuScore = gpuSlotScore(dgpuRes.status);
+    gpuStatus = dgpuRes.status;
+    gpuDetail = dgpuRes.detail || `dGPU ${dgpuRes.status.toUpperCase()}`;
+  } else if (igpuRes) {
+    gpuScore = gpuSlotScore(igpuRes.status);
+    gpuStatus = igpuRes.status;
+    gpuDetail = igpuRes.detail || `iGPU ${igpuRes.status.toUpperCase()}`;
+  } else if (stressResults.gpuStress?.status === 'pass') {
     gpuScore = 100;
     gpuStatus = 'pass';
     gpuDetail = stressResults.gpuStress.detail || 'GPU Stress Passed';
@@ -453,7 +477,7 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
     blockers.push('CPU Overheating');
     blockersMm.push('CPU အပူလွန်');
   }
-  if (stressResults.gpuStress?.status === 'fail') {
+  if (stressResults.gpuStress?.status === 'fail' || stressResults.gpuIgpu?.status === 'fail' || stressResults.gpuDgpu?.status === 'fail') {
     overall = Math.min(overall, 55);
     blockers.push('GPU Overheating');
     blockersMm.push('GPU အပူလွန်');

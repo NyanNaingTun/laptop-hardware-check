@@ -286,6 +286,7 @@ function renderScan(data) {
       : kv('GPU', 'Standard Graphics Adapter')) +
     dgpuHtml +
     displaysHtml;
+  if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
 
   // RAM & Storage tab
   document.getElementById('ramInfoList').innerHTML =
@@ -598,8 +599,9 @@ function buildPdfReportHtml() {
   <table>
     <tr><th>CPU Quick Benchmark</th><td>${sessionResults.cpuBench}</td></tr>
     <tr><th>CPU Heat Stress Test</th><td>${sessionResults.cpuHeat}</td></tr>
-    <tr><th>GPU Stress (Add-on / dGPU)</th><td>${sessionResults.gpuDgpu}</td></tr>
-    <tr><th>GPU Stress (Built-in / iGPU)</th><td>${sessionResults.gpuIgpu}</td></tr>
+    ${hasDualGpu(d)
+      ? `<tr><th>GPU Stress (Add-on / dGPU)</th><td>${sessionResults.gpuDgpu}</td></tr><tr><th>GPU Stress (Built-in / iGPU)</th><td>${sessionResults.gpuIgpu}</td></tr>`
+      : `<tr><th>GPU Stress (Built-in / iGPU)</th><td>${sessionResults.gpuIgpu}</td></tr>`}
     <tr><th>RAM Stability (128MB)</th><td>${sessionResults.ramBench}</td></tr>
     <tr><th>Storage Speed (64MB)</th><td>${sessionResults.diskBench}</td></tr>
   </table>
@@ -944,6 +946,57 @@ function getGpuTierExpectedFps(rendererName, isIgpu) {
   return { tierName, expectedFps, screenHz };
 }
 
+function isDiscreteGpuName(name) {
+  return /nvidia|rtx|gtx|quadro|radeon\s*rx|arc\s*a\d/i.test(name || '');
+}
+
+function hasDualGpu(scan) {
+  const ctrls = scan?.graphics?.controllers || [];
+  const dgpuList = scan?.graphics?.dgpu || [];
+  const hasDgpu = dgpuList.length > 0 || ctrls.some(c => isDiscreteGpuName(c.model));
+  const hasIgpu = ctrls.some(c => !isDiscreteGpuName(c.model));
+  return hasDgpu && hasIgpu;
+}
+
+const gpuSlotStatus = { igpu: null, dgpu: null };
+
+function renderGpuSlotStrip() {
+  const el = document.getElementById('gpuSlotStrip');
+  if (!el) return;
+  const dual = hasDualGpu(currentScan);
+  const pill = (title, slot) => {
+    const st = slot?.status;
+    const color = st === 'fail' ? '#ef4444' : st === 'warn' ? '#f59e0b' : st === 'pass' ? '#10b981' : '#94a3b8';
+    const badge = st ? st.toUpperCase() : 'NOT RUN';
+    const sub = slot ? `${slot.renderer} • ${slot.avgFps} FPS` : 'Waiting for stress test';
+    return `
+      <div style="flex:1;min-width:210px;border:1px solid rgba(148,163,184,0.22);border-left:4px solid ${color};border-radius:8px;padding:8px 10px;background:rgba(15,23,42,0.55);font-size:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong>${title}</strong>
+          <span style="background:${color};color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:99px;">${badge}</span>
+        </div>
+        <div class="muted" style="margin-top:3px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${sub}">${sub}</div>
+      </div>
+    `;
+  };
+
+  if (dual) {
+    el.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        ${pill('Slot 1: Built-in (iGPU)', gpuSlotStatus.igpu)}
+        ${pill('Slot 2: Add-on (dGPU)', gpuSlotStatus.dgpu)}
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:6px;">💡 Windows 10/11 Tip: To test the other GPU, switch in <strong>Settings → System → Display → Graphics</strong> (Power Saving = iGPU / High Performance = dGPU).</div>
+    `;
+  } else {
+    el.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        ${pill('Built-in GPU (iGPU)', gpuSlotStatus.igpu)}
+      </div>
+    `;
+  }
+}
+
 function stopGpuBench(completed = false) {
   if (gpuAnimId) {
     cancelAnimationFrame(gpuAnimId);
@@ -965,11 +1018,11 @@ function stopGpuBench(completed = false) {
       const dropPct = startAvg > 0 ? Math.round(((startAvg - endAvg) / startAvg) * 100) : 0;
       const throttled = gpuFpsSamples.length >= 10 && dropPct > 20;
 
-      const isIgpu = gpuActiveTarget === 'low-power';
+      const isDgpu = isDiscreteGpuName(gpuActiveRenderer);
+      const isIgpu = !isDgpu;
       const targetLabel = isIgpu ? 'Built-in (iGPU)' : 'Add-on (dGPU)';
       const { tierName, expectedFps, screenHz } = getGpuTierExpectedFps(gpuActiveRenderer, isIgpu);
       const onBattery = currentScan?.battery?.hasBattery && !currentScan?.battery?.acConnected;
-      const tempOk = isIgpu || peakGpuTemp === null || peakGpuTemp < 85;
       const tempWarn = !isIgpu && peakGpuTemp !== null && peakGpuTemp >= 85 && peakGpuTemp <= 90;
       const tempFail = !isIgpu && peakGpuTemp !== null && peakGpuTemp > 90;
       const fpsOk = avgFps >= expectedFps;
@@ -991,11 +1044,18 @@ function stopGpuBench(completed = false) {
       const throttleStr = gpuFpsSamples.length >= 10 ? ` • Start ${startAvg} → End ${endAvg} FPS` : '';
       const batNote = onBattery ? ' • ⚡ On Battery' : '';
       const prefix = completed ? `Finished (${gpuBenchDurationSec}s)` : 'Stopped';
-      const summaryLine = `${prefix}: ${verdict.text} | Avg: ${avgFps} FPS (Expected ≥${expectedFps}, Min: ${minFps})${throttleStr}${tempSummary}${batNote}`;
-      if (isIgpu) sessionResults.gpuIgpu = summaryLine;
-      else sessionResults.gpuDgpu = summaryLine;
-      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted">Avg: ${avgFps} FPS (Expected ≥${expectedFps} @ ${screenHz}Hz, Min: ${minFps})${throttleStr}${tempSummary}${batNote}</span>`;
-      reportStressResult('gpuStress', verdict.status, `${targetLabel} Avg ${avgFps} FPS${tempSummary}`);
+      const activeGpuTag = `Active GPU: ${gpuActiveRenderer || 'WebGL GPU'}`;
+      const summaryLine = `${prefix} [${activeGpuTag}]: ${verdict.text} | Avg: ${avgFps} FPS (Expected ≥${expectedFps}, Min: ${minFps})${throttleStr}${tempSummary}${batNote}`;
+      if (isDgpu) {
+        sessionResults.gpuDgpu = summaryLine;
+        gpuSlotStatus.dgpu = { status: verdict.status, renderer: gpuActiveRenderer || 'dGPU', avgFps };
+      } else {
+        sessionResults.gpuIgpu = summaryLine;
+        gpuSlotStatus.igpu = { status: verdict.status, renderer: gpuActiveRenderer || 'iGPU', avgFps };
+      }
+      renderGpuSlotStrip();
+      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted"><strong>${activeGpuTag}</strong> • Avg: ${avgFps} FPS (Expected ≥${expectedFps} @ ${screenHz}Hz, Min: ${minFps})${throttleStr}${tempSummary}${batNote}</span>`;
+      reportStressResult(isDgpu ? 'gpuDgpu' : 'gpuIgpu', verdict.status, `${targetLabel} (${gpuActiveRenderer || 'GPU'}) Avg ${avgFps} FPS${tempSummary}`);
     }
   }
 }
@@ -1138,7 +1198,7 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
         gpuFpsSamples.push(frames);
         const tempStr = latestGpuTemp !== null ? ` • Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
         const loadStr = latestGpuLoad !== null ? ` • Load: ${latestGpuLoad}%` : '';
-        fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • FPS: ${frames}${tempStr}${loadStr}`;
+        fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • Active GPU: ${gpuActiveRenderer} • FPS: ${frames}${tempStr}${loadStr}`;
         frames = 0;
         lastSec = now;
       }

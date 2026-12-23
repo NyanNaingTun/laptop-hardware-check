@@ -42,7 +42,7 @@ function startServer(port = process.env.PORT || 3456) {
 
   app.post('/api/stress-result', (req, res) => {
     const { type, status, detail } = req.body || {};
-    const validTypes = ['cpuHeat', 'gpuStress', 'ramBench', 'diskBench', 'fanNoise'];
+    const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'fanNoise'];
     if (validTypes.includes(type) && ['pass', 'warn', 'fail'].includes(status)) {
       stressResults[type] = { status, detail: typeof detail === 'string' ? detail : '' };
       if (lastScan) {
