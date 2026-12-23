@@ -919,8 +919,6 @@ let latestGpuLoad = null;
 let gpuStartMs = 0;
 let gpuFpsSamples = [];
 let gpuBenchDurationSec = 60;
-let gpuActiveTarget = 'high-performance';
-
 let gpuActiveRenderer = '';
 
 function getGpuTierExpectedFps(rendererName, isIgpu) {
@@ -1096,7 +1094,6 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
     return;
   }
   gpuBenchDurationSec = Number(document.getElementById('gpuDuration')?.value || 60);
-  gpuActiveTarget = document.getElementById('gpuTarget')?.value || 'high-performance';
   peakGpuTemp = latestGpuTemp;
   gpuFpsSamples = [];
   gpuStartMs = performance.now();
@@ -1104,12 +1101,12 @@ document.getElementById('btnGpuBench').addEventListener('click', () => {
   if (progWrap) progWrap.style.display = 'block';
   if (progBar) progBar.style.width = '2%';
 
-  // Recreate canvas so WebGL cleanly binds to low-power (iGPU) or high-performance (dGPU)
+  // Recreate canvas so WebGL initializes cleanly on the active OS-assigned GPU
   const wrap = document.getElementById('gpuCanvasWrap');
   if (wrap) wrap.innerHTML = '<canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas>';
   const canvas = document.getElementById('gpuCanvas');
-  const gl = canvas.getContext('webgl', { powerPreference: gpuActiveTarget, antialias: false })
-    || canvas.getContext('experimental-webgl', { powerPreference: gpuActiveTarget });
+  const gl = canvas.getContext('webgl', { antialias: false })
+    || canvas.getContext('experimental-webgl');
 
   let frames = 0;
   let lastSec = performance.now();
@@ -1282,6 +1279,7 @@ document.querySelectorAll('.pf-btns').forEach(group => {
 
 async function setInteractive(test, status, group) {
   sessionResults.interactive[test] = status;
+  if (typeof saveSessionState === 'function') saveSessionState();
   group.querySelectorAll('button').forEach(b => b.classList.remove('selected'));
   const sel = status === 'pass' ? '.btn-pass' : status === 'fail' ? '.btn-fail' : '.btn-na';
   group.querySelector(sel)?.classList.add('selected');
