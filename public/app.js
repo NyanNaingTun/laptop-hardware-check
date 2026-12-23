@@ -63,19 +63,19 @@ function renderScore(score) {
     },
     storage: {
       title: '💿 Storage & SMART (20% Weight)',
-      lines: ['NVMe/SSD <70°C = 100 • 70–79°C = 75 • ≥80°C = 40', 'HDD <50°C = 80 • 50–59°C = 65 • ≥60°C = 35', 'Wear <80% Good • 80–94% = 55 • ≥95% = 25', 'Bad SMART / Uncorrected Errors = 15 (Cap 55)']
+      lines: ['NVMe/SSD <70°C = 100 • 70–79°C = 75 • ≥80°C = 40', 'HDD <50°C = 80 • 50–59°C = 65 • ≥60°C = 35', 'Wear <80% Good • 80–94% = 55 • ≥95% = 25', 'Bad SMART / Uncorrected Errors = 15 (Max Score 55)']
     },
     cpu: {
       title: '🧠 CPU & Thermals (15% Weight)',
-      lines: ['Heat Stress <80°C = 100 (Cool)', '80–90°C = 65 (Warm)', '>90°C = 25 (Overheating • Cap 55)']
+      lines: ['Heat Stress <80°C = 100 (Cool)', '80–90°C = 65 (Warm)', '>90°C = 25 (Overheating • Max Score 55)']
     },
     ram: {
       title: '💾 RAM / Memory (15% Weight)',
-      lines: ['Healthy (Any GB, 0 Errors) = 100', 'Slot Mismatch (>20% missing) = 40', 'Pattern Errors > 0 = 10 (Cap 49)']
+      lines: ['Healthy (Any GB, 0 Errors) = 100', 'Slot Mismatch (>20% missing) = 40', 'Pattern Errors > 0 = 10 (Max Score 49)']
     },
     gpu: {
       title: '🎮 GPU & Display (10% Weight)',
-      lines: ['VSync-Aware Tier PASS & <85°C = 100', 'Throttling / Warm (85–90°C) = 60', 'Overheating (>90°C) = 20 (Cap 55)']
+      lines: ['VSync-Aware Tier PASS & <85°C = 100', 'Throttling / Warm (85–90°C) = 60', 'Overheating (>90°C) = 20 (Max Score 55)']
     },
     interactive: {
       title: '🧪 Interactive Tests (20% Weight)',
@@ -125,14 +125,14 @@ function renderScore(score) {
   const bCpuGpu = document.getElementById('bannerCpuGpu');
   if (bCpuGpu) {
     bCpuGpu.innerHTML =
-      makePill('🧠 CPU Score', score.breakdown.cpu, '<80°C = 100 • 80–90°C = 65 • >90°C = 25 [Cap 55]') +
-      makePill('🎮 GPU Score', score.breakdown.gpu, 'PASS = 100 • WARN/Throttle = 60 • >90°C = 20 [Cap 55]');
+      makePill('🧠 CPU Score', score.breakdown.cpu, '<80°C = 100 • 80–90°C = 65 • >90°C = 25 [Max Score 55]') +
+      makePill('🎮 GPU Score', score.breakdown.gpu, 'PASS = 100 • WARN/Throttle = 60 • >90°C = 20 [Max Score 55]');
   }
   const bRamDisk = document.getElementById('bannerRamDisk');
   if (bRamDisk) {
     bRamDisk.innerHTML =
-      makePill('💾 RAM Score', score.breakdown.ram, 'Healthy (Any GB, 0 Errors) = 100 • Slot Mismatch = 40 • Errors>0 = 10 [Cap 49]') +
-      makePill('💿 Storage Score', score.breakdown.storage, 'Healthy SSD/HDD = 100 • Wear≥80% = 55 • Bad/Errors = 15 [Cap 55]');
+      makePill('💾 RAM Score', score.breakdown.ram, 'Healthy (Any GB, 0 Errors) = 100 • Slot Mismatch = 40 • Errors>0 = 10 [Max Score 49]') +
+      makePill('💿 Storage Score', score.breakdown.storage, 'Healthy SSD/HDD = 100 • Wear≥80% = 55 • Bad/Errors = 15 [Max Score 55]');
   }
   const bInt = document.getElementById('bannerInteractive');
   if (bInt) {
