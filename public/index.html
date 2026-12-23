@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v2.0</div>
+          <div class="brand-sub">Portable Inspector v2.0.0.1</div>
         </div>
       </div>
 
@@ -83,6 +83,19 @@
         <h2>🔋 Battery Life & Power Source Test</h2>
         <div id="bannerBattery" class="tab-score-banner"></div>
         <div id="batteryContent" class="cards-grid"></div>
+        <details class="tab-guide" open>
+          <summary>ℹ️ Battery Rating Guide (20% Weight)</summary>
+          <table class="guide-table row-guide">
+            <thead><tr><th>Condition</th><th>Score</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Battery Health ≥ 85%</td><td class="sc-good">100</td><td>Excellent — ဘက်ထရီ အားခံကောင်း</td></tr>
+              <tr><td>Battery Health 70% – 84%</td><td class="sc-good">80</td><td>Good — ပုံမှန်သုံးနိုင်</td></tr>
+              <tr><td>Battery Health 50% – 69%</td><td class="sc-warn">55</td><td>Fair / Aging — ဘက်ထရီ အားကျနေပြီး</td></tr>
+              <tr><td>Battery Health &lt; 50%</td><td class="sc-bad">25</td><td>Poor — ဘက်ထရီ လဲသင့်သည်</td></tr>
+              <tr><td>Desktop / No Battery</td><td class="sc-muted">N/A</td><td>Excluded from Overall Score</td></tr>
+            </tbody>
+          </table>
+        </details>
       </section>
 
       <!-- TAB 3: CPU & GPU -->
@@ -100,7 +113,9 @@
               <button id="btnHeat120" class="btn btn-secondary">🌡️ 120s</button>
               <button id="btnHeat300" class="btn btn-secondary">🌡️ 5m</button>
               <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop</button>
+              <button id="btnClearCpu" class="btn btn-clear" title="Clear CPU saved stress result & score">🧹 Clear</button>
             </div>
+            <div id="cpuLastTested" class="last-tested muted"></div>
             <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
             <div id="cpuBenchResult" class="bench-out">Ready — Select Quick Bench or 30s / 60s / 120s / 5m Heat Stress</div>
           </div>
@@ -122,11 +137,34 @@
                 <option value="2" selected>Heavy</option>
                 <option value="3">Extreme</option>
               </select>
+              <button id="btnClearGpu" class="btn btn-clear" title="Clear GPU saved stress result & score">🧹 Clear</button>
             </div>
+            <div id="gpuLastTested" class="last-tested muted"></div>
             <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
             <div id="gpuFpsOut" class="bench-out">Idle — Auto-detects Active WebGL GPU; choose Duration &amp; Load, then Start</div>
           </div>
         </div>
+        <details class="tab-guide" open>
+          <summary>ℹ️ CPU (15% Weight) &amp; GPU (10% Weight) Rating Guide</summary>
+          <div class="two-col" style="margin-top:10px;">
+            <table class="guide-table row-guide">
+              <thead><tr><th>CPU Condition</th><th>Score</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td>Peak Temp &lt; 80°C (Normal Scaling)</td><td class="sc-good">100</td><td>Cool &amp; Healthy</td></tr>
+                <tr><td>Peak Temp 80°C – 90°C or Low Scaling</td><td class="sc-warn">65</td><td>Warm / Mild Throttling</td></tr>
+                <tr><td>Peak Temp &gt; 90°C</td><td class="sc-bad">25</td><td>Overheating (Overall Max Score 55)</td></tr>
+              </tbody>
+            </table>
+            <table class="guide-table row-guide">
+              <thead><tr><th>GPU Condition</th><th>Score</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td>Tier FPS PASS &amp; Temp &lt; 85°C</td><td class="sc-good">100</td><td>Healthy (Dual-GPU uses lower of iGPU/dGPU)</td></tr>
+                <tr><td>Warm (85°C – 90°C) or FPS Throttling</td><td class="sc-warn">60</td><td>Caution / Needs Repaste</td></tr>
+                <tr><td>Overheat (&gt; 90°C) or Fail</td><td class="sc-bad">20</td><td>Critical GPU Issue (Overall Max Score 55)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
 
       <!-- TAB 4: RAM & STORAGE -->
@@ -141,8 +179,10 @@
               <button id="btnRamBench" class="btn btn-primary">⚡ Quick (128MB)</button>
               <button id="btnRamDeepShop" class="btn btn-secondary">🔥 Deep (5-Pass)</button>
               <button id="btnRamDeepHome" class="btn btn-secondary">🔬 Heavy (5-Pass)</button>
+              <button id="btnClearRam" class="btn btn-clear" title="Clear RAM saved test result & score">🧹 Clear</button>
             </div>
             <div class="muted" style="font-size:11.5px;margin-top:6px;">Deep: 35% Free RAM × 5-Pass • Heavy: 55% Free RAM × 5-Pass (Checks Bit Errors &amp; Bandwidth Drop).</div>
+            <div id="ramLastTested" class="last-tested muted"></div>
             <div id="ramBenchResult" class="bench-out"></div>
           </div>
           <div class="card">
@@ -152,11 +192,37 @@
               <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Speed Test</button>
               <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Surface (32MB)</button>
               <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Surface (256MB)</button>
+              <button id="btnClearDisk" class="btn btn-clear" title="Clear Storage saved test result & score">🧹 Clear</button>
             </div>
             <div class="muted" style="font-size:11.5px;margin-top:6px;">Speed Test: Read/Write MB/s vs drive type • Surface: Random block read-verify for I/O errors &amp; latency spikes.</div>
+            <div id="diskLastTested" class="last-tested muted"></div>
             <div id="diskBenchResult" class="bench-out"></div>
           </div>
         </div>
+        <details class="tab-guide" open>
+          <summary>ℹ️ RAM (15% Weight) &amp; Storage (20% Weight) Rating Guide</summary>
+          <div class="two-col" style="margin-top:10px;">
+            <table class="guide-table row-guide">
+              <thead><tr><th>RAM Condition (Dynamic — Any GB)</th><th>Score</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td>0 Bit Errors &amp; Full Usable Capacity</td><td class="sc-good">100</td><td>Healthy (4GB / 8GB / 16GB / 32GB / 64GB+)</td></tr>
+                <tr><td>Low Bandwidth / High Drop (&gt;20%)</td><td class="sc-warn">70</td><td>Caution / Slow Memory</td></tr>
+                <tr><td>Slot Mismatch (&gt;20% RAM Missing)</td><td class="sc-bad">40</td><td>Hardware/Slot Fault</td></tr>
+                <tr><td>Memory Pattern Bit Errors &gt; 0</td><td class="sc-bad">10</td><td>Faulty RAM (Overall Max Score 49)</td></tr>
+              </tbody>
+            </table>
+            <table class="guide-table row-guide">
+              <thead><tr><th>Storage Condition</th><th>Score</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td>Healthy SMART &amp; Normal Temp (SSD &lt;70°C / HDD &lt;50°C)</td><td class="sc-good">100</td><td>Healthy Drive</td></tr>
+                <tr><td>SSD 70–79°C or HDD 50–59°C</td><td class="sc-warn">75 / 65</td><td>Warm Drive</td></tr>
+                <tr><td>Wear Level 80% – 94%</td><td class="sc-warn">55</td><td>Aging SSD (Near End of Life)</td></tr>
+                <tr><td>Wear ≥ 95% or Critical Temp</td><td class="sc-bad">25 / 35</td><td>Replace Drive Soon</td></tr>
+                <tr><td>Bad SMART / Uncorrected Read Errors</td><td class="sc-bad">15</td><td>Failing Drive (Overall Max Score 55)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
 
       <!-- TAB 5: MOTHERBOARD, PORTS & SECURITY -->
@@ -252,6 +318,17 @@
             </div>
           </div>
         </div>
+        <details class="tab-guide" open>
+          <summary>ℹ️ Interactive Tests Rating Guide (20% Weight)</summary>
+          <table class="guide-table row-guide">
+            <thead><tr><th>Condition</th><th>Score</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>All Tested Items Pass</td><td class="sc-good">100</td><td>Fully Working Peripherals</td></tr>
+              <tr><td>Partial Pass (e.g. 4 Pass, 1 Fail)</td><td class="sc-warn">Pass ÷ (Pass + Fail) × 100</td><td>Proportional Score</td></tr>
+              <tr><td>Items Marked N/A</td><td class="sc-muted">Excluded</td><td>No Penalty for Untested / Unsupported Items</td></tr>
+            </tbody>
+          </table>
+        </details>
       </section>
 
       <!-- TAB 7: PHYSICAL CONDITION CHECK (SEPARATE SCORE) -->
@@ -363,6 +440,18 @@
             <p class="muted">ပန်ကာအသံ — Good: Smooth/Quiet airflow • Fair: Loud/Dusty • Damaged: Grinding/Rattling bearing or not spinning.</p>
           </div>
         </div>
+        <details class="tab-guide" open>
+          <summary>ℹ️ Physical Condition Rating Guide (100% Separate Score)</summary>
+          <table class="guide-table row-guide">
+            <thead><tr><th>Condition</th><th>Score</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Good</td><td class="sc-good">100</td><td>Clean, tight, no damage</td></tr>
+              <tr><td>Fair</td><td class="sc-warn">60</td><td>Minor scratches / wear (Fan Fair = -5 Hardware Score)</td></tr>
+              <tr><td>Damaged</td><td class="sc-bad">0</td><td>Broken / cracked / faulty (Fan Damaged = Overall Max Score 55)</td></tr>
+              <tr><td>N/A</td><td class="sc-muted">Excluded</td><td>Not checked / not applicable</td></tr>
+            </tbody>
+          </table>
+        </details>
       </section>
     </main>
   </div>
@@ -376,37 +465,64 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Rating &amp; Scoring Guide</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Rating &amp; Scoring Guide (v2.0.0.1)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 
       <div class="guide-section">
         <h4>1. Overall Grade Scale &amp; Buy Verdict</h4>
-        <table class="guide-table">
-          <tr><th>Grade Scale</th><td><strong>A+</strong> (95–100) • <strong>A</strong> (85–94) • <strong>B</strong> (75–84) • <strong>C</strong> (60–74) • <strong>D</strong> (45–59) • <strong>F</strong> (&lt;45)</td></tr>
-          <tr><th>80–100 (Green)</th><td><strong>Recommended Buy</strong> — ဝယ်ယူရန် သင့်တော်ပါတယ် (ကောင်းမွန်)</td></tr>
-          <tr><th>60–79 (Amber)</th><td><strong>Caution / Negotiate</strong> — ဈေးညှိဝယ်သင့် / အနည်းငယ်စစ်ဆေးရန်လို</td></tr>
-          <tr><th>0–59 (Red)</th><td><strong>Major Issues Found</strong> — ပြဿနာရှိနေပါတယ် — မဝယ်မီ သေချာစစ်ပါ</td></tr>
+        <table class="guide-table row-guide">
+          <thead><tr><th>Score Range</th><th>Grade</th><th>Verdict / Meaning</th></tr></thead>
+          <tbody>
+            <tr><td>80 – 100 (Green)</td><td class="sc-good">A+ (95+) / A (85+) / B (80+)</td><td><strong>Recommended Buy</strong> — ဝယ်ယူရန် သင့်တော်ပါတယ်</td></tr>
+            <tr><td>60 – 79 (Amber)</td><td class="sc-warn">B (75–79) / C (60–74)</td><td><strong>Caution / Negotiate</strong> — ဈေးညှိဝယ်သင့် / အနည်းငယ်စစ်ဆေးရန်လို</td></tr>
+            <tr><td>0 – 59 (Red)</td><td class="sc-bad">D (45–59) / F (&lt;45)</td><td><strong>Major Issues Found</strong> — ပြဿနာရှိနေပါတယ် — မဝယ်မီ သေချာစစ်ပါ</td></tr>
+          </tbody>
         </table>
       </div>
 
       <div class="guide-section">
-        <h4>2. Hardware Category Criteria (100% Weighted)</h4>
-        <table class="guide-table">
-          <tr><th>Battery (20%)</th><td>≥85% = 100 • 70–84% = 80 • 50–69% = 55 • &lt;50% = 25 (Desktop/N/A excluded)</td></tr>
-          <tr><th>Storage (20%)</th><td><strong>NVMe/SSD:</strong> &lt;70°C Good (100), 70–79°C Caution (75), ≥80°C Critical (40)<br><strong>HDD:</strong> &lt;50°C Good (80), 50–59°C Caution (65), ≥60°C Critical (35)<br><strong>Wear %:</strong> &lt;80% Good, 80–94% Caution (55), ≥95% Critical (25) • Uncorrected Errors = 15</td></tr>
-          <tr><th>CPU (15%)</th><td>Heat Stress: &lt;80°C Cool (100) • 80–90°C Warm (65) • &gt;90°C Overheat (25)</td></tr>
-          <tr><th>RAM (15%)</th><td>≥16GB = 100 • 8GB = 85 • 4GB = 55 • &lt;4GB = 30 • Pattern Test Errors = 10</td></tr>
-          <tr><th>GPU (10%)</th><td>VSync-Aware Tier FPS &amp; &lt;85°C = 100 • Throttling/Warm (85–90°C) = 60 • &gt;90°C = 20</td></tr>
-          <tr><th>Interactive (20%)</th><td>Pass/Fail ratio of LCD, Sound/Mic, Touchpad, Touchscreen, Keyboard, Webcam (N/A excluded)</td></tr>
-          <tr><th>Critical Safety Caps</th><td>Failing RAM caps Overall Score at <strong>49</strong>; Failing Disk, BIOS Lock, or Overheating CPU/GPU caps at <strong>55</strong> so a broken laptop never gets "Recommended Buy".</td></tr>
+        <h4>2. Hardware Category Criteria (Row-by-Row)</h4>
+        <table class="guide-table row-guide">
+          <thead><tr><th>Category &amp; Weight</th><th>Condition</th><th>Score</th></tr></thead>
+          <tbody>
+            <tr><td rowspan="4"><strong>🔋 Battery</strong><br><span class="muted">20% Weight</span></td><td>Health ≥ 85%</td><td class="sc-good">100</td></tr>
+            <tr><td>Health 70% – 84%</td><td class="sc-good">80</td></tr>
+            <tr><td>Health 50% – 69%</td><td class="sc-warn">55</td></tr>
+            <tr><td>Health &lt; 50% (Desktop/N/A excluded)</td><td class="sc-bad">25</td></tr>
+
+            <tr><td rowspan="4"><strong>💿 Storage</strong><br><span class="muted">20% Weight</span></td><td>Healthy SMART &amp; Normal Temp (SSD &lt;70°C / HDD &lt;50°C)</td><td class="sc-good">100</td></tr>
+            <tr><td>Warm (SSD 70–79°C / HDD 50–59°C)</td><td class="sc-warn">75 / 65</td></tr>
+            <tr><td>Wear Level 80% – 94%</td><td class="sc-warn">55</td></tr>
+            <tr><td>Wear ≥ 95% / Bad SMART / Uncorrected Errors</td><td class="sc-bad">15 (Max Score 55)</td></tr>
+
+            <tr><td rowspan="3"><strong>🧠 CPU</strong><br><span class="muted">15% Weight</span></td><td>Heat Stress Peak &lt; 80°C (Normal Scaling)</td><td class="sc-good">100</td></tr>
+            <tr><td>Peak 80°C – 90°C or Low Multi-Core Scaling</td><td class="sc-warn">65</td></tr>
+            <tr><td>Peak &gt; 90°C (Overheating)</td><td class="sc-bad">25 (Max Score 55)</td></tr>
+
+            <tr><td rowspan="4"><strong>💾 RAM</strong><br><span class="muted">15% Weight (Dynamic)</span></td><td>0 Bit Errors &amp; Full Usable Capacity (Any GB: 4/8/16/32/64+)</td><td class="sc-good">100</td></tr>
+            <tr><td>Low Bandwidth / High Drop (&gt;20%)</td><td class="sc-warn">70</td></tr>
+            <tr><td>Slot Mismatch (&gt;20% RAM Missing)</td><td class="sc-bad">40</td></tr>
+            <tr><td>Memory Pattern Bit Errors &gt; 0</td><td class="sc-bad">10 (Max Score 49)</td></tr>
+
+            <tr><td rowspan="3"><strong>🎮 GPU</strong><br><span class="muted">10% Weight</span></td><td>VSync-Aware Tier FPS PASS &amp; Temp &lt; 85°C</td><td class="sc-good">100</td></tr>
+            <tr><td>Warm (85°C – 90°C) or FPS Throttling</td><td class="sc-warn">60</td></tr>
+            <tr><td>Overheat (&gt; 90°C) or Fail</td><td class="sc-bad">20 (Max Score 55)</td></tr>
+
+            <tr><td><strong>🧪 Interactive</strong><br><span class="muted">20% Weight</span></td><td>Pass ÷ (Pass + Fail) × 100 (N/A excluded)</td><td class="sc-good">0 – 100</td></tr>
+          </tbody>
         </table>
       </div>
 
       <div class="guide-section" style="margin-bottom:0;">
-        <h4>3. Physical Condition Score (100% Separate)</h4>
-        <table class="guide-table">
-          <tr><th>Independent Rating</th><td><strong>Good = 100</strong> • <strong>Fair = 60</strong> • <strong>Damaged = 0</strong> • <strong>N/A = Excluded</strong><br>Average of rated items (Hinges, Chassis, Bezel, Ports, Charger, Wear). Never alters Hardware Score.</td></tr>
+        <h4>3. Critical Safety Limits &amp; Physical Condition</h4>
+        <table class="guide-table row-guide">
+          <thead><tr><th>Rule</th><th>Limit / Score</th><th>Reason</th></tr></thead>
+          <tbody>
+            <tr><td>Faulty RAM (Bit Errors &gt; 0)</td><td class="sc-bad">Overall Max Score 49</td><td>Unstable laptop — never gets Recommended Buy</td></tr>
+            <tr><td>Failing Disk / Overheat CPU or GPU / Damaged Fan / BIOS Lock</td><td class="sc-bad">Overall Max Score 55</td><td>Major hardware risk — requires repair/negotiation</td></tr>
+            <tr><td>Physical Condition (7 Items)</td><td class="sc-good">Good 100 / Fair 60 / Damaged 0</td><td>100% Separate Score (N/A excluded)</td></tr>
+          </tbody>
         </table>
       </div>
     </div>

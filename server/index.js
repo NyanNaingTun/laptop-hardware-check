@@ -55,6 +55,23 @@ function startServer(port = process.env.PORT || 3456) {
     });
   });
 
+  app.post('/api/stress-result/clear', (req, res) => {
+    const types = Array.isArray(req.body?.types) ? req.body.types : (req.body?.type ? [req.body.type] : []);
+    const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'fanNoise'];
+    for (const t of types) {
+      if (validTypes.includes(t)) {
+        delete stressResults[t];
+      }
+    }
+    if (lastScan) {
+      lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
+    }
+    res.json({
+      stressResults,
+      score: lastScan ? lastScan.score : null
+    });
+  });
+
   app.post('/api/bench/disk', async (req, res) => {
     try {
       const result = await hw.runDiskBenchmark();

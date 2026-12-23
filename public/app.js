@@ -59,27 +59,55 @@ function renderScore(score) {
   const tipRules = {
     battery: {
       title: '🔋 Battery Health (20% Weight)',
-      lines: ['≥85% Health = 100', '70–84% Health = 80', '50–69% Health = 55', '<50% Health = 25 (Desktop/N/A excluded)']
+      lines: [
+        '≥ 85% Health → 100 (Excellent)',
+        '70% – 84% Health → 80 (Good)',
+        '50% – 69% Health → 55 (Aging)',
+        '< 50% Health → 25 (Replace)',
+        'Desktop / No Battery → N/A (Excluded)'
+      ]
     },
     storage: {
       title: '💿 Storage & SMART (20% Weight)',
-      lines: ['NVMe/SSD <70°C = 100 • 70–79°C = 75 • ≥80°C = 40', 'HDD <50°C = 80 • 50–59°C = 65 • ≥60°C = 35', 'Wear <80% Good • 80–94% = 55 • ≥95% = 25', 'Bad SMART / Uncorrected Errors = 15 (Max Score 55)']
+      lines: [
+        'Healthy SMART & Normal Temp → 100',
+        'SSD 70–79°C / HDD 50–59°C → 75 / 65',
+        'Wear Level 80% – 94% → 55 (Aging)',
+        'Wear ≥ 95% / Critical Temp → 25 / 35',
+        'Bad SMART / Uncorrected Errors → 15 (Max Score 55)'
+      ]
     },
     cpu: {
       title: '🧠 CPU & Thermals (15% Weight)',
-      lines: ['Heat Stress <80°C = 100 (Cool)', '80–90°C = 65 (Warm)', '>90°C = 25 (Overheating • Max Score 55)']
+      lines: [
+        'Peak Temp < 80°C (Normal Scaling) → 100',
+        'Peak Temp 80°C – 90°C / Low Scaling → 65',
+        'Peak Temp > 90°C → 25 (Overheat • Max Score 55)'
+      ]
     },
     ram: {
-      title: '💾 RAM / Memory (15% Weight)',
-      lines: ['Healthy (Any GB, 0 Errors) = 100', 'Slot Mismatch (>20% missing) = 40', 'Pattern Errors > 0 = 10 (Max Score 49)']
+      title: '💾 RAM / Memory (15% Weight • Dynamic)',
+      lines: [
+        '0 Bit Errors & Full Capacity (Any GB) → 100',
+        'Low Bandwidth / High Drop (>20%) → 70',
+        'Slot Mismatch (>20% Missing) → 40',
+        'Bit Errors > 0 → 10 (Max Score 49)'
+      ]
     },
     gpu: {
       title: '🎮 GPU & Display (10% Weight)',
-      lines: ['VSync-Aware Tier PASS & <85°C = 100', 'Throttling / Warm (85–90°C) = 60', 'Overheating (>90°C) = 20 (Max Score 55)']
+      lines: [
+        'Tier FPS PASS & Temp < 85°C → 100',
+        'Warm (85°C – 90°C) or Throttling → 60',
+        'Overheat (> 90°C) or Fail → 20 (Max Score 55)'
+      ]
     },
     interactive: {
       title: '🧪 Interactive Tests (20% Weight)',
-      lines: ['Score = Pass / (Pass + Fail) × 100', 'N/A items are excluded from penalty']
+      lines: [
+        'Score = Pass ÷ (Pass + Fail) × 100',
+        'Items marked N/A are excluded'
+      ]
     }
   };
 
@@ -727,8 +755,47 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
 
 const savedStressResults = {};
 
-async function reportStressResult(type, status, detail) {
-  savedStressResults[type] = { status, detail };
+function formatTestedAt(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleString();
+  } catch (_) {
+    return '';
+  }
+}
+
+function renderLastTested() {
+  const setEl = (id, item, labelPrefix = '') => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (item && item.testedAt) {
+      el.textContent = `🕒 Last tested${labelPrefix}: ${formatTestedAt(item.testedAt)}${item.detail ? ` (${item.detail})` : ''}`;
+    } else {
+      el.textContent = '';
+    }
+  };
+
+  setEl('cpuLastTested', savedStressResults.cpuHeat);
+  setEl('ramLastTested', savedStressResults.ramBench);
+  setEl('diskLastTested', savedStressResults.diskBench);
+
+  const gpuEl = document.getElementById('gpuLastTested');
+  if (gpuEl) {
+    const parts = [];
+    if (savedStressResults.gpuIgpu?.testedAt) parts.push(`iGPU: ${formatTestedAt(savedStressResults.gpuIgpu.testedAt)}`);
+    if (savedStressResults.gpuDgpu?.testedAt) parts.push(`dGPU: ${formatTestedAt(savedStressResults.gpuDgpu.testedAt)}`);
+    if (!parts.length && savedStressResults.gpuStress?.testedAt) parts.push(formatTestedAt(savedStressResults.gpuStress.testedAt));
+    gpuEl.textContent = parts.length ? `🕒 Last tested — ${parts.join(' • ')}` : '';
+  }
+}
+
+async function reportStressResult(type, status, detail, testedAt) {
+  savedStressResults[type] = {
+    status,
+    detail,
+    testedAt: testedAt || Date.now()
+  };
+  renderLastTested();
   if (typeof saveSessionState === 'function') saveSessionState();
   try {
     const resp = await fetch('/api/stress-result', {
@@ -743,6 +810,62 @@ async function reportStressResult(type, status, detail) {
     }
   } catch (_) {}
 }
+
+async function clearStressTest(types, uiResetFn) {
+  for (const t of types) {
+    delete savedStressResults[t];
+  }
+  if (typeof uiResetFn === 'function') uiResetFn();
+  renderLastTested();
+  if (typeof saveSessionState === 'function') saveSessionState();
+  try {
+    const resp = await fetch('/api/stress-result/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ types })
+    });
+    const res = await resp.json();
+    if (res?.score) {
+      if (currentScan) currentScan.score = res.score;
+      renderScore(res.score);
+    }
+  } catch (_) {}
+}
+
+document.getElementById('btnClearCpu')?.addEventListener('click', () => {
+  clearStressTest(['cpuHeat'], () => {
+    sessionResults.cpu = null;
+    const out = document.getElementById('cpuBenchResult');
+    if (out) out.textContent = 'Cleared — Ready to run CPU Quick Bench or Heat Stress';
+  });
+});
+
+document.getElementById('btnClearGpu')?.addEventListener('click', () => {
+  clearStressTest(['gpuStress', 'gpuIgpu', 'gpuDgpu'], () => {
+    sessionResults.gpu = null;
+    gpuSlotStatus.igpu = null;
+    gpuSlotStatus.dgpu = null;
+    if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
+    const out = document.getElementById('gpuFpsOut');
+    if (out) out.textContent = 'Cleared — Ready to run GPU 3D Stress Test';
+  });
+});
+
+document.getElementById('btnClearRam')?.addEventListener('click', () => {
+  clearStressTest(['ramBench'], () => {
+    sessionResults.ram = null;
+    const out = document.getElementById('ramBenchResult');
+    if (out) out.textContent = 'Cleared — Ready to run RAM Test';
+  });
+});
+
+document.getElementById('btnClearDisk')?.addEventListener('click', () => {
+  clearStressTest(['diskBench'], () => {
+    sessionResults.disk = null;
+    const out = document.getElementById('diskBenchResult');
+    if (out) out.textContent = 'Cleared — Ready to run Storage Speed or Surface Test';
+  });
+});
 
 document.getElementById('btnRamBench').addEventListener('click', async () => {
   const btn = document.getElementById('btnRamBench');
@@ -1549,11 +1672,13 @@ async function restoreSessionState() {
     if (parsed.savedStressResults && typeof parsed.savedStressResults === 'object') {
       for (const [type, item] of Object.entries(parsed.savedStressResults)) {
         if (item && item.status) {
-          savedStressResults[type] = item;
-          await reportStressResult(type, item.status, item.detail || '');
+          const ts = item.testedAt || parsed.savedAt || Date.now();
+          savedStressResults[type] = { ...item, testedAt: ts };
+          await reportStressResult(type, item.status, item.detail || '', ts);
         }
       }
     }
+    if (typeof renderLastTested === 'function') renderLastTested();
   } catch (_) {}
 }
 
