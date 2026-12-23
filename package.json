@@ -1,6 +1,6 @@
 {
   "name": "laptop-hardware-check",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Portable USB Second-Hand Laptop Hardware Check & 5-Agent Dashboard",
   "main": "electron/main.js",
   "scripts": {
