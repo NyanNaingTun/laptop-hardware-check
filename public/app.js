@@ -762,9 +762,14 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
       : isSlowBw
         ? `Low ${ddrType || 'RAM'} Bandwidth (${res.bandwidthMBs} MB/s < ${minBw} MB/s)`
         : `${res.status} (${res.bandwidthMBs} MB/s)`;
-    const txt = `${res.status} • Bandwidth: ~${res.bandwidthMBs} MB/s (${res.elapsedMs}ms)` + (isSlowBw ? ` • ⚠️ Below ${ddrType || 'DDR'} expected (${minBw} MB/s)` : '');
-    out.textContent = txt;
-    sessionResults.ramBench = txt;
+    const ramColor = !res.ok ? '#ef4444' : isSlowBw ? '#f59e0b' : '#10b981';
+    const ramHuman = !res.ok
+      ? `❌ FAIL — 128MB RAM bit-pattern test မှာ Memory Errors တွေ့ရှိပါတယ် (RAM ပျက်နေပါတယ်)`
+      : isSlowBw
+        ? `⚠️ WARN — 0 Errors, but ${ddrType || 'RAM'} speed is slow (${res.bandwidthMBs} MB/s < ${minBw} MB/s expected) • RAM Speed ပုံမှန်ထက် နှေးနေပါတယ်`
+        : `✅ PASS — Tested 128MB RAM read/write: 0 Memory Errors & ${res.bandwidthMBs} MB/s (≥ ${minBw} MB/s for ${ddrType || 'RAM'}) • RAM Error မရှိဘဲ Speed ပုံမှန်ဖြစ်လို့ ကောင်းမွန်ပါတယ်`;
+    out.innerHTML = `<span style="color:${ramColor};font-weight:700">${ramHuman}</span>`;
+    sessionResults.ramBench = ramHuman;
     reportStressResult('ramBench', ramSt, ramDetail);
   } catch (err) {
     out.textContent = `RAM test failed: ${err.message}`;
@@ -787,20 +792,22 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
     const driveDesc = `${primaryDisk.interfaceType || ''} ${primaryDisk.type || ''} ${primaryDisk.name || ''} ${primaryNvme.mediaType || ''} ${primaryNvme.name || ''}`.toUpperCase();
     const isNvme = driveDesc.includes('NVME');
     const isSsd = !isNvme && driveDesc.includes('SSD');
+    const driveLabel = isNvme ? 'NVMe SSD' : isSsd ? 'SATA SSD' : 'HDD';
+    const minRead = isNvme ? 400 : isSsd ? 150 : 40;
 
     let st = 'pass';
     let detail = `Read ${res.readMBs} MB/s`;
-    if (isNvme) {
-      if (res.readMBs < 400) { st = 'warn'; detail = `NVMe Degraded Speed (${res.readMBs} MB/s)`; }
-    } else if (isSsd) {
-      if (res.readMBs < 150) { st = 'warn'; detail = `SATA SSD Slow (${res.readMBs} MB/s)`; }
-    } else {
-      if (res.readMBs < 40) { st = 'warn'; detail = `HDD Slow / Aging (${res.readMBs} MB/s)`; }
+    if (res.readMBs < minRead) {
+      st = 'warn';
+      detail = `${driveLabel} Slow (${res.readMBs} MB/s < ${minRead} MB/s)`;
     }
 
-    const txt = `Read: ${res.readMBs} MB/s • Write: ${res.writeMBs} MB/s • ${st === 'warn' ? `⚠️ ${detail}` : res.rating}`;
-    out.textContent = txt;
-    sessionResults.diskBench = txt;
+    const color = st === 'warn' ? '#f59e0b' : '#10b981';
+    const humanTxt = st === 'warn'
+      ? `⚠️ WARN — Tested 64MB ${driveLabel}: Read ${res.readMBs} MB/s (expected ≥ ${minRead} MB/s), Write ${res.writeMBs} MB/s • Disk Speed ပုံမှန်ထက် နှေးနေပါတယ်`
+      : `✅ PASS — Tested 64MB ${driveLabel}: Read ${res.readMBs} MB/s, Write ${res.writeMBs} MB/s (≥ ${minRead} MB/s) • Disk အဖတ်/အရေး မြန်နှုန်း ကောင်းမွန်ပါတယ်`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
+    sessionResults.diskBench = humanTxt;
     reportStressResult('diskBench', st, detail);
   } catch (err) {
     out.textContent = `Disk benchmark failed: ${err.message}`;
@@ -819,9 +826,13 @@ document.getElementById('btnSurfaceSample')?.addEventListener('click', async () 
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
     const color = res.status === 'fail' ? '#ef4444' : res.status === 'warn' ? '#f59e0b' : '#10b981';
-    const txt = `Quick Surface Sample (32MB): ${res.label} • Avg: ${res.avgLatencyMs}ms • Max: ${res.maxLatencyMs}ms`;
-    out.innerHTML = `<span style="color:${color};font-weight:700">${txt}</span>`;
-    sessionResults.diskBench = txt;
+    const humanTxt = res.status === 'fail'
+      ? `❌ FAIL — 32MB Random Read Test: ${res.ioErrors} I/O Errors found • Disk ဖတ်ရာမှာ Error ရှိနေပါတယ်`
+      : res.status === 'warn'
+        ? `⚠️ WARN — 32MB Random Read Test: 0 Errors, slow latency spike (Max ${res.maxLatencyMs}ms) • Disk ဖတ်ရာမှာ ထစ်ငေါ့နေပါတယ်`
+        : `✅ PASS — Tested 32MB random block reads: 0 I/O Errors (Avg ${res.avgLatencyMs}ms, Max ${res.maxLatencyMs}ms < 500ms) • Disk ဖတ်ရာမှာ Error/ထစ်ငေါ့မှု မရှိလို့ ကောင်းမွန်ပါတယ်`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
+    sessionResults.diskBench = humanTxt;
     reportStressResult('diskBench', res.status, res.label);
   } catch (err) {
     out.textContent = `Quick Surface Sample failed: ${err.message}`;
