@@ -98,10 +98,11 @@
               <button id="btnHeat30" class="btn btn-secondary">🌡️ 30s</button>
               <button id="btnHeat60" class="btn btn-secondary">🌡️ 60s</button>
               <button id="btnHeat120" class="btn btn-secondary">🌡️ 120s</button>
+              <button id="btnHeat300" class="btn btn-secondary">🔬 5m (Home)</button>
               <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop</button>
             </div>
             <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
-            <div id="cpuBenchResult" class="bench-out">Ready — Run Quick Bench or 30s / 60s / 120s Heat Stress Test</div>
+            <div id="cpuBenchResult" class="bench-out">Ready — Shop: 30s / 60s • Home Burn-in: 120s / 5m</div>
           </div>
           <div class="card">
             <h3>🎮 GPU 3D Stress & Thermal Test</h3>
@@ -111,9 +112,10 @@
             <div class="row-gap">
               <button id="btnGpuBench" class="btn btn-primary">🔥 Start GPU Stress</button>
               <select id="gpuDuration" class="btn btn-secondary" style="padding:8px 10px;">
-                <option value="30">30s (Quick)</option>
-                <option value="60" selected>60s (Thermal)</option>
-                <option value="120">120s (Burn-in)</option>
+                <option value="30">30s (Shop Quick)</option>
+                <option value="60" selected>60s (Shop Thermal)</option>
+                <option value="120">120s (Home Burn-in)</option>
+                <option value="300">300s (5m Home Deep)</option>
               </select>
               <select id="gpuIntensity" class="btn btn-secondary" style="padding:8px 10px;">
                 <option value="1">Normal</option>
@@ -135,18 +137,23 @@
           <div class="card">
             <h3>RAM / Memory Modules</h3>
             <div id="ramInfoList" class="kv-list"></div>
-            <button id="btnRamBench" class="btn btn-primary" style="margin-top:14px;">🧪 Run 128MB RAM Pattern Test</button>
-            <div class="muted" style="font-size:11.5px;margin-top:6px;">Tests 128MB bit-pattern read/write for Memory Errors &amp; checks DDR speed against installed RAM specs.</div>
+            <div class="row-gap" style="margin-top:14px;">
+              <button id="btnRamBench" class="btn btn-primary">⚡ Quick (128MB)</button>
+              <button id="btnRamDeepShop" class="btn btn-secondary">🔥 Deep Stress (Shop)</button>
+              <button id="btnRamDeepHome" class="btn btn-secondary">🔬 Burn-in (Home)</button>
+            </div>
+            <div class="muted" style="font-size:11.5px;margin-top:6px;">Shop: 35% Free RAM × 5-Pass Bit Patterns • Home: 55% Free RAM × 5-Pass (Checks Bit Errors &amp; Bandwidth Drop).</div>
             <div id="ramBenchResult" class="bench-out"></div>
           </div>
           <div class="card">
             <h3>Storage SMART Health & Speed</h3>
             <div id="diskInfoList" class="kv-list"></div>
             <div class="row-gap" style="margin-top:14px;">
-              <button id="btnDiskBench" class="btn btn-primary">⚡ Run 64MB Read/Write Speed Test</button>
-              <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Quick Surface Sample</button>
+              <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Speed Test</button>
+              <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Quick Surface (32MB)</button>
+              <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Deep Surface (256MB Home)</button>
             </div>
-            <div class="muted" style="font-size:11.5px;margin-top:6px;">Speed Test: checks sequential Read/Write MB/s vs drive type • Surface Sample: checks 32MB random reads for I/O errors &amp; latency spikes.</div>
+            <div class="muted" style="font-size:11.5px;margin-top:6px;">Speed Test: Read/Write MB/s vs drive type • Surface: Random block read-verify for I/O errors &amp; latency spikes.</div>
             <div id="diskBenchResult" class="bench-out"></div>
           </div>
         </div>

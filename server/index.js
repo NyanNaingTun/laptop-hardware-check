@@ -66,7 +66,8 @@ function startServer(port = process.env.PORT || 3456) {
 
   app.post('/api/bench/surface', async (req, res) => {
     try {
-      const result = await hw.runQuickSurfaceSample();
+      const sizeMB = req.body?.sizeMB || 32;
+      const result = await hw.runQuickSurfaceSample(sizeMB);
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -76,6 +77,16 @@ function startServer(port = process.env.PORT || 3456) {
   app.post('/api/bench/ram', async (req, res) => {
     try {
       const result = await hw.runRamTest();
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/bench/ram-deep', async (req, res) => {
+    try {
+      const mode = req.body?.mode === 'home' ? 'home' : 'shop';
+      const result = await hw.runDeepRamStress(mode);
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err.message });

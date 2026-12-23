@@ -958,9 +958,9 @@ async function runCpuStress() {
 }
 
 // Quick Surface Sample (32MB random 1MB block read-verify, measuring max latency ms & I/O errors)
-async function runQuickSurfaceSample() {
+async function runQuickSurfaceSample(sizeMB = 32) {
   const tmpFile = path.join(os.tmpdir(), `laptopcheck_surface_${Date.now()}.bin`);
-  const totalBlocks = 32;
+  const totalBlocks = Math.min(Math.max(Number(sizeMB) || 32, 16), 512);
   const blockSize = 1024 * 1024; // 1MB
   const writeBuf = Buffer.alloc(blockSize, 0x5C);
 
@@ -1032,12 +1032,57 @@ async function runQuickSurfaceSample() {
   }
 }
 
+// Dynamic Multi-Pass Deep RAM Stress Test (Shop: 35% Free RAM up to 768MB; Home: 55% Free RAM up to 1536MB)
+async function runDeepRamStress(mode = 'shop') {
+  const freeMB = Math.floor(os.freemem() / (1024 * 1024));
+  const ratio = mode === 'home' ? 0.55 : 0.35;
+  const maxSafeMB = mode === 'home' ? 1536 : 768;
+  const targetMB = Math.max(128, Math.min(Math.floor(freeMB * ratio), maxSafeMB));
+  const patterns = [0x00, 0xFF, 0x55, 0xAA, 0x3C];
+  const buf = Buffer.alloc(targetMB * 1024 * 1024);
+
+  let totalErrors = 0;
+  const passBandwidths = [];
+  const totalStart = performance.now();
+
+  for (const pat of patterns) {
+    const t0 = performance.now();
+    buf.fill(pat);
+    for (let i = 0; i < buf.length; i += 4096) {
+      if (buf[i] !== pat) totalErrors++;
+    }
+    const sec = Math.max((performance.now() - t0) / 1000, 0.001);
+    passBandwidths.push(Math.round((targetMB * 2) / sec));
+  }
+
+  const elapsedMs = Math.round(performance.now() - totalStart);
+  const startBw = passBandwidths[0] || 0;
+  const endBw = passBandwidths[passBandwidths.length - 1] || 0;
+  const avgBw = Math.round(passBandwidths.reduce((a, b) => a + b, 0) / passBandwidths.length);
+  const dropPct = startBw > 0 ? Math.round(((startBw - endBw) / startBw) * 100) : 0;
+
+  return {
+    ok: totalErrors === 0,
+    mode,
+    testedMB: targetMB,
+    passes: patterns.length,
+    errors: totalErrors,
+    elapsedMs,
+    startBandwidthMBs: startBw,
+    endBandwidthMBs: endBw,
+    bandwidthMBs: avgBw,
+    dropPct,
+    status: totalErrors === 0 ? `PASS — 0 Errors (${targetMB}MB × 5 Passes)` : `FAIL — ${totalErrors} Memory Errors`
+  };
+}
+
 module.exports = {
   runFullScan,
   getLiveTelemetry,
   runDiskBenchmark,
   runQuickSurfaceSample,
   runRamTest,
+  runDeepRamStress,
   runCpuStress,
   startCpuThermalStress,
   stopCpuThermalStress,

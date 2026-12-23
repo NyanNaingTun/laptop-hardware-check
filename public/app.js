@@ -816,30 +816,75 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('btnSurfaceSample')?.addEventListener('click', async () => {
-  const btn = document.getElementById('btnSurfaceSample');
+async function runSurfaceVerify(sizeMB, btnEl) {
   const out = document.getElementById('diskBenchResult');
-  btn.disabled = true;
-  out.textContent = '🔍 Running 32MB Quick Surface Sample (random 1MB read-verify)...';
+  if (btnEl) btnEl.disabled = true;
+  out.textContent = `🔍 Running ${sizeMB}MB Random Surface Verify (1MB blocks)...`;
   try {
-    const resp = await fetch('/api/bench/surface', { method: 'POST' });
+    const resp = await fetch('/api/bench/surface', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sizeMB })
+    });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
     const color = res.status === 'fail' ? '#ef4444' : res.status === 'warn' ? '#f59e0b' : '#10b981';
     const humanTxt = res.status === 'fail'
-      ? `❌ FAIL — 32MB Random Read Test: ${res.ioErrors} I/O Errors found • Disk ဖတ်ရာမှာ Error ရှိနေပါတယ်`
+      ? `❌ FAIL — ${sizeMB}MB Random Read Test: ${res.ioErrors} I/O Errors found • Disk ဖတ်ရာမှာ Error ရှိနေပါတယ်`
       : res.status === 'warn'
-        ? `⚠️ WARN — 32MB Random Read Test: 0 Errors, slow latency spike (Max ${res.maxLatencyMs}ms) • Disk ဖတ်ရာမှာ ထစ်ငေါ့နေပါတယ်`
-        : `✅ PASS — Tested 32MB random block reads: 0 I/O Errors (Avg ${res.avgLatencyMs}ms, Max ${res.maxLatencyMs}ms < 500ms) • Disk ဖတ်ရာမှာ Error/ထစ်ငေါ့မှု မရှိလို့ ကောင်းမွန်ပါတယ်`;
+        ? `⚠️ WARN — ${sizeMB}MB Random Read Test: 0 Errors, slow latency spike (Max ${res.maxLatencyMs}ms) • Disk ဖတ်ရာမှာ ထစ်ငေါ့နေပါတယ်`
+        : `✅ PASS — Tested ${sizeMB}MB random block reads: 0 I/O Errors (Avg ${res.avgLatencyMs}ms, Max ${res.maxLatencyMs}ms < 500ms) • Disk ဖတ်ရာမှာ Error/ထစ်ငေါ့မှု မရှိလို့ ကောင်းမွန်ပါတယ်`;
     out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
     sessionResults.diskBench = humanTxt;
     reportStressResult('diskBench', res.status, res.label);
   } catch (err) {
-    out.textContent = `Quick Surface Sample failed: ${err.message}`;
+    out.textContent = `Surface Verify failed: ${err.message}`;
   } finally {
-    btn.disabled = false;
+    if (btnEl) btnEl.disabled = false;
   }
-});
+}
+
+document.getElementById('btnSurfaceSample')?.addEventListener('click', (e) => runSurfaceVerify(32, e.currentTarget));
+document.getElementById('btnSurfaceHome')?.addEventListener('click', (e) => runSurfaceVerify(256, e.currentTarget));
+
+async function runDeepRam(mode, btnEl) {
+  const out = document.getElementById('ramBenchResult');
+  if (btnEl) btnEl.disabled = true;
+  out.textContent = mode === 'home'
+    ? '🔬 Running Home Deep RAM Burn-in (55% Free RAM × 5-Pass Bit Patterns)...'
+    : '🔥 Running Shop Deep RAM Stress (35% Free RAM × 5-Pass Bit Patterns)...';
+  try {
+    const resp = await fetch('/api/bench/ram-deep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    });
+    const res = await resp.json();
+    if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
+    const ddrType = (currentScan?.memory?.slots?.[0]?.type || '').toUpperCase();
+    const minBw = ddrType.includes('DDR5') ? 2500 : ddrType.includes('DDR4') ? 1500 : ddrType.includes('DDR3') ? 800 : 1000;
+    const isDrop = res.dropPct > 25;
+    const isSlow = res.ok && res.bandwidthMBs < minBw;
+    const ramSt = !res.ok ? 'fail' : (isDrop || isSlow) ? 'warn' : 'pass';
+    const color = ramSt === 'fail' ? '#ef4444' : ramSt === 'warn' ? '#f59e0b' : '#10b981';
+    const humanTxt = ramSt === 'fail'
+      ? `❌ FAIL — ${res.testedMB}MB × 5-Pass: ${res.errors} Memory Bit Errors found • RAM ပျက်နေပါတယ် (မဝယ်သင့်ပါ)`
+      : ramSt === 'warn'
+        ? `⚠️ WARN — ${res.testedMB}MB × 5-Pass: 0 Errors, Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s (${isDrop ? `Drop -${res.dropPct}%` : `Slow < ${minBw} MB/s`}) • RAM Speed ကျနေပါတယ်`
+        : `✅ PASS — Tested ${res.testedMB}MB × 5-Pass Bit Patterns: 0 Memory Errors • Avg ${res.bandwidthMBs} MB/s (Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s) • RAM အရည်အသွေး ကောင်းမွန်ပါတယ်`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
+    sessionResults.ramBench = humanTxt;
+    reportStressResult('ramBench', ramSt, `${res.testedMB}MB×5: ${res.errors} err, ${res.bandwidthMBs} MB/s`);
+  } catch (err) {
+    out.textContent = `Deep RAM Stress failed: ${err.message}`;
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+document.getElementById('btnRamDeepShop')?.addEventListener('click', (e) => runDeepRam('shop', e.currentTarget));
+document.getElementById('btnRamDeepHome')?.addEventListener('click', (e) => runDeepRam('home', e.currentTarget));
+document.getElementById('btnHeat300')?.addEventListener('click', () => startHeatStress(300));
 
 // --- Sustained CPU Heat Stress (30s / 60s) with smooth 1s progress bar & verdict ---
 let cpuHeatTimer = null;
