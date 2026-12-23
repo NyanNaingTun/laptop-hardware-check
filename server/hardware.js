@@ -355,9 +355,9 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   weightedSum += cpuScore * 15;
   totalWeight += 15;
 
-  // 4. RAM / Memory (15%)
+  // 4. RAM / Memory (15%) — account for Windows hardware-reserved RAM (e.g., 15.7GB for 16GB, 7.7GB for 8GB)
   const totalGb = data.memory?.totalGB || 0;
-  let ramScore = totalGb >= 16 ? 100 : totalGb >= 8 ? 85 : totalGb >= 4 ? 55 : 30;
+  let ramScore = totalGb >= 14.5 ? 100 : totalGb >= 7.0 ? 85 : totalGb >= 3.5 ? 55 : 30;
   let ramStatus = ramScore >= 80 ? 'pass' : ramScore >= 55 ? 'warn' : 'fail';
   let ramDetail = `${totalGb.toFixed(1)} GB RAM`;
   if (stressResults.ramBench?.status === 'fail') {
