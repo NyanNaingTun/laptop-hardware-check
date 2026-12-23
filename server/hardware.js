@@ -398,16 +398,19 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   weightedSum += cpuScore * 15;
   totalWeight += 15;
 
-  // 4. RAM / Memory (15%) — 100% Health-Based (4GB/8GB/16GB/32GB all score 100 if healthy & 0 errors)
+  // 4. RAM / Memory (15%) — 100% Dynamic Health-Based (any slot count & any future capacity)
   const totalGb = data.memory?.totalGB || 0;
-  const installedSlotsGb = (data.memory?.slots || []).reduce((sum, s) => sum + (s.sizeGB || 0), 0);
+  const activeSlots = (data.memory?.slots || []).filter(s => (s.sizeGB || 0) > 0);
+  const installedSlotsGb = activeSlots.reduce((sum, s) => sum + (s.sizeGB || 0), 0);
+  const missingGb = installedSlotsGb - totalGb;
+  const missingPct = installedSlotsGb > 0 ? (missingGb / installedSlotsGb) * 100 : 0;
   let ramScore = 100;
   let ramStatus = 'pass';
   let ramDetail = `${totalGb.toFixed(1)} GB RAM (Healthy)`;
-  if (installedSlotsGb > 0 && (installedSlotsGb - totalGb) > 2.0) {
+  if (installedSlotsGb > 0 && missingPct > 20) {
     ramScore = 40;
     ramStatus = 'warn';
-    ramDetail = `Slot Mismatch: ${installedSlotsGb}GB installed vs ${totalGb.toFixed(1)}GB usable`;
+    ramDetail = `Expected ~${installedSlotsGb}GB (${activeSlots.length} stick${activeSlots.length > 1 ? 's' : ''}), usable ${totalGb.toFixed(1)}GB (${missingGb.toFixed(1)}GB missing)`;
   }
   if (stressResults.ramBench?.status === 'fail') {
     ramScore = 10;

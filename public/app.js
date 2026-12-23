@@ -71,7 +71,7 @@ function renderScore(score) {
     },
     ram: {
       title: '💾 RAM / Memory (15% Weight)',
-      lines: ['Healthy (Any GB, 0 Errors) = 100', 'Slot Mismatch (>2GB missing) = 40', 'Pattern Errors > 0 = 10 (Cap 49)']
+      lines: ['Healthy (Any GB, 0 Errors) = 100', 'Slot Mismatch (>20% missing) = 40', 'Pattern Errors > 0 = 10 (Cap 49)']
     },
     gpu: {
       title: '🎮 GPU & Display (10% Weight)',
