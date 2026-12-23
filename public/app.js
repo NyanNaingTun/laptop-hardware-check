@@ -71,7 +71,7 @@ function renderScore(score) {
     },
     ram: {
       title: '💾 RAM / Memory (15% Weight)',
-      lines: ['≥16GB = 100 • 8GB = 85 • 4GB = 55 • <4GB = 30', 'Pattern Test Errors > 0 = 10 (Cap 49)']
+      lines: ['Healthy (Any GB, 0 Errors) = 100', 'Slot Mismatch (>2GB missing) = 40', 'Pattern Errors > 0 = 10 (Cap 49)']
     },
     gpu: {
       title: '🎮 GPU & Display (10% Weight)',
@@ -131,8 +131,8 @@ function renderScore(score) {
   const bRamDisk = document.getElementById('bannerRamDisk');
   if (bRamDisk) {
     bRamDisk.innerHTML =
-      makePill('💾 RAM Score', score.breakdown.ram, '16GB+ = 100 • 8GB = 85 • 4GB = 55 • Errors>0 = 10 [Cap 49]') +
-      makePill('💿 Storage Score', score.breakdown.storage, 'NVMe <70°C = 100 • HDD <50°C = 80 • Wear≥80% = 55 • Bad/Errors = 15 [Cap 55]');
+      makePill('💾 RAM Score', score.breakdown.ram, 'Healthy (Any GB, 0 Errors) = 100 • Slot Mismatch = 40 • Errors>0 = 10 [Cap 49]') +
+      makePill('💿 Storage Score', score.breakdown.storage, 'Healthy SSD/HDD = 100 • Wear≥80% = 55 • Bad/Errors = 15 [Cap 55]');
   }
   const bInt = document.getElementById('bannerInteractive');
   if (bInt) {

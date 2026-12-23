@@ -302,14 +302,14 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
         || nvmeHealth.some(d => `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('SSD') || `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('NVME'));
       const anySmartOk = disks.some(d => (d.smartStatus || '').toLowerCase() === 'ok')
         || nvmeHealth.some(d => (d.healthStatus || '').toLowerCase() === 'healthy');
-      storageScore = hasSSD ? 100 : 80;
+      storageScore = 100;
       storageDetail = hasSSD
         ? (anySmartOk ? 'SSD Healthy' : 'SSD (SMART N/A)')
         : (anySmartOk ? 'HDD Healthy' : 'HDD (SMART N/A)');
     }
   } else if (nvmeHealth.length > 0) {
     const hasSSD = nvmeHealth.some(d => `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('SSD') || `${d.mediaType || ''} ${d.name || ''}`.toUpperCase().includes('NVME'));
-    storageScore = hasSSD ? 100 : 80;
+    storageScore = 100;
     storageDetail = hasSSD ? 'SSD Healthy' : 'Disk Healthy';
   }
 
@@ -328,9 +328,9 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   weightedSum += storageScore * 20;
   totalWeight += 20;
 
-  // 3. CPU & Thermals (15%)
+  // 3. CPU & Thermals (15%) — 100% Health-Based
   const temp = data.cpu?.temperature;
-  let cpuScore = 95;
+  let cpuScore = 100;
   let cpuStatus = 'pass';
   let cpuDetail = `${data.cpu?.cores || '?'} Cores`;
   if (typeof temp === 'number' && temp > 0) {
@@ -355,11 +355,17 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   weightedSum += cpuScore * 15;
   totalWeight += 15;
 
-  // 4. RAM / Memory (15%) — account for Windows hardware-reserved RAM (e.g., 15.7GB for 16GB, 7.7GB for 8GB)
+  // 4. RAM / Memory (15%) — 100% Health-Based (4GB/8GB/16GB/32GB all score 100 if healthy & 0 errors)
   const totalGb = data.memory?.totalGB || 0;
-  let ramScore = totalGb >= 14.5 ? 100 : totalGb >= 7.0 ? 85 : totalGb >= 3.5 ? 55 : 30;
-  let ramStatus = ramScore >= 80 ? 'pass' : ramScore >= 55 ? 'warn' : 'fail';
-  let ramDetail = `${totalGb.toFixed(1)} GB RAM`;
+  const installedSlotsGb = (data.memory?.slots || []).reduce((sum, s) => sum + (s.sizeGB || 0), 0);
+  let ramScore = 100;
+  let ramStatus = 'pass';
+  let ramDetail = `${totalGb.toFixed(1)} GB RAM (Healthy)`;
+  if (installedSlotsGb > 0 && (installedSlotsGb - totalGb) > 2.0) {
+    ramScore = 40;
+    ramStatus = 'warn';
+    ramDetail = `Slot Mismatch: ${installedSlotsGb}GB installed vs ${totalGb.toFixed(1)}GB usable`;
+  }
   if (stressResults.ramBench?.status === 'fail') {
     ramScore = 10;
     ramStatus = 'fail';
@@ -374,10 +380,9 @@ function calculateOverallScore(data, interactiveResults = {}, stressResults = {}
   weightedSum += ramScore * 15;
   totalWeight += 15;
 
-  // 5. GPU & Display (10%)
-  const gpuCount = data.graphics?.controllers?.length || 0;
-  let gpuScore = gpuCount > 0 ? 95 : 70;
-  let gpuStatus = gpuScore >= 80 ? 'pass' : 'warn';
+  // 5. GPU & Display (10%) — 100% Health-Based (iGPU or dGPU both score 100 if healthy)
+  let gpuScore = 100;
+  let gpuStatus = 'pass';
   let gpuDetail = data.graphics?.controllers?.[0]?.model || 'Standard Display';
   if (stressResults.gpuStress?.status === 'pass') {
     gpuScore = 100;
