@@ -26,6 +26,7 @@
         <button class="nav-btn" data-tab="ramdisk">💾 RAM & Storage</button>
         <button class="nav-btn" data-tab="board">🔌 Board, Ports & Lock</button>
         <button class="nav-btn" data-tab="interactive">🧪 Interactive Tests</button>
+        <button class="nav-btn" data-tab="physical">🔍 Physical Check</button>
       </nav>
 
       <div class="sidebar-footer">
@@ -236,6 +237,104 @@
               <button id="btnCamStop" class="btn btn-secondary">Stop</button>
               <span id="camStatus" class="muted">Idle</span>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 7: PHYSICAL CONDITION CHECK (SEPARATE SCORE) -->
+      <section id="tab-physical" class="tab-panel">
+        <h2>🔍 Physical Condition Check (Separate Score — Does Not Affect Hardware Score)</h2>
+        <div class="card" style="margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+          <div>
+            <div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:0.5px;">Physical Condition Score (100% Separate)</div>
+            <div style="display:flex;align-items:baseline;gap:12px;margin-top:4px;">
+              <span id="physScoreVal" style="font-size:36px;font-weight:800;color:#94a3b8;">--</span>
+              <span id="physGradeVal" style="font-size:14px;font-weight:700;padding:3px 10px;border-radius:99px;background:#1e293b;color:#cbd5e1;">GRADE -</span>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div id="physVerdictVal" style="font-size:16px;font-weight:700;color:#cbd5e1;">Not Checked Yet</div>
+            <div class="muted" style="font-size:12px;">Rate each physical part below — Good (100), Fair (60), Damaged (0), or N/A</div>
+          </div>
+        </div>
+
+        <div class="interactive-grid">
+          <div class="card">
+            <div class="card-head">
+              <h3>🔩 Hinges &amp; Lid</h3>
+              <div class="pf-btns phys-btns" data-phys="hinges">
+                <button class="btn-pass" data-val="good">Good</button>
+                <button class="btn-fair" data-val="fair">Fair</button>
+                <button class="btn-fail" data-val="damaged">Damaged</button>
+                <button class="btn-na" data-val="na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">ပတ္တာ ချောင်/တင်း/ကွဲ — Open &amp; close lid smoothly, check for wobble or cracks.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>💻 Body / Chassis &amp; Scratches</h3>
+              <div class="pf-btns phys-btns" data-phys="chassis">
+                <button class="btn-pass" data-val="good">Good</button>
+                <button class="btn-fair" data-val="fair">Fair</button>
+                <button class="btn-fail" data-val="damaged">Damaged</button>
+                <button class="btn-na" data-val="na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">ကိုယ်ထည် ကွဲ/ပိန်/ခြစ်ရာ — Inspect top cover, corners, bottom screws &amp; dents.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>🖥️ Screen Glass &amp; Bezel</h3>
+              <div class="pf-btns phys-btns" data-phys="bezel">
+                <button class="btn-pass" data-val="good">Good</button>
+                <button class="btn-fair" data-val="fair">Fair</button>
+                <button class="btn-fail" data-val="damaged">Damaged</button>
+                <button class="btn-na" data-val="na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">မှန်ကွဲ/ဘောင်ဟ — Check for cracks, pressure spots, keyboard marks, or loose bezel.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>🔌 USB / USB-C / HDMI / Audio Ports</h3>
+              <div class="pf-btns phys-btns" data-phys="ports">
+                <button class="btn-pass" data-val="good">Good</button>
+                <button class="btn-fair" data-val="fair">Fair</button>
+                <button class="btn-fail" data-val="damaged">Damaged</button>
+                <button class="btn-na" data-val="na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">ပေါက်များ ချောင်/ပျက် — Plug in USB/HDMI/Audio to verify snug fit and no bent pins.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>⚡ Charger &amp; Cable</h3>
+              <div class="pf-btns phys-btns" data-phys="charger">
+                <button class="btn-pass" data-val="good">Good</button>
+                <button class="btn-fair" data-val="fair">Fair</button>
+                <button class="btn-fail" data-val="damaged">Damaged</button>
+                <button class="btn-na" data-val="na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">အားသွင်းကြိုး အစစ်/ပေါက်ပြဲ — Check original adapter wattage, frayed wires, or loose DC jack.</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>⌨️ Keyboard &amp; Palmrest Wear</h3>
+              <div class="pf-btns phys-btns" data-phys="wear">
+                <button class="btn-pass" data-val="good">Good</button>
+                <button class="btn-fair" data-val="fair">Fair</button>
+                <button class="btn-fail" data-val="damaged">Damaged</button>
+                <button class="btn-na" data-val="na">N/A</button>
+              </div>
+            </div>
+            <p class="muted">Key ပွန်း/အရောင်ကျွတ် — Check faded keycaps, shiny palmrest, or missing rubber feet.</p>
           </div>
         </div>
       </section>
