@@ -1480,7 +1480,7 @@ function setGpuDockLocked(locked) {
   if (vram) vram.disabled = locked;
 }
 
-function stopGpuBench(completed = false, autoStopReason = null) {
+function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwitch = false) {
   if (!gpuRunning && !gpuAnimId) return;
   gpuRunning = false;
   gpuStopRequested = true;
@@ -1505,7 +1505,7 @@ function stopGpuBench(completed = false, autoStopReason = null) {
   }
   if (progBar) progBar.style.width = '100%';
   setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
-  if (autoStopReason) {
+  if (isThermalKillSwitch && autoStopReason) {
     gpuAutoStoppedReason = autoStopReason;
     updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, autoStopReason);
   }
@@ -1533,7 +1533,7 @@ function stopGpuBench(completed = false, autoStopReason = null) {
     stabilityPct,
     contextLost: gpuContextLostCount,
     tdrSpikes: gpuTdrSpikeCount,
-    autoStopped: Boolean(autoStopReason),
+    autoStopped: Boolean(isThermalKillSwitch),
     artifactsFlagged: gpuArtifactsFlagged
   });
 
@@ -1706,14 +1706,16 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
 
   // Cold-start parameters (safe for Intel UHD / Celeron, scales up smoothly for RTX 5090)
   const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 2048;
+  const probePixel = new Uint8Array(4);
   let resIdx = 0;
   let iterations = 8;
   let passes = 1;
   let lastScaleMs = performance.now();
   let lastSecMs = performance.now();
+  let prevFrameNow = 0;
   let secFrames = 0;
   let secWork = 0;
-  let emaFrameMs = 16;
+  let emaFrameMs = 16.7;
   let baselineWork = null;
 
   function renderFrame() {
@@ -1722,6 +1724,9 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
       return;
     }
     const now = performance.now();
+    const rafDeltaMs = prevFrameNow ? (now - prevFrameNow) : 16.7;
+    prevFrameNow = now;
+
     const elapsedSec = (now - gpuStartMs) / 1000;
     if (elapsedSec >= gpuBenchDurationSec) {
       vramTextures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
@@ -1737,6 +1742,7 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
       canvas.height = h;
     }
 
+    const isTuneTick = (now - lastScaleMs) >= 500;
     const t0 = performance.now();
     gl.viewport(0, 0, w, h);
     gl.uniform1f(uTime, elapsedSec);
@@ -1745,19 +1751,27 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
     for (let p = 0; p < passes; p++) {
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
-    gl.finish();
-    const frameMs = performance.now() - t0;
-    emaFrameMs = emaFrameMs * 0.7 + frameMs * 0.3;
+    if (isTuneTick) {
+      // Lightweight 1x1 readPixels forces ANGLE/D3D11 GPU completion so measuredGpuMs is never fake 0.1ms
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePixel);
+    } else {
+      gl.flush();
+    }
+    const measuredGpuMs = performance.now() - t0;
+    const effectiveFrameMs = Math.max(measuredGpuMs, rafDeltaMs);
+    emaFrameMs = emaFrameMs * 0.7 + effectiveFrameMs * 0.3;
+    const currentFps = 1000 / Math.max(emaFrameMs, 1);
 
-    // Anti-freeze TDR Guard: if frame > 100ms, immediately halve iterations & drop to 1 pass
-    if (frameMs > 100) {
-      gpuTdrSpikeCount++;
+    // Anti-freeze TDR Guard: immediately scale down well before Windows 2s TDR
+    if (effectiveFrameMs > 55 || currentFps < 20) {
+      if (effectiveFrameMs > 100) gpuTdrSpikeCount++;
       iterations = Math.max(8, Math.floor(iterations / 2));
       passes = 1;
       if (resIdx > 0) resIdx--;
-    } else if (now - lastScaleMs >= 500) {
+      lastScaleMs = now;
+    } else if (isTuneTick) {
       // Closed-loop auto-scale every 500ms toward 25-45 ms/frame
-      if (emaFrameMs < 22) {
+      if (emaFrameMs < 22 && currentFps >= 40) {
         if (iterations < 4096) {
           iterations = Math.min(4096, Math.round(iterations * 1.45) + 4);
         } else if (resIdx < GPU_RES_STEPS.length - 1 && GPU_RES_STEPS[resIdx + 1][0] <= maxRb) {
@@ -1765,7 +1779,7 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
         } else if (passes < 16) {
           passes++;
         }
-      } else if (emaFrameMs > 48) {
+      } else if (emaFrameMs > 45) {
         if (passes > 1) passes--;
         else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.75));
         else if (resIdx > 0) resIdx--;
@@ -2183,9 +2197,9 @@ socket.on('hardware:live', (t) => {
   // Thermal Kill-Switch Auto-Stop (>= 92°C GPU or >= 98°C CPU)
   if (gpuRunning) {
     if (typeof latestGpuTemp === 'number' && latestGpuTemp >= 92) {
-      stopGpuBench(false, `GPU ${latestGpuTemp}°C ≥ 92°C`);
+      stopGpuBench(false, `GPU ${latestGpuTemp}°C ≥ 92°C`, true);
     } else if (typeof cpuHeatLatestTemp === 'number' && cpuHeatLatestTemp >= 98) {
-      stopGpuBench(false, `CPU ${cpuHeatLatestTemp}°C ≥ 98°C`);
+      stopGpuBench(false, `CPU ${cpuHeatLatestTemp}°C ≥ 98°C`, true);
     }
   }
 });
