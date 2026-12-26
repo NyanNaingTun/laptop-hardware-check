@@ -1,6 +1,6 @@
-# ARCHITECTURE.md — 🦁 FlameLion DeskCheck v1.0
+# ARCHITECTURE.md — 🦁 FlameLion DeskCheck v3.0.1
 
-A concise architectural guide so anyone can understand the entire codebase in 2 minutes.
+A concise architectural guide covering the Electron shell, Express REST & Socket.IO backend, 8-category deduction scoring engine, and Universal Adaptive GPU Stress Engine.
 
 ---
 
@@ -8,27 +8,27 @@ A concise architectural guide so anyone can understand the entire codebase in 2 
 
 ```mermaid
 flowchart LR
-  subgraph Electron["Electron Desktop Shell (Windows Portable .exe)"]
+  subgraph Electron["Electron Desktop Shell (FlameLion-DeskCheck-3.0.1.exe)"]
     Main["electron/main.js<br/>BrowserWindow + IPC (switch-gpu, save-pdf)"]
     Preload["electron/preload.js<br/>window.flameLionAPI"]
-    UI["public/index.html + styles.css + app.js<br/>6-Tab Dashboard + WebGL 3D + Interactive Tests"]
+    UI["public/index.html + styles.css + app.js<br/>Task-Oriented .task-card UI + Adaptive WebGL Stress<br/>+ Dual-GPU 2-Step Stepper + Tabbed Rating Guide"]
   end
 
-  subgraph Backend["Local Express Server (127.0.0.1:3456)"]
-    API["server/index.js<br/>REST API (/api/scan, /api/live, /api/bench/*, /api/stress-result)"]
-    HW["server/hardware.js<br/>Telemetry, Benchmarks & calculateOverallScore()"]
+  subgraph Backend["Local Express + Socket.IO Server (127.0.0.1:3456)"]
+    API["server/index.js<br/>GET /api/scan<br/>POST /api/interactive-result, /api/stress-result, /api/stress-result/clear<br/>POST /api/physical-result, /api/board-result<br/>POST /api/bench/cpu, /ram, /ram-deep, /disk, /disk-sustained, /surface<br/>POST /api/stress/cpu/start, /api/stress/cpu/stop"]
+    HW["server/hardware.js<br/>Telemetry, 10 Core Benchmarks &<br/>8-Category calculateOverallScore()"]
   end
 
   subgraph OS["Windows 10/11 Native Telemetry"]
     SI["systeminformation"]
-    PS["PowerShell / WMI<br/>Get-PhysicalDisk, Get-StorageReliabilityCounter,<br/>Win32_BIOS, BatteryStatus, LibreHardwareMonitor"]
+    PS["PowerShell / WMI / PDH<br/>Get-PhysicalDisk, Get-StorageReliabilityCounter,<br/>Win32_BIOS, BatteryStatus, *engtype_3D GPU Load"]
     NV["nvidia-smi<br/>dGPU Temp, VRAM, Util, Power (W)"]
   end
 
   Main -->|spawns| API
   Main <-->|IPC| Preload
   Preload <--> UI
-  UI <-->|HTTP JSON| API
+  UI <-->|HTTP JSON + Socket.IO| API
   API --> HW
   HW --> SI
   HW --> PS
@@ -37,49 +37,55 @@ flowchart LR
 
 ---
 
-## 2. App State & 1-Click GPU Switch Flow
+## 2. 8-Category Deduction Scoring & Deal-Breaker Pipeline
+
+```mermaid
+flowchart TD
+  Inputs["All Inspection Inputs<br/>• Core (80%): CPU 18%, Storage 17%, RAM 15%, GPU 15%, Battery 15%<br/>• Secondary (20%): Interactive 8%, Physical 7%, Motherboard 5%"] --> Calc["calculateOverallScore()<br/>Start-at-100 Deduction Engine"]
+
+  Calc --> Norm["N/A Auto-Normalization<br/>Remaining active weights scale to 100%"]
+  Norm --> Caps{"Global Deal-Breaker Caps?"}
+
+  Caps -->|Swollen Battery| C35["Cap Overall <= 35"]
+  Caps -->|BIOS / MDM Lock<br/>or GPU Crash| C40["Cap Overall <= 40"]
+  Caps -->|Failing SMART / RAM Bit Errors<br/>or Liquid Corrosion| C45["Cap Overall <= 45"]
+  Caps -->|Dead dGPU / VRAM Fail / Artifacts<br/>or CPU Thermal Shutdown| C50["Cap Overall <= 50"]
+  Caps -->|No Deal-Breaker| Verdict
+
+  C35 --> Verdict["Final Buyer Verdict<br/>85-100 Strong Buy | 70-84 Buy / Light Negotiate<br/>55-69 Negotiate Price Down | <55 or Cap: Walk Away / Avoid"]
+  C40 --> Verdict
+  C45 --> Verdict
+  C50 --> Verdict
+```
+
+---
+
+## 3. Universal Adaptive GPU Stress & Dual-GPU Switch Flow
 
 ```mermaid
 sequenceDiagram
   participant User
   participant UI as public/app.js
-  participant LS as localStorage (flamelion_session_v1)
-  participant IPC as electron/main.js
+  participant GL as WebGL + ANGLE Sync Probe
   participant API as server/index.js
+  participant IPC as electron/main.js
 
-  User->>UI: Launches App
-  UI->>API: GET /api/scan
-  API-->>UI: Hardware Telemetry + Initial Score
-  UI->>LS: restoreSessionState() (if relaunched)
-  UI->>API: Sync restored stressResults -> POST /api/stress-result
-  User->>UI: Runs CPU/GPU/RAM/Disk Stress or Interactive Test
-  UI->>API: POST /api/stress-result or /api/interactive
-  API-->>UI: Recalculated Score (0-100 + Safety Caps)
-  UI->>LS: saveSessionState()
-  User->>UI: Clicks "Switch to dGPU / iGPU"
-  UI->>LS: saveSessionState()
-  UI->>IPC: window.flameLionAPI.switchGpu('dgpu' | 'igpu')
-  IPC->>IPC: app.relaunch(--force_high_performance_gpu) + app.exit(0)
-```
-
----
-
-## 3. Scoring & Critical Hardware Safety Cap Pipeline
-
-```mermaid
-flowchart TD
-  Scan["Hardware Scan Telemetry<br/>(Battery, Storage/NVMe, RAM, CPU, GPU, BIOS Lock)"] --> Calc["calculateOverallScore()"]
-  Stress["Stress & Benchmark Results<br/>(cpuHeat, gpuIgpu, gpuDgpu, ramBench, diskBench)"] --> Calc
-  Inter["Interactive Tests<br/>(LCD, Audio, Keyboard, Touchpad, Webcam)"] --> Calc
-
-  Calc --> Weights["Weighted Average (0-100)<br/>Spec-Relative: Unrun Tests = 0 Penalty"]
-  Weights --> Caps{"Critical Hardware Safety Caps?"}
-
-  Caps -->|RAM Errors > 0| Cap49["Cap Overall <= 49 (Grade D)<br/>Major Issues: Failing RAM"]
-  Caps -->|Failing Disk / BIOS LOCKED /<br/>CPU or GPU Overheating >90C| Cap55["Cap Overall <= 55 (Grade D)<br/>Major Issues: Critical Blocker"]
-  Caps -->|No Critical Blockers| Final["Final Hardware Score (0-100)<br/>Grade A+ to F + English/Burmese Verdict"]
-
-  Phys["Physical Check Tab<br/>(Hinges, Chassis, Bezel, Ports, Charger, Wear)"] --> PhysScore["100% Separate Physical Score (0-100)<br/>Never modifies Hardware Score"]
+  User->>UI: Starts GPU Stress (60s / 3m / 5m) or Combined Stress
+  loop Every rAF Frame
+    UI->>GL: Render adaptive shader load + 1x1 gl.readPixels sync
+    GL-->>UI: True frame delta (ms) & FPS (zero GPU model hardcoding)
+    UI->>API: Poll live temps & PDH *engtype_3D / nvidia-smi load
+    alt GPU >= 92C or CPU >= 98C
+      UI->>UI: Thermal Kill-Switch Auto-Stop (>=85C warn)
+    end
+  end
+  UI->>API: POST /api/stress-result (with optional Screen Glitches flag)
+  API-->>UI: Updated 8-Category Score + Buyer Suggestions
+  opt Dual-GPU 2-Step Stepper
+    User->>UI: Clicks Switch to dGPU / iGPU
+    UI->>IPC: window.flameLionAPI.switchGpu('dgpu' | 'igpu')
+    IPC->>IPC: Relaunch Electron with/without --force_high_performance_gpu
+  end
 ```
 
 ---
@@ -88,11 +94,12 @@ flowchart TD
 
 | File | Responsibility |
 |---|---|
-| `electron/main.js` | Starts the embedded Express server, creates the main Electron window, handles IPC (`switch-gpu` relaunch with/without `--force_high_performance_gpu`, direct A4 PDF export). |
+| `electron/main.js` | Starts the embedded Express + Socket.IO server, creates the main Electron window, handles IPC (`switch-gpu` relaunch with/without `--force_high_performance_gpu`, direct A4 PDF export). |
 | `electron/preload.js` | Exposes safe `window.flameLionAPI` bridge (`switchGpu`, `savePdf`) to the renderer. |
-| `server/index.js` | Express HTTP server serving `public/` and REST endpoints: `/api/scan`, `/api/live`, `/api/interactive`, `/api/stress-result`, `/api/bench/cpu`, `/api/bench/ram`, `/api/bench/disk`, `/api/bench/surface`. |
-| `server/hardware.js` | Core telemetry collector (`runFullScan`, `getLiveTelemetry`), Windows PowerShell/WMI helpers (`getWindowsNvmeHealth`, `getWindowsBiosInfo`, `getWindowsBatteryPower`, `getWindowsCpuTempFallback`, `getNvidiaDgpuTelemetry`), benchmarks (`runCpuStress`, `runRamTest`, `runDiskBenchmark`, `runQuickSurfaceSample`), and `calculateOverallScore()`. |
-| `public/index.html` | 6-tab diagnostic UI (Overview, Battery & Power, CPU & GPU Stress, RAM & Storage, Motherboard & Security, Interactive Tests, Physical Check) + `#ratingGuideModal`. |
-| `public/styles.css` | Dark-theme styling, semantic button system (`.btn-pass`, `.btn-fair`, `.btn-fail`, `.btn-na`), custom multi-line tooltips (`.custom-tip`), and per-tab score banners (`.tab-score-banner`). |
-| `public/app.js` | Frontend controller: renders live telemetry & score ring, runs WebGL 3D GPU stress with auto-routed Single/Dual-GPU slots, manages interactive hardware tests, computes separate `calculatePhysicalScore()`, persists state in `localStorage`, and generates the A4 PDF report HTML (`buildPdfReportHtml`). |
-| `.github/workflows/build-portable.yml` | Manual `workflow_dispatch` GitHub Actions pipeline on `windows-latest` (Node 22) that runs `npm run build:win` and uploads `FlameLion-DeskCheck-Windows`. |
+| `server/index.js` | Express + Socket.IO server exposing `/api/scan`, `/api/interactive-result`, `/api/stress-result`, `/api/stress-result/clear`, `/api/physical-result`, `/api/board-result`, `/api/bench/cpu`, `/api/bench/ram`, `/api/bench/ram-deep`, `/api/bench/disk`, `/api/bench/disk-sustained`, `/api/bench/surface`, `/api/stress/cpu/start`, and `/api/stress/cpu/stop`. |
+| `server/hardware.js` | Core telemetry collector, Windows PowerShell/WMI/PDH (`*engtype_3D`) helpers, `nvidia-smi` telemetry, 10 core hardware benchmarks (including 1GB `fsync` Fake SSD check and 5-Pass Deep/Heavy RAM burn-in), and the 8-category `calculateOverallScore()` engine with Global Deal-Breaker Caps. |
+| `public/index.html` | Multi-tab diagnostic UI with `.task-card` layout for all 10 Core Detail Tasks, Overview Weighted Points breakdown, Dual-GPU 2-Step Stepper, Smart Buyer Suggestions, and Tabbed Rating Guide modal. |
+| `public/styles.css` | Dark-theme Precision Hardware Lab styling, `.task-card` with dedicated Result Bar & Live Badge, per-task auto-scoring footers, semantic pass/fair/fail/na buttons, and custom tooltips. |
+| `public/app.js` | Frontend controller: renders live telemetry & 8-category weighted score, runs the Universal Adaptive GPU Stress Engine (`rAF` + `1×1 gl.readPixels` + Thermal Kill-Switch), manages Interactive/Physical/Board checks, persists state in `localStorage`, and builds the A4 PDF report. |
+| `tests/scoring.test.js` | Automated QA unit test suite (**21/21 PASS**) validating 8-category weighting, N/A auto-normalization, Buyer Verdicts, and all Global Deal-Breaker Caps. |
+| `.github/workflows/build-portable.yml` | Manual `workflow_dispatch` GitHub Actions pipeline on `windows-latest` (Node 22) that runs `npm run build:win` and uploads `FlameLion-DeskCheck-3.0.1.exe`. |

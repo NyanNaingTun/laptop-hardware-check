@@ -1,56 +1,38 @@
-# TODO.md — 🦁 FlameLion DeskCheck v1.0 (USB Second-Hand Laptop Hardware Inspector)
+# TODO.md — 🦁 FlameLion DeskCheck v3.0.1 (USB Second-Hand Laptop Hardware Inspector)
 
-Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`
+Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`
 
-## Milestone 1: Planning & Architecture (`@pm`, `@design`)
-- [x] Define target use case: USB-portable Windows/Cross-platform hardware inspection app
-- [x] Define Overall Score (0–100, Grade A+ to F) weighting & Critical Hardware Safety Caps
-- [x] Design dark-mode diagnostic dashboard UI + Interactive Test Suite + A4 PDF Report
+## Milestone 1–8: v1.0 Foundation & Core Hardware Suite (`@pm`, `@design`, `@code`, `@reviewer`, `@auto`)
+- [x] USB-portable Windows 10/11 Electron `.exe` + embedded Express/Socket.IO backend
+- [x] Auto-Scan telemetry (`systeminformation`, PowerShell/WMI, `Win32_BIOS`, `nvidia-smi`, CrystalDiskInfo-style NVMe/SMART)
+- [x] Interactive Hardware Tests (LCD/Dead Pixel, L/R Do-Re-Mi Speaker + Mic, Touchpad, Touchscreen, Keyboard Matrix, Webcam)
+- [x] Physical Condition Check, Direct A4 PDF Report, and manual GitHub Actions portable build (`.github/workflows/build-portable.yml`)
 
-## Milestone 2: Core Hardware Telemetry Backend (`@code`)
-- [x] Auto-Scan on launch via `systeminformation` + OS native checks
-- [x] Battery Health (Design vs Full Charge capacity, Wear %, Cycle count) + Windows Charge/Discharge Power (W) & Voltage (V)
-- [x] Power Source / Charger detection (AC connected, charging status, voltage)
-- [x] Storage Health & Bad Sector / SMART check + 64MB Disk Read/Write Benchmark + 32MB Quick Surface Sample
-- [x] RAM / Memory info (Total, Type, Speed, Slots, Slot Mismatch detection) + 128MB Pattern Stability Test
-- [x] Motherboard & BIOS info (Model, Manufacturer, BIOS version, ReleaseDate, SerialNumber)
-- [x] CPU Info, Tiered Thermal Fallback (`LibreHardwareMonitor` / `OpenHardwareMonitor` / `MSAcpi`), Power (W) & Stress Test
-- [x] GPU Info + WebGL 3D FPS Benchmark + NVIDIA `nvidia-smi` Temp/VRAM/Power (W)
-- [x] Wi-Fi, Bluetooth, USB Port detection & Security/Lock check (Activation, BitLocker, TPM)
-- [x] BIOS Lock / Supervisor Password Check (Lenovo/Dell/HP WMI + fallback)
-- [x] Spec-Relative Overall Score calculator (0–100 + Grade A+ to F + Safety Caps) + Direct A4 PDF Report
+## Milestone 9: v2.0.0 — Deep RAM Burn-in, Clear Controls & User Manual (`@code`, `@design`, `@reviewer`)
+- [x] Dynamic Deep (35% Free RAM, 5-Pass) & Heavy (55% Free RAM, 5-Pass) RAM bit-error burn-in tests
+- [x] Deep 256MB Storage Surface Scan alongside Quick 32MB scan
+- [x] Per-test `🧹 Clear` reset buttons and `🕒 Last Tested` timestamps with `localStorage` persistence
+- [x] Initial Burmese User Manual (`USER_MANUAL_MM.md`)
 
-## Milestone 3: Interactive Hardware Tests & Separate Physical Check (`@code`)
-- [x] LCD / Display Test (Dead Pixel RGB/Black/White/Gray, Backlight Bleed, High-Refresh Rate)
-- [x] Sound Test (Left/Right Do-Re-Mi Stereo Speaker scale + Microphone live level & Fan Noise check)
-- [x] Touchpad Test (Cursor tracking, Left/Right/Middle click, Scroll, Multi-touch)
-- [x] Touchscreen Test (Auto-detect touch capability + interactive touch grid + `N/A`)
-- [x] Keyboard Matrix Test (Full key press detection & stuck key check + `N/A`)
-- [x] Webcam Test (Live camera preview & resolution)
-- [x] Separate Physical Condition Check Tab (`🔍 Physical Check`) with independent 0–100 Physical Score (Hinges, Chassis, Bezel, Ports, Charger, Wear)
+## Milestone 10: v2.0.0.1 — Stability & Telemetry Polish (`@code`, `@reviewer`)
+- [x] Refined thermal & disk telemetry fallbacks on Windows 10/11 non-admin and admin sessions
+- [x] Hardened interactive test cleanup and session restoration across Electron GPU switches
 
-## Milestone 4: UI Polish, Tooltips & Rating Guide (`@code`, `@design`)
-- [x] Custom multi-line hover tooltips (`.custom-tip`) on every score breakdown card
-- [x] Per-tab Score & Ranking Rules banners (`#bannerBattery`, `#bannerCpuGpu`, `#bannerRamDisk`, `#bannerInteractive`)
-- [x] Interactive `ℹ️ Rating Guide` modal explaining Grade Scale, Criteria, Safety Caps & Physical Score
+## Milestone 11: v2.1.0 — Fake SSD Check, Combined Stress & Hardware Repair Audit (`@hardware-expert`, `@code`, `@reviewer`)
+- [x] Fake SSD / Speed-Drop Check (`1GB` sustained `fsync` write + OEM NVMe brand verification)
+- [x] Full-Laptop Power & Cooling Stress (simultaneous CPU + GPU load + AC Charger Drain check)
+- [x] Video Memory (VRAM) Check & `⚠ Screen Glitches / Lines` artifact reporting
 
-## Milestone 5: QA Review & Verification (`@reviewer`)
-- [x] Audit memory leaks & cleanup on interactive tests (camera/mic/canvas/intervals)
-- [x] Verify graceful fallbacks when sensors/SMART/battery/nvidia-smi are unavailable
-- [x] Execute comprehensive per-component & multi-scenario Unit Test Matrix against `calculateOverallScore()`
+## Milestone 12: v3.0.0 — 8-Category Deduction Engine & Task-Oriented UI (`@pm`, `@design`, `@code`, `@hardware-expert`)
+- [x] Replaced legacy scoring with **8-Category Weighted Start-at-100 Deduction Engine** (80% Core: CPU 18%, Storage 17%, RAM 15%, GPU 15%, Battery 15% / 20% Secondary: Interactive 8%, Physical 7%, Motherboard 5%; N/A auto-normalization)
+- [x] Implemented **Buyer Verdicts** (85–100 Strong Buy, 70–84 Buy / Light Negotiate, 55–69 Negotiate Price Down, <55 or Cap → Walk Away / Avoid)
+- [x] Implemented **Global Deal-Breaker Caps** (Swollen Battery ≤35, BIOS/MDM Lock ≤40, GPU Crash ≤40, Failing SMART / RAM Bit Errors / Liquid Corrosion ≤45, Dead dGPU / VRAM Fail / Artifacts / CPU Thermal Shutdown ≤50)
+- [x] Redesigned all 10 Core Detail Tasks into `.task-card` UI with dedicated Result Bar, Live Badge, and Per-Task Auto-Scoring Rules Footer
+- [x] Added Overview Weighted Points, Smart Buyer Suggestions, Dual-GPU 2-Step Stepper, and Tabbed Rating Guide Modal
 
-## Milestone 6: USB Portable Packaging & CI (`@auto`)
-- [x] Install dependencies (`npm install`)
-- [x] Configure `electron-builder` for Windows Portable `.exe` (USB stick ready)
-- [x] Configure manual GitHub Actions workflow (`.github/workflows/build-portable.yml`) for `FlameLion-DeskCheck-Windows`
-
-## Milestone 7: Multi-Brand & Gaming Laptop Compatibility Upgrades (`@code`, `@design`)
-- [x] Dual-GPU / Gaming Stress: Auto-Routed Single-GPU vs Dual-GPU slots, 1-Click In-App GPU Switch (`switch-gpu` IPC + `localStorage` session persistence), and `nvidia-smi` dGPU temp/VRAM/utilization/Power (W)
-- [x] High-Refresh Display UI: Render `refreshRate` (e.g., `120 Hz`, `144 Hz`, `165 Hz`, `240 Hz`) in Overview & CPU/GPU tabs
-- [x] Admin Elevation & BitLocker Accuracy: Show Windows Admin status badge and report `'Unknown (Run as Admin)'` when `Get-BitLockerVolume` returns empty
-- [x] NVMe Wear & Surface Ergonomics: Add `Get-StorageReliabilityCounter` (Admin) for NVMe wear % / temp, plus `N/A` option on Touchscreen/Keyboard tests
-
-## Milestone 8: CrystalDiskInfo-Style Disk Health, Win32_BIOS & Score Integration (`@code`, `@design`, `@reviewer`)
-- [x] CrystalDiskInfo-style Detailed Disk Health: Display Health Status (`Good` / `Caution` / `Bad`), Temperature (NVMe `<70°C` / HDD `<50°C`), Wear %, Power-On Hours, Read/Write Uncorrected Errors, Firmware, and Serial Number
-- [x] Windows `Win32_BIOS` Telemetry: Query `ReleaseDate` and `SerialNumber` via `Get-CimInstance Win32_BIOS` and display in Overview, Motherboard tab, and PDF report
-- [x] Storage, Stress & Overall Score Integration: Factor detailed Disk Health (errors/wear/temp) and Stress/Benchmark results directly into Category & Overall Scores (0–100) with Critical Hardware Safety Caps
+## Milestone 13: v3.0.1 — Universal Adaptive GPU Stress Engine & QA Verification (`@code`, `@reviewer`, `@docs`)
+- [x] Universal Adaptive GPU Stress Engine with zero GPU model hardcoding (Intel UHD, AMD Radeon RX/780M/890M, Intel Arc B580, NVIDIA RTX 30/40/5090)
+- [x] Real `rAF` frame delta + `1×1 gl.readPixels` ANGLE sync probe
+- [x] Thermal Kill-Switch (≥85°C warn, ≥92°C GPU / ≥98°C CPU auto-stop) & Windows PDH `*engtype_3D` GPU load fallback
+- [x] Automated QA suite `tests/scoring.test.js` (**21/21 PASS**)
+- [x] Updated all 6 project documentation files (`README.md`, `USER_MANUAL_MM.md`, `ARCHITECTURE.md`, `DESIGN.md`, `TODO.md`, `AGENTS.md`) to **v3.0.1**
