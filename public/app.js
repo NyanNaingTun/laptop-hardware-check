@@ -932,17 +932,17 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
 
     const color = cpuSt === 'fail' ? '#fb7185' : cpuSt === 'warn' ? '#fbbf24' : '#34d399';
     const prefix = cpuSt === 'fail' ? '❌ FAIL' : cpuSt === 'warn' ? '⚠️ WARN' : '✅ PASS';
-    const note = missingCores
-      ? ' • Missing CPU Cores'
+    const reason = missingCores
+      ? `Missing logical CPU cores (${res.threadsUsed}/${currentScan.cpu.cores} threads active)`
       : cpuSt === 'fail'
-        ? ' • Severe Multi-Core Throttling (<45%)'
+        ? `Multi-core scaling ${scalingPct}% is below 45% (severe throttling / core issue)`
         : cpuSt === 'warn'
-          ? ' • Low Multi-Core Scaling (45–64%)'
-          : ' • Scaling Healthy';
-    const txt = `${prefix} — Single-Core: ${res.singleCoreKOps.toLocaleString()} kOps/s • Multi-Core (${res.threadsUsed}T): ${res.multiCoreKOps.toLocaleString()} kOps/s • Scaling: ${scalingPct}% • Rating: ${res.rating}` +
-      (res.tempAfterC ? ` • Temp: ${res.tempAfterC}°C` : '') + note;
+          ? `Multi-core scaling ${scalingPct}% is below 65% (mild thermal or power throttling)`
+          : `Multi-core scaling ${scalingPct}% meets ≥65% threshold (all ${res.threadsUsed} threads healthy)`;
+    const dataLine = `📊 Data: Single-Core ${res.singleCoreKOps.toLocaleString()} kOps/s • Multi-Core (${res.threadsUsed}T) ${res.multiCoreKOps.toLocaleString()} kOps/s • Scaling ${scalingPct}% • Rating: ${res.rating} • Temp: ${res.tempAfterC ? `${res.tempAfterC}°C` : 'N/A'}`;
+    const txt = `${prefix} — ${reason} | ${dataLine}`;
 
-    out.innerHTML = `<span style="color:${color};font-weight:700">${txt}</span>`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${prefix} — ${reason}</span><br><span class="muted">${dataLine}</span>`;
     sessionResults.cpuBench = txt;
 
     if (cpuSt === 'fail') {
@@ -1100,20 +1100,20 @@ document.getElementById('btnDiskSustained')?.addEventListener('click', async () 
     const resp = await fetch('/api/bench/disk-sustained', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || !res.ok) {
-      if (out) out.innerHTML = `<span style="color:#fb7185">❌ Write Failed: ${res.error || 'I/O Error'}</span>`;
+      if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — Sustained write I/O error: ${res.error || 'Write failed'}</span><br><span class="muted">📊 Data: Target 1024MB (8×128MB) • Status: Write I/O Error</span>`;
       setTaskBadge('diskTask2Badge', 'fail', '❌ Fail (-80)');
       await reportStressResult('diskSustained', 'fail', 'Sustained Write I/O Error');
     } else if (res.slcCacheCollapse) {
-      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ SLC Cache Collapse (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s)`;
+      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ WARN — SLC Cache Collapse: speed dropped -${res.dropPct}% (&gt;70% limit)</span><br><span class="muted">📊 Data: Wrote ${res.totalMB}MB (8×128MB) • First 128MB: ${res.firstChunkMBs} MB/s → Last 128MB: ${res.lastChunkMBs} MB/s • Avg: ${res.avgMBs} MB/s • Drop: -${res.dropPct}%</span>`;
       setTaskBadge('diskTask2Badge', 'warn', '⚠ Warn (-15)');
       await reportStressResult('diskSustained', 'warn', res.detail);
     } else {
-      if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ Sustained Write OK (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s)`;
+      if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ PASS — Sustained write held steady (speed drop -${res.dropPct}% ≤ 70% limit)</span><br><span class="muted">📊 Data: Wrote ${res.totalMB}MB (8×128MB) • First 128MB: ${res.firstChunkMBs} MB/s → Last 128MB: ${res.lastChunkMBs} MB/s • Avg: ${res.avgMBs} MB/s • Drop: -${res.dropPct}%</span>`;
       setTaskBadge('diskTask2Badge', 'pass', '✅ Pass (0)');
       await reportStressResult('diskSustained', 'pass', res.detail);
     }
   } catch (err) {
-    if (out) out.textContent = `Sustained Write error: ${err.message}`;
+    if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — Sustained Write error: ${err.message}</span>`;
     setTaskBadge('diskTask2Badge', 'fail', '❌ Error');
   } finally {
     if (btn) btn.disabled = false;
@@ -1139,14 +1139,15 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
       : isSlowBw
         ? `Low ${ddrType || 'RAM'} Bandwidth (${res.bandwidthMBs} MB/s < ${minBw} MB/s)`
         : `${res.status} (${res.bandwidthMBs} MB/s)`;
-    const ramColor = !res.ok ? '#ef4444' : isSlowBw ? '#f59e0b' : '#10b981';
-    const ramHuman = !res.ok
-      ? `❌ FAIL — 128MB RAM bit-pattern test မှာ Memory Errors တွေ့ရှိပါတယ် (RAM ပျက်နေပါတယ်)`
+    const ramColor = !res.ok ? '#fb7185' : isSlowBw ? '#fbbf24' : '#34d399';
+    const ramReason = !res.ok
+      ? `❌ FAIL — 128MB bit-pattern test မှာ Memory Errors တွေ့ရှိပါတယ် (RAM ပျက်နေပါတယ်)`
       : isSlowBw
-        ? `⚠️ WARN — 0 Errors, but ${ddrType || 'RAM'} speed is slow (${res.bandwidthMBs} MB/s < ${minBw} MB/s expected) • RAM Speed ပုံမှန်ထက် နှေးနေပါတယ်`
-        : `✅ PASS — Tested 128MB RAM read/write: 0 Memory Errors & ${res.bandwidthMBs} MB/s (≥ ${minBw} MB/s for ${ddrType || 'RAM'}) • RAM Error မရှိဘဲ Speed ပုံမှန်ဖြစ်လို့ ကောင်းမွန်ပါတယ်`;
-    out.innerHTML = `<span style="color:${ramColor};font-weight:700">${ramHuman}</span>`;
-    sessionResults.ramBench = ramHuman;
+        ? `⚠️ WARN — 0 Errors, but bandwidth is below ${ddrType || 'RAM'} threshold (${res.bandwidthMBs} < ${minBw} MB/s) • RAM Speed နှေးနေပါတယ်`
+        : `✅ PASS — 0 Memory Errors & bandwidth meets ${ddrType || 'RAM'} target (≥ ${minBw} MB/s) • RAM ကောင်းမွန်ပါတယ်`;
+    const ramData = `📊 Data: Tested 128MB • Bandwidth: ${res.bandwidthMBs} MB/s (Target ≥ ${minBw} MB/s) • Type: ${ddrType || 'RAM'} • Errors: ${res.ok ? 0 : (res.errors || '≥1')}`;
+    out.innerHTML = `<span style="color:${ramColor};font-weight:700">${ramReason}</span><br><span class="muted">${ramData}</span>`;
+    sessionResults.ramBench = `${ramReason} | ${ramData}`;
     if (ramSt === 'fail') setTaskBadge('ramTask1Badge', 'fail', '❌ Fail (-20)');
     else if (ramSt === 'warn') setTaskBadge('ramTask1Badge', 'warn', '⚠ Warn (-15)');
     else setTaskBadge('ramTask1Badge', 'pass', '✅ Pass (0)');
@@ -1187,14 +1188,15 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
       detail = `${driveLabel} Slow (${res.readMBs} MB/s < ${minRead} MB/s)`;
     }
 
-    const color = st === 'fail' ? '#ef4444' : st === 'warn' ? '#f59e0b' : '#10b981';
-    const humanTxt = st === 'fail'
-      ? `❌ FAIL — Tested 64MB ${driveLabel}: Read ${res.readMBs} MB/s (<50% of ${minRead} MB/s), Write ${res.writeMBs} MB/s • Disk Speed အလွန်နှေးနေပါတယ်`
+    const color = st === 'fail' ? '#fb7185' : st === 'warn' ? '#fbbf24' : '#34d399';
+    const reasonTxt = st === 'fail'
+      ? `❌ FAIL — Read speed is <50% of ${driveLabel} class target (${res.readMBs} < ${Math.round(minRead * 0.5)} MB/s) • Disk အလွန်နှေးနေပါတယ်`
       : st === 'warn'
-        ? `⚠️ WARN — Tested 64MB ${driveLabel}: Read ${res.readMBs} MB/s (expected ≥ ${minRead} MB/s), Write ${res.writeMBs} MB/s • Disk Speed ပုံမှန်ထက် နှေးနေပါတယ်`
-        : `✅ PASS — Tested 64MB ${driveLabel}: Read ${res.readMBs} MB/s, Write ${res.writeMBs} MB/s (≥ ${minRead} MB/s) • Disk အဖတ်/အရေး မြန်နှုန်း ကောင်းမွန်ပါတယ်`;
-    out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
-    sessionResults.diskBench = humanTxt;
+        ? `⚠️ WARN — Read speed is below ${driveLabel} class target (${res.readMBs} < ${minRead} MB/s) • Disk Speed နှေးနေပါတယ်`
+        : `✅ PASS — Meets ${driveLabel} class speed (Read ≥ ${minRead} MB/s) • Disk အဖတ်/အရေး မြန်နှုန်း ကောင်းမွန်ပါတယ်`;
+    const diskData = `📊 Data: Drive ${driveLabel} (64MB) • Read: ${res.readMBs} MB/s (Target ≥ ${minRead} MB/s) • Write: ${res.writeMBs} MB/s`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${reasonTxt}</span><br><span class="muted">${diskData}</span>`;
+    sessionResults.diskBench = `${reasonTxt} | ${diskData}`;
     if (st === 'fail') setTaskBadge('diskTask1Badge', 'fail', '❌ Fail (-35)');
     else if (st === 'warn') setTaskBadge('diskTask1Badge', 'warn', '⚠ Warn (-15)');
     else setTaskBadge('diskTask1Badge', 'pass', '✅ Pass (0)');
@@ -1220,14 +1222,15 @@ async function runSurfaceVerify(sizeMB, btnEl) {
     });
     const res = await resp.json();
     if (!resp.ok || res.error) throw new Error(res.error || `HTTP ${resp.status}`);
-    const color = res.status === 'fail' ? '#ef4444' : res.status === 'warn' ? '#f59e0b' : '#10b981';
-    const humanTxt = res.status === 'fail'
-      ? `❌ FAIL — ${sizeMB}MB Random Read Test: ${res.ioErrors} I/O Errors found • Disk ဖတ်ရာမှာ Error ရှိနေပါတယ်`
+    const color = res.status === 'fail' ? '#fb7185' : res.status === 'warn' ? '#fbbf24' : '#34d399';
+    const reasonTxt = res.status === 'fail'
+      ? `❌ FAIL — Found ${res.ioErrors} bad block / I/O errors during random read • Disk ဖတ်ရာမှာ Error ရှိနေပါတယ်`
       : res.status === 'warn'
-        ? `⚠️ WARN — ${sizeMB}MB Random Read Test: 0 Errors, slow latency spike (Max ${res.maxLatencyMs}ms) • Disk ဖတ်ရာမှာ ထစ်ငေါ့နေပါတယ်`
-        : `✅ PASS — Tested ${sizeMB}MB random block reads: 0 I/O Errors (Avg ${res.avgLatencyMs}ms, Max ${res.maxLatencyMs}ms < 500ms) • Disk ဖတ်ရာမှာ Error/ထစ်ငေါ့မှု မရှိလို့ ကောင်းမွန်ပါတယ်`;
-    out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
-    sessionResults.diskBench = humanTxt;
+        ? `⚠️ WARN — 0 I/O errors, but slow latency spike detected (Max ${res.maxLatencyMs}ms ≥ 500ms) • Disk ထစ်ငေါ့နေပါတယ်`
+        : `✅ PASS — 0 bad blocks & low latency (Max ${res.maxLatencyMs}ms < 500ms) • Disk ဖတ်ရာမှာ ကောင်းမွန်ပါတယ်`;
+    const surfData = `📊 Data: Scanned ${sizeMB}MB (1MB random blocks) • I/O Errors: ${res.ioErrors} • Avg Latency: ${res.avgLatencyMs}ms • Max Latency: ${res.maxLatencyMs}ms`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${reasonTxt}</span><br><span class="muted">${surfData}</span>`;
+    sessionResults.diskBench = `${reasonTxt} | ${surfData}`;
     if (res.status === 'fail') setTaskBadge('diskTask3Badge', 'fail', '❌ Fail (-80)');
     else if (res.status === 'warn') setTaskBadge('diskTask3Badge', 'warn', '⚠ Warn (-35)');
     else setTaskBadge('diskTask3Badge', 'pass', '✅ Pass (0)');
@@ -1263,14 +1266,15 @@ async function runDeepRam(mode, btnEl) {
     const isDrop = res.dropPct > 25;
     const isSlow = res.ok && res.bandwidthMBs < minBw;
     const ramSt = !res.ok ? 'fail' : (isDrop || isSlow) ? 'warn' : 'pass';
-    const color = ramSt === 'fail' ? '#ef4444' : ramSt === 'warn' ? '#f59e0b' : '#10b981';
-    const humanTxt = ramSt === 'fail'
-      ? `❌ FAIL — ${res.testedMB}MB × 5-Pass: ${res.errors} Memory Bit Errors found • RAM ပျက်နေပါတယ် (မဝယ်သင့်ပါ)`
+    const color = ramSt === 'fail' ? '#fb7185' : ramSt === 'warn' ? '#fbbf24' : '#34d399';
+    const reasonTxt = ramSt === 'fail'
+      ? `❌ FAIL — Found ${res.errors} Memory Bit Errors across 5-pass verification • RAM ပျက်နေပါတယ် (မဝယ်သင့်ပါ)`
       : ramSt === 'warn'
-        ? `⚠️ WARN — ${res.testedMB}MB × 5-Pass: 0 Errors, Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s (${isDrop ? `Drop -${res.dropPct}%` : `Slow < ${minBw} MB/s`}) • RAM Speed ကျနေပါတယ်`
-        : `✅ PASS — Tested ${res.testedMB}MB × 5-Pass Bit Patterns: 0 Memory Errors • Avg ${res.bandwidthMBs} MB/s (Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s) • RAM အရည်အသွေး ကောင်းမွန်ပါတယ်`;
-    out.innerHTML = `<span style="color:${color};font-weight:700">${humanTxt}</span>`;
-    sessionResults.ramBench = humanTxt;
+        ? `⚠️ WARN — 0 Bit Errors, but ${isDrop ? `bandwidth dropped -${res.dropPct}% (>25% limit)` : `avg speed ${res.bandwidthMBs} < ${minBw} MB/s`} • RAM Speed ကျနေပါတယ်`
+        : `✅ PASS — 0 Bit Errors & stable bandwidth across all 5 passes • RAM အရည်အသွေး ကောင်းမွန်ပါတယ်`;
+    const deepData = `📊 Data: Tested ${res.testedMB}MB × 5-Pass • Avg ${res.bandwidthMBs} MB/s (Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s, Drop -${res.dropPct || 0}%) • Bit Errors: ${res.errors}`;
+    out.innerHTML = `<span style="color:${color};font-weight:700">${reasonTxt}</span><br><span class="muted">${deepData}</span>`;
+    sessionResults.ramBench = `${reasonTxt} | ${deepData}`;
     if (ramSt === 'fail') setTaskBadge('ramTask2Badge', 'fail', '❌ Fail (-75)');
     else if (ramSt === 'warn') setTaskBadge('ramTask2Badge', 'warn', '⚠ Warn (-35)');
     else setTaskBadge('ramTask2Badge', 'pass', '✅ Pass (0)');
@@ -1296,10 +1300,10 @@ let cpuHeatLatestTemp = null;
 let cpuHeatLatestLoad = 0;
 
 function getThermalVerdict(peakC, label = 'Cooling') {
-  if (peakC === null) return { status: 'pass', color: '#f59e0b', text: `⚠️ PASS (Load OK) — N/A (Sensor Restricted)` };
-  if (peakC < 80) return { status: 'pass', color: '#10b981', text: `✅ PASS — Excellent ${label} (Peak ${peakC}°C < 80°C) • ကောင်းမွန်ပါတယ်` };
-  if (peakC <= 90) return { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — Warm (Peak ${peakC}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
-  return { status: 'fail', color: '#ef4444', text: `❌ FAIL — Overheating! (Peak ${peakC}°C > 90°C) • အပူလွန်နေပါတယ်` };
+  if (peakC === null) return { status: 'pass', color: '#34d399', text: `✅ PASS — Completed sustained load with 0 crashes (Temp sensor restricted)` };
+  if (peakC < 80) return { status: 'pass', color: '#34d399', text: `✅ PASS — Excellent ${label}: Peak ${peakC}°C stayed below 80°C • ကောင်းမွန်ပါတယ်` };
+  if (peakC <= 90) return { status: 'warn', color: '#fbbf24', text: `⚠️ WARN — Warm under load: Peak ${peakC}°C (80–90°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
+  return { status: 'fail', color: '#fb7185', text: `❌ FAIL — Overheating detected: Peak ${peakC}°C exceeded 90°C • အပူလွန်နေပါတယ်` };
 }
 
 function finishCpuHeatStress(stoppedManually = false) {
@@ -1311,10 +1315,12 @@ function finishCpuHeatStress(stoppedManually = false) {
   if (stopBtn) stopBtn.style.display = 'none';
   if (progBar) progBar.style.width = '100%';
   setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+  const elapsedSec = Math.min(cpuHeatDurSec, Math.max(1, Math.round((Date.now() - cpuHeatStartMs) / 1000)));
   const v = getThermalVerdict(cpuHeatPeakTemp, 'CPU Cooling');
-  const prefix = stoppedManually ? '⏹ Stopped Early • ' : `Finished (${cpuHeatDurSec}s) • `;
-  sessionResults.cpuHeat = `${prefix}${v.text}`;
-  if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span>`;
+  const prefix = stoppedManually ? '⏹ Stopped Early • ' : '';
+  const dataLine = `📊 Data: ${stoppedManually ? `Ran ${elapsedSec}/${cpuHeatDurSec}s` : `Duration ${cpuHeatDurSec}s`} • Peak Temp: ${cpuHeatPeakTemp !== null ? `${cpuHeatPeakTemp}°C` : 'N/A'} • Current Temp: ${cpuHeatLatestTemp !== null ? `${cpuHeatLatestTemp}°C` : 'N/A'} • Load: ${cpuHeatLatestLoad || 100}%`;
+  sessionResults.cpuHeat = `${prefix}${v.text} | ${dataLine}`;
+  if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span><br><span class="muted">${dataLine}</span>`;
   if (v.status === 'fail') setTaskBadge('cpuTask2Badge', 'fail', '❌ Fail (-35)');
   else if (v.status === 'warn') setTaskBadge('cpuTask2Badge', 'warn', '⚠ Warn (-15)');
   else setTaskBadge('cpuTask2Badge', 'pass', '✅ Pass (0)');
@@ -1625,15 +1631,15 @@ document.getElementById('btnGpuVramCheck')?.addEventListener('click', async () =
       textures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
     }
     if (errors > 0 && allocated === 0) {
-      if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ VRAM Check Failed</span> — Allocation error (-70, Max 20, Overall ≤50)`;
+      if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — VRAM allocation failed on first buffer (-70, Max 20, Overall ≤50)</span><br><span class="muted">📊 Data: Verified 0MB / ${targetBuffers * 4}MB (0/${targetBuffers} × 4MB textures) • WebGL Errors: ${errors}</span>`;
       setTaskBadge('gpuTask2Badge', 'fail', '❌ Fail (-70)');
       await reportStressResult('gpuVram', 'fail', 'VRAM Allocation Failure');
     } else if (allocated < targetBuffers / 2) {
-      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ Partial VRAM Limit</span> — Verified ${allocated * 4}MB / ${targetBuffers * 4}MB (-15, Max 85)`;
+      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ WARN — Partial VRAM allocation limit reached (${allocated}/${targetBuffers} buffers)</span><br><span class="muted">📊 Data: Verified ${allocated * 4}MB / ${targetBuffers * 4}MB (${allocated}/${targetBuffers} × 4MB textures) • WebGL Errors: ${errors}</span>`;
       setTaskBadge('gpuTask2Badge', 'warn', '⚠ Warn (-15)');
       await reportStressResult('gpuVram', 'warn', `Partial VRAM (${allocated * 4}MB verified)`);
     } else {
-      if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ VRAM Check Passed</span> — Verified ${allocated * 4}MB with 0 errors`;
+      if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ PASS — All ${allocated} VRAM buffers allocated and verified with 0 errors</span><br><span class="muted">📊 Data: Verified ${allocated * 4}MB / ${targetBuffers * 4}MB (${allocated}/${targetBuffers} × 4MB WebGL2 textures) • WebGL Errors: 0</span>`;
       setTaskBadge('gpuTask2Badge', 'pass', '✅ Pass (0)');
       await reportStressResult('gpuVram', 'pass', `VRAM OK (${allocated * 4}MB, 0 errors)`);
     }
@@ -1814,24 +1820,35 @@ function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwi
   else sessionResults.gpuIgpu = summaryDetail;
 
   renderGpuSlotStrip();
-  const activeBadgeId = gpuStressMode === 'combined' ? 'gpuTask3Badge' : 'gpuTask1Badge';
+  const isCombinedRun = gpuStressMode === 'combined';
+  const activeBadgeId = isCombinedRun ? 'gpuTask3Badge' : 'gpuTask1Badge';
+  const avgFps = gpuThroughputSamples.length
+    ? Math.round(gpuThroughputSamples.reduce((a, b) => a + (b.fps || (1000 / Math.max(b.frameMs || 33, 1))), 0) / gpuThroughputSamples.length)
+    : null;
+  const avgFrameMs = gpuThroughputSamples.length
+    ? (gpuThroughputSamples.reduce((a, b) => a + (b.frameMs || 0), 0) / gpuThroughputSamples.length).toFixed(1)
+    : null;
+  const reasonText = scored.deductions.length
+    ? scored.deductions.map(d => `${d.label} (-${d.points})`).join(', ')
+    : `Stable throughput (${stabilityPct}% ≥ 90%), 0 freezes/TDR${(isDgpu && peakGpuTemp !== null) ? `, Peak ${peakGpuTemp}°C < 75°C` : ''}`;
+  const dataParts = [
+    gpuActiveRenderer || targetLabel,
+    ...(avgFps !== null ? [`Avg ${avgFps} FPS (${avgFrameMs} ms/frame)`] : []),
+    `Stability ${stabilityPct}%`,
+    `GPU Temp: ${peakGpuTemp !== null ? `Peak ${peakGpuTemp}°C` : 'N/A'}`,
+    ...(isCombinedRun ? [`CPU Temp: ${cpuHeatLatestTemp !== null ? `${cpuHeatLatestTemp}°C` : 'N/A'}`] : []),
+    ...(gpuTdrSpikeCount > 0 ? [`Freezes/TDR: ${gpuTdrSpikeCount}×`] : [])
+  ];
   if (fpsOut) {
     const verdictColor = scored.status === 'pass' ? '#34d399' : scored.status === 'warn' ? '#fbbf24' : '#fb7185';
     const verdictPrefix = scored.status === 'pass' ? '✅ PASS' : scored.status === 'warn' ? '⚠️ WARN' : '❌ FAIL';
-    const buyerNote = scored.score >= 85
-      ? 'Strong — Sustained GPU performance & thermals look healthy'
-      : scored.score >= 70
-        ? 'Light Negotiate — Mild thermal or stability wear'
-        : scored.score >= 55
-          ? 'Negotiate Price Down — Noticeable GPU throttling/heat'
-          : 'Walk Away / Avoid — Critical GPU fault or overheating';
-    fpsOut.innerHTML = `<span style="color:${verdictColor};font-weight:700">${verdictPrefix} — ${scored.score}/100 · ${buyerNote}</span><br><span class="muted">${gpuActiveRenderer} • Stability ${stabilityPct}%${tempStr}</span>`;
+    fpsOut.innerHTML = `<span style="color:${verdictColor};font-weight:700">${verdictPrefix} — ${scored.score}/100 · Reason: ${reasonText}</span><br><span class="muted">📊 Data: ${dataParts.join(' • ')}</span>`;
   }
   if (scored.status === 'pass') setTaskBadge(activeBadgeId, 'pass', `✅ Pass (${scored.score}/100)`);
   else if (scored.status === 'warn') setTaskBadge(activeBadgeId, 'warn', `⚠ Warn (${scored.score}/100)`);
   else setTaskBadge(activeBadgeId, 'fail', `❌ Fail (${scored.score}/100)`);
 
-  if (gpuStressMode === 'combined') {
+  if (isCombinedRun) {
     gpuStressMode = 'gpu';
     const activeDurPill = document.querySelector('#gpuDurationGroup .gpu-pill.active');
     if (activeDurPill) gpuBenchDurationSec = Number(activeDurPill.dataset.dur || 180);
@@ -2070,7 +2087,7 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
 
     if (now - lastSecMs >= 1000) {
       const workPerSec = secWork;
-      gpuThroughputSamples.push({ sec: Math.floor(elapsedSec), workPerSec, frameMs: emaFrameMs });
+      gpuThroughputSamples.push({ sec: Math.floor(elapsedSec), workPerSec, frameMs: emaFrameMs, fps: secFrames });
       if (elapsedSec >= 20 && elapsedSec <= 35 && baselineWork === null) {
         baselineWork = workPerSec;
       }
