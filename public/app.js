@@ -137,17 +137,34 @@ function renderScore(score) {
   const bd = document.getElementById('scoreBreakdown');
   bd.innerHTML = Object.entries(score.breakdown).map(([k, v]) => {
     const rule = tipRules[k] || { title: k.toUpperCase(), lines: [] };
-    const valStr = v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A');
-    const wtStr = v.baseWeight ? ` (${v.baseWeight}%)` : '';
+    const wt = v.baseWeight || v.weight || 0;
+    const hasScore = v.score !== null && v.score !== undefined;
+    const earned = hasScore ? (v.score * wt) / 100 : null;
+    const ptsStr = earned !== null ? `${earned.toFixed(1)} / ${wt} pts` : `— / ${wt} pts`;
+    const valStr = hasScore ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A');
+    const barColor = !hasScore
+      ? '#64748b'
+      : v.score >= 85
+        ? '#10b981'
+        : v.score >= 70
+          ? '#38bdf8'
+          : v.score >= 55
+            ? '#f59e0b'
+            : '#ef4444';
+    const mathLine = hasScore ? `${v.score} × ${wt}% = ${earned.toFixed(2)} pts` : 'Excluded (weights auto-normalize to 100%)';
     return `
     <div class="b-item">
-      <div class="b-label">${k}${wtStr}</div>
-      <div class="b-val">${valStr}</div>
+      <div class="b-label">${k} · ${wt}%</div>
+      <div class="b-pts-row">
+        <span class="b-pts">${ptsStr}</span>
+        <span class="b-sub100">${valStr}</span>
+      </div>
+      <div class="b-bar"><div class="b-bar-fill" style="width:${hasScore ? v.score : 0}%;background:${barColor};"></div></div>
       <div class="b-det">${v.detail}</div>
       <div class="custom-tip">
         <div class="custom-tip-title">${rule.title}</div>
         <ul>${rule.lines.map(l => `<li>${l}</li>`).join('')}</ul>
-        <div class="custom-tip-cur">Current: <strong>${valStr}</strong> — ${v.detail || '-'}</div>
+        <div class="custom-tip-cur"><strong>${mathLine}</strong> — ${v.detail || '-'}</div>
       </div>
     </div>
   `;
@@ -249,6 +266,92 @@ function renderBuyerSuggestions(scan, score) {
       modal.classList.add('hidden');
     }
   });
+
+  const GUIDE_TABLES = {
+    cpu: [
+      ['Core Speed & Scaling ≥ 65% of expected cores', '0 (Pass)', 'sc-good', 'Healthy multi-core CPU'],
+      ['Multi-Core Scaling 45–64%', '-10', 'sc-warn', 'Mild power-limit or background drag'],
+      ['Sustained Temp < 80°C / 80–89°C', '0 / -5', 'sc-good', 'Normal sustained operating temp'],
+      ['Sustained Temp 90–94°C / ≥ 95°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot / thermal throttling — Negotiate'],
+      ['Clock Drop 10–20% / 20–35%', '-10 / -25 (Max 70)', 'sc-warn', 'Sustained slowdown under load'],
+      ['Drop > 35% or Thermal Shutdown', '-50 (Max 40) · Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure'],
+      ['Missing Cores / Scaling < 45% / Crash', '-70 (Max 20)', 'sc-bad', 'Faulty CPU or severe power defect']
+    ],
+    storage: [
+      ['Drive Health 90–100% & Normal Temp', '0 (Pass)', 'sc-good', 'Healthy SSD / HDD'],
+      ['Drive Health 70–89% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to moderate wear'],
+      ['Drive Health 20–49% / < 20%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Heavy wear — replace drive soon'],
+      ['Quick Speed Sluggish / < 50% Class Floor', '-15 (Max 85) / -35 (Max 60)', 'sc-warn', 'Degraded read/write speed'],
+      ['Fake SSD / SLC Cache Collapse (>70% drop)', '-15', 'sc-warn', 'Severe sustained write collapse'],
+      ['Media / Uncorrectable Errors (1–10)', '-35 (Max 55)', 'sc-bad', 'Bad sectors / NVMe media errors'],
+      ['SMART FAIL / I/O Error / >10 Bad Sectors', '-80 (Max 15) · Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
+    ],
+    ram: [
+      ['0 Bit Errors & Full Usable Capacity', '0 (Pass)', 'sc-good', 'Healthy RAM (any GB)'],
+      ['Single-Channel Mismatch (1 of 2+ slots)', '-5', 'sc-warn', 'Minor bandwidth loss'],
+      ['Degraded Bandwidth / Unrecognized RAM', '-20 (Max 75)', 'sc-warn', 'Slow or missing RAM stick'],
+      ['Memory Bit Errors (≥ 1 error)', '-75 (Max 20) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
+    ],
+    gpu: [
+      ['Peak Temp < 75°C / 75–84°C', '0 / -5', 'sc-good', 'Cool & healthy GPU'],
+      ['Peak Temp 85–89°C / 90–94°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot GPU — paste/fan wear'],
+      ['Peak ≥ 95°C or Thermal Kill-Switch', '-50 (Max 40)', 'sc-bad', 'Overheating — auto-stopped'],
+      ['30s Throughput Drop 10–20% / 20–35% / >35%', '-10 / -25 (Max 70) / -45 (Max 45)', 'sc-warn', 'Sustained throttling under load'],
+      ['WebGL Context Lost / TDR Reset', '-50 (Max 35)', 'sc-bad', 'Driver or GPU instability'],
+      ['Screen Glitches / VRAM Fail / Dead dGPU', '-70 (Max 20/25) · Overall ≤ 50', 'sc-bad', 'Walk Away — Hardware GPU defect'],
+      ['Hard Freeze / BSOD', '-100 (Max 0) · Overall ≤ 40', 'sc-bad', 'Walk Away — Critical GPU failure']
+    ],
+    battery: [
+      ['Battery Health ≥ 85%', '0 (Pass)', 'sc-good', 'Strong battery life'],
+      ['Battery Health 70–84% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to noticeable aging'],
+      ['Battery Health 30–49% / < 30%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Replace battery soon'],
+      ['High Cycles (> 600) / AC Power Drain (≥2%)', '-5 / -15 (Max 85)', 'sc-warn', 'Aging cells / undersized charger'],
+      ['Swollen Battery (Flagged)', '-95 (Max 5) · Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
+    ],
+    interactive: [
+      ['All Tested Peripherals Pass', '0 (Pass)', 'sc-good', 'Fully working display, KB & I/O'],
+      ['Minor Key / Mic / Webcam Fault', '-15 (Max 85)', 'sc-warn', 'Minor wear — light negotiate'],
+      ['Dead Keyboard / Touchpad / Audio', '-30 (Max 65)', 'sc-warn', 'Noticeable defect — negotiate'],
+      ['Major Display Defect (Lines / Flicker)', '-40 (Max 55)', 'sc-bad', 'Expensive panel defect']
+    ],
+    physical: [
+      ['Grade A (Clean / Tight)', '0 (Pass)', 'sc-good', 'Minimal cosmetic wear'],
+      ['Grade B / Grade C Cosmetic Wear', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to visible wear'],
+      ['Cracked Bezel / Loose Hinge', '-40 (Max 55)', 'sc-warn', 'Structural wear — negotiate'],
+      ['Broken Hinge / Bent Chassis', '-65 (Max 30)', 'sc-bad', 'Major physical damage'],
+      ['Liquid Residue / Corrosion', '-80 (Max 15) · Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
+    ],
+    motherboard: [
+      ['Unlocked BIOS/MDM & All Ports OK', '0 (Pass)', 'sc-good', 'Clean, fully working board'],
+      ['1 Dead USB or Bluetooth-Only Fault', '-15 (Max 85)', 'sc-warn', 'Minor port fault'],
+      ['Multiple Dead USBs / Dead Wi-Fi or LAN', '-35 (Max 60)', 'sc-warn', 'Board I/O defect — negotiate'],
+      ['Charging Port Loose / Intermittent', '-40 (Max 55)', 'sc-warn', 'Power risk — negotiate repair'],
+      ['BIOS / Computrace / MDM / Activation Lock', '-85 (Max 10) · Overall ≤ 40', 'sc-bad', 'Walk Away — Locked laptop']
+    ]
+  };
+
+  function renderGuideTab(cat) {
+    const wrap = document.getElementById('guideTabTableWrap');
+    if (!wrap) return;
+    const rows = GUIDE_TABLES[cat] || [];
+    wrap.innerHTML = `
+      <table class="guide-table row-guide">
+        <thead><tr><th>Condition / Finding</th><th>Deduction &amp; Max Score</th><th>Buyer Meaning</th></tr></thead>
+        <tbody>
+          ${rows.map(([cond, ded, cls, meaning]) => `<tr><td>${cond}</td><td class="${cls}">${ded}</td><td>${meaning}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  document.querySelectorAll('#guideTabs .guide-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#guideTabs .guide-tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderGuideTab(btn.dataset.guideCat);
+    });
+  });
+  renderGuideTab('cpu');
 })();
 
 // --- Render Full Scan ---
@@ -675,7 +778,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v2.1.0): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.0.0): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
@@ -936,7 +1039,7 @@ document.getElementById('btnClearRam')?.addEventListener('click', () => {
 });
 
 document.getElementById('btnClearDisk')?.addEventListener('click', () => {
-  clearStressTest(['diskBench', 'diskSustained'], () => {
+  clearStressTest(['diskBench', 'diskSustained', 'diskSurface'], () => {
     sessionResults.disk = null;
     const out = document.getElementById('diskBenchResult');
     if (out) out.textContent = 'Cleared — Ready to run Storage Speed or Surface Test';
@@ -1402,8 +1505,72 @@ document.getElementById('btnFlagArtifacts')?.addEventListener('click', () => {
   const btn = document.getElementById('btnFlagArtifacts');
   if (btn) {
     btn.classList.toggle('btn-flag-active', gpuArtifactsFlagged);
-    btn.textContent = gpuArtifactsFlagged ? '⚠ Artifacts Flagged (-70)' : '⚠ Flag Artifacts';
+    btn.textContent = gpuArtifactsFlagged ? '⚠ Glitches Flagged (-70)' : '⚠ Screen Glitches / Lines';
   }
+});
+
+// GPU Task 2: Dedicated Video Memory (VRAM) Check
+document.getElementById('btnGpuVramCheck')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnGpuVramCheck');
+  const out = document.getElementById('gpuVramResult');
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = '🧩 Allocating & verifying WebGL2 video memory buffers…';
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) {
+      if (out) out.innerHTML = '<span style="color:#fb7185">❌ WebGL unavailable — cannot verify VRAM</span>';
+      await reportStressResult('gpuVram', 'fail', 'WebGL unavailable for VRAM check');
+      return;
+    }
+    const targetBuffers = 16; // 16 x 4MB = 64MB safe WebGL2 probe
+    const texData = new Uint8Array(1024 * 1024 * 4);
+    texData.fill(0xA5);
+    const textures = [];
+    let allocated = 0;
+    let errors = 0;
+    try {
+      for (let i = 0; i < targetBuffers; i++) {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1024, 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
+        if (gl.getError() !== gl.NO_ERROR) {
+          errors++;
+          break;
+        }
+        textures.push(tex);
+        allocated++;
+      }
+      gl.finish();
+    } finally {
+      textures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
+    }
+    if (errors > 0 && allocated === 0) {
+      if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ VRAM Check Failed</span> — Allocation error (-70, Max 20, Overall ≤50)`;
+      await reportStressResult('gpuVram', 'fail', 'VRAM Allocation Failure');
+    } else if (allocated < targetBuffers / 2) {
+      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ Partial VRAM Limit</span> — Verified ${allocated * 4}MB / ${targetBuffers * 4}MB (-15, Max 85)`;
+      await reportStressResult('gpuVram', 'warn', `Partial VRAM (${allocated * 4}MB verified)`);
+    } else {
+      if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ VRAM Check Passed</span> — Verified ${allocated * 4}MB with 0 errors`;
+      await reportStressResult('gpuVram', 'pass', `VRAM OK (${allocated * 4}MB, 0 errors)`);
+    }
+  } catch (err) {
+    if (out) out.innerHTML = `<span style="color:#fb7185">❌ VRAM Check Error: ${err.message}</span>`;
+    await reportStressResult('gpuVram', 'fail', `VRAM Error: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+// GPU Task 3: Dedicated Full-Laptop Power & Cooling Stress (CPU + GPU Combined)
+document.getElementById('btnGpuCombinedStress')?.addEventListener('click', () => {
+  if (gpuRunning) return;
+  gpuStressMode = 'combined';
+  document.querySelectorAll('#gpuModeGroup .gpu-pill').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === 'combined');
+  });
+  document.getElementById('btnGpuBench')?.click();
 });
 
 function computeAdaptiveGpuScore({ peakTemp, stabilityPct, contextLost, tdrSpikes, autoStopped, artifactsFlagged }) {

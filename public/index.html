@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v2.1.0</div>
+          <div class="brand-sub">Portable Inspector v3.0.0</div>
         </div>
       </div>
 
@@ -72,6 +72,7 @@
             <h2 id="verdictTitle">Analyzing Laptop Health</h2>
             <p id="verdictBurmese" class="muted">Hardware များကို အလိုအလျောက် စစ်ဆေးနေပါသည်...</p>
             <div id="scoreBreakdown" class="breakdown-grid"></div>
+            <div class="score-formula-note">Overall Score = Sum of earned weighted points (Pending/N/A categories auto-normalize remaining weights to 100%).</div>
           </div>
         </div>
 
@@ -186,7 +187,7 @@
               </div>
             </div>
 
-            <!-- Control Dock -->
+            <!-- Control Dock (Task 1: GPU Cooling & Stability Stress) -->
             <div class="gpu-control-dock">
               <div class="gpu-dock-left">
                 <div class="gpu-pill-group" id="gpuDurationGroup" role="group" aria-label="Soak Duration">
@@ -198,21 +199,48 @@
                   <button type="button" class="gpu-pill active" data-mode="gpu">GPU Only</button>
                   <button type="button" class="gpu-pill" data-mode="combined">CPU + GPU</button>
                 </div>
-                <label class="gpu-vram-check" title="Progressive VRAM allocation check (~65%)">
-                  <input type="checkbox" id="gpuVramCheck" /> VRAM Check
-                </label>
               </div>
               <div class="gpu-dock-right">
-                <button id="btnGpuBench" class="btn btn-primary">▶ Start Adaptive Stress</button>
-                <button id="btnFlagArtifacts" class="btn btn-secondary" title="Flag visual artifacts / flickering (-70, Cap 20, Overall ≤50)">⚠ Flag Artifacts</button>
-                <button id="btnClearGpu" class="btn btn-clear" title="Clear active GPU saved result">↺ Clear</button>
+                <button id="btnGpuBench" class="btn btn-primary">▶ Start GPU Stress</button>
+                <button id="btnFlagArtifacts" class="btn btn-secondary" title="Click if you see flickering, colored blocks, or lines on screen">⚠ Screen Glitches / Lines</button>
               </div>
             </div>
+            <div class="muted" style="font-size:11px;margin-top:5px;">Tip: Click <strong>⚠ Screen Glitches / Lines</strong> if you see flickering, colored blocks, or lines on screen during stress.</div>
+            <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
 
             <div id="gpuLastTested" class="last-tested muted"></div>
             <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
             <div id="gpuScoreBreakdown" class="gpu-breakdown-strip hidden"></div>
-            <div id="gpuFpsOut" class="bench-out">Idle — Zero model hardcoding; auto-scales any iGPU or RTX/Radeon dGPU to 25–45 ms/frame</div>
+            <div id="gpuFpsOut" class="bench-out">Idle — Auto-scales any iGPU or RTX/Radeon dGPU to 25–45 ms/frame</div>
+
+            <!-- GPU Task 2: Video Memory (VRAM) Check -->
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 2 · Video Memory (VRAM) Check <span class="task-dur">~5–10s</span></div>
+              </div>
+              <div class="task-cap">Allocates and verifies WebGL2 video memory buffers to catch faulty VRAM chips.</div>
+              <div class="row-gap">
+                <button id="btnGpuVramCheck" class="btn btn-secondary">🧩 Run Video Memory Check</button>
+              </div>
+              <div id="gpuVramResult" class="bench-out"></div>
+              <div class="task-rules-footer">🟢 Pass: 0 VRAM errors (0) · 🟡 Warn: Partial buffer limit (-15, Max 85) · 🔴 Fail: Readback/allocation error (-70, Max 20, Overall ≤50)</div>
+            </div>
+
+            <!-- GPU Task 3: Full-Laptop Power & Cooling Stress (CPU + GPU) -->
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 3 · Full-Laptop Power &amp; Cooling Stress (CPU + GPU) <span class="task-dur">1–3 min</span></div>
+              </div>
+              <div class="task-cap">Stresses CPU and GPU together to test shared cooling pipes and detect undersized/knockoff AC chargers.</div>
+              <div class="row-gap">
+                <button id="btnGpuCombinedStress" class="btn btn-secondary">⚡ Run Combined CPU + GPU Stress</button>
+              </div>
+              <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
+            </div>
+
+            <div class="task-clear-footer">
+              <button id="btnClearGpu" class="btn btn-clear" title="Clear GPU saved stress results">🧹 Clear GPU Results</button>
+            </div>
           </div>
         </div>
         <details class="tab-guide">
@@ -250,32 +278,83 @@
         <div id="bannerRamDisk" class="tab-score-banner"></div>
         <div class="two-col">
           <div class="card">
-            <h3>RAM / Memory Modules</h3>
+            <h3>💾 Memory / RAM Tests (15% Weight)</h3>
             <div id="ramInfoList" class="kv-list"></div>
-            <div class="row-gap" style="margin-top:14px;">
-              <button id="btnRamBench" class="btn btn-primary">⚡ Quick (128MB)</button>
-              <button id="btnRamDeepShop" class="btn btn-secondary">🔥 Deep (5-Pass)</button>
-              <button id="btnRamDeepHome" class="btn btn-secondary">🔬 Heavy (5-Pass)</button>
-              <button id="btnClearRam" class="btn btn-clear" title="Clear RAM saved test result & score">🧹 Clear</button>
+
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 1 · Memory Speed &amp; Bandwidth Check <span class="task-dur">~3s</span></div>
+              </div>
+              <div class="task-cap">Quick 128MB memory bandwidth test and active DIMM slot check.</div>
+              <div class="row-gap">
+                <button id="btnRamBench" class="btn btn-primary">⚡ Quick Speed Check (128MB)</button>
+              </div>
+              <div class="task-rules-footer">🟢 Pass: Normal bandwidth &amp; all slots active (0) · 🟡 Warn: Single-channel (-5) / Slow (-15, Max 85) · 🔴 Fail: Unrecognized RAM (-20, Max 75)</div>
             </div>
-            <div class="muted" style="font-size:11.5px;margin-top:6px;">Deep: 35% Free RAM × 5-Pass • Heavy: 55% Free RAM × 5-Pass (Checks Bit Errors &amp; Bandwidth Drop).</div>
+
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 2 · Memory Error &amp; Stability Check <span class="task-dur">~10–25s</span></div>
+              </div>
+              <div class="task-cap">Writes &amp; verifies 5 bit-patterns across free RAM to catch faulty sticks.</div>
+              <div class="row-gap">
+                <button id="btnRamDeepShop" class="btn btn-secondary">🔥 Deep 5-Pass (35% Free)</button>
+                <button id="btnRamDeepHome" class="btn btn-secondary">🔬 Heavy 5-Pass (55% Free)</button>
+              </div>
+              <div class="task-rules-footer">🟢 Pass: 0 bit errors (0) · 🟡 Warn: Instability (-35, Max 60) · 🔴 Fail: ≥1 bit error (-75, Max 20, Overall ≤45)</div>
+            </div>
+
             <div id="ramLastTested" class="last-tested muted"></div>
             <div id="ramBenchResult" class="bench-out"></div>
-          </div>
-          <div class="card">
-            <h3>Storage SMART Health & Speed</h3>
-            <div id="diskInfoList" class="kv-list"></div>
-            <div class="row-gap" style="margin-top:14px;">
-              <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Speed Test</button>
-              <button id="btnDiskSustained" class="btn btn-secondary">🧪 Sustained Write (1GB)</button>
-              <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Surface (32MB)</button>
-              <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Surface (256MB)</button>
-              <button id="btnClearDisk" class="btn btn-clear" title="Clear Storage saved test result & score">🧹 Clear</button>
+            <div class="task-clear-footer">
+              <button id="btnClearRam" class="btn btn-clear" title="Clear RAM saved test result & score">🧹 Clear RAM Results</button>
             </div>
-            <div class="muted" style="font-size:11.5px;margin-top:6px;">Speed Test: 64MB R/W • Sustained Write: 1GB in 128MB chunks (detects SLC cache collapse / fake SSDs) • Surface: Random block verify.</div>
+          </div>
+
+          <div class="card">
+            <h3>💿 Storage / SSD &amp; HDD Tests (17% Weight)</h3>
+            <div id="diskInfoList" class="kv-list"></div>
+
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 1 · Quick Speed Check <span class="task-dur">~2–5s</span></div>
+              </div>
+              <div class="task-cap">Quick 64MB sequential read/write speed test against your drive class (NVMe / SATA / HDD).</div>
+              <div class="row-gap">
+                <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Quick Speed</button>
+              </div>
+              <div class="task-rules-footer">🟢 Pass: Meets drive class speed (0) · 🟡 Warn: Sluggish (-15, Max 85) · 🔴 Fail: Severely slow &lt;50% (-35, Max 60)</div>
+            </div>
+
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 2 · Fake SSD / Speed-Drop Check <span class="task-dur">~5–20s</span></div>
+              </div>
+              <div class="task-cap">Writes 1GB (8×128MB) to catch fake/remarked SSDs or severe SLC cache speed collapse.</div>
+              <div class="row-gap">
+                <button id="btnDiskSustained" class="btn btn-secondary">🧪 Fake SSD / Speed-Drop Check (1GB)</button>
+              </div>
+              <div id="diskSustainedResult" class="bench-out"></div>
+              <div class="task-rules-footer">🟢 Pass: Speed drop ≤70% (0) · 🟡 Warn: Drop &gt;70% SLC Collapse (-15) · 🔴 Fail: Write I/O error (-80, Max 15, Overall ≤45)</div>
+            </div>
+
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 3 · Bad Sector / Surface Scan <span class="task-dur">~5–30s</span></div>
+              </div>
+              <div class="task-cap">Verifies random disk blocks for read/write I/O errors and latency spikes.</div>
+              <div class="row-gap">
+                <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Quick 32MB</button>
+                <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Deep 256MB</button>
+              </div>
+              <div class="task-rules-footer">🟢 Pass: 0 bad blocks (0) · 🟡 Warn: Media/latency warnings (-35, Max 55) · 🔴 Fail: I/O error / SMART FAIL (-80, Max 15, Overall ≤45)</div>
+            </div>
+
             <div id="diskLastTested" class="last-tested muted"></div>
             <div id="diskBenchResult" class="bench-out"></div>
-            <div id="diskSustainedResult" class="bench-out"></div>
+            <div class="task-clear-footer">
+              <button id="btnClearDisk" class="btn btn-clear" title="Clear Storage saved test results">🧹 Clear Storage Results</button>
+            </div>
           </div>
         </div>
         <details class="tab-guide" open>
@@ -582,7 +661,7 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v2.1.0)</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.0.0)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 
@@ -600,20 +679,18 @@
       </div>
 
       <div class="guide-section">
-        <h4>2. 8 Hardware Categories (80% Core / 20% Secondary · N/A Auto-Normalizes to 100%)</h4>
-        <table class="guide-table row-guide">
-          <thead><tr><th>Category &amp; Weight</th><th>Key Deductions &amp; Max Score</th></tr></thead>
-          <tbody>
-            <tr><td><strong>🧠 CPU</strong> <span class="muted">(18%)</span></td><td>Sustained 80–89°C (-5) • 90–94°C (-15, Max 85) • ≥95°C (-30, Max 65) • Clock drop 10–20% (-10) / 20–35% (-25, Max 70) / &gt;35% or Shutdown (-50, Max 40)</td></tr>
-            <tr><td><strong>💿 Storage</strong> <span class="muted">(17%)</span></td><td>Health 70–89% (-10, Max 90) • 50–69% (-25, Max 75) • 20–49% (-45, Max 50) • &lt;20% (-70, Max 25) • SLC Cache Collapse &gt;70% (-15) • Media Errors &gt;0 (-35, Max 55) • SMART FAIL / I/O Errors (-80, Max 15)</td></tr>
-            <tr><td><strong>💾 RAM</strong> <span class="muted">(15%)</span></td><td>Single-channel (-5) • Unrecognized/Degraded BW (-20, Max 75) • Bit Errors ≥1 (-75, Max 20)</td></tr>
-            <tr><td><strong>🎮 GPU</strong> <span class="muted">(15%)</span></td><td>Peak 75–84°C (-5) • 85–89°C (-15, Max 85) • 90–94°C (-30, Max 65) • ≥95°C/Kill-Switch (-50, Max 40) • Stability drop 10–20% (-10) / 20–35% (-25, Max 70) / &gt;35% (-45, Max 45) • TDR (-50, Max 35) • Artifacts/VRAM/Code 43 (-70, Max 20/25) • Dual-GPU: min(iGPU, dGPU) or Cap 80 if dGPU untested</td></tr>
-            <tr><td><strong>🔋 Battery</strong> <span class="muted">(15%)</span></td><td>70–84% (-10, Max 90) • 50–69% (-25, Max 75) • 30–49% (-45, Max 50) • &lt;30% (-70, Max 25) • &gt;600 cycles (-5) • AC Power Drain ≥2% (-15, Max 85) • Swollen (-95, Max 5) • Desktop N/A</td></tr>
-            <tr><td><strong>🧪 Interactive</strong> <span class="muted">(8%)</span></td><td>Minor key/mic/cam (-15, Max 85) • Dead KB/touchpad/audio (-30, Max 65) • Major display (-40, Max 55) • N/A excluded</td></tr>
-            <tr><td><strong>🔍 Physical</strong> <span class="muted">(7%)</span></td><td>Grade B (-10, Max 90) • Grade C (-25, Max 75) • Cracked/Loose hinge (-40, Max 55) • Broken hinge/bent (-65, Max 30) • Liquid corrosion (-80, Max 15)</td></tr>
-            <tr><td><strong>🔌 Motherboard</strong> <span class="muted">(5%)</span></td><td>1 dead USB/BT (-15, Max 85) • Multi-USB/Wi-Fi/LAN (-35, Max 60) • Loose charge port (-40, Max 55) • BIOS/MDM Lock (-85, Max 10)</td></tr>
-          </tbody>
-        </table>
+        <h4>2. 8 Hardware Categories — Row-by-Row Criteria (Select a Category)</h4>
+        <div id="guideTabs" class="guide-tabs">
+          <button type="button" class="guide-tab-btn active" data-guide-cat="cpu">🧠 CPU (18%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="storage">💿 Storage (17%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="ram">💾 RAM (15%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="gpu">🎮 GPU (15%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="battery">🔋 Battery (15%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="interactive">🧪 Interactive (8%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="physical">🔍 Physical (7%)</button>
+          <button type="button" class="guide-tab-btn" data-guide-cat="motherboard">🔌 Motherboard (5%)</button>
+        </div>
+        <div id="guideTabTableWrap"></div>
       </div>
 
       <div class="guide-section" style="margin-bottom:0;">

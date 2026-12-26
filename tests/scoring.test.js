@@ -254,6 +254,40 @@ function postJson(port, path, body) {
     assert.ok(/generic|unknown|brand/i.test(res.breakdown.storage.detail), `Expected generic brand caution in detail, got: ${res.breakdown.storage.detail}`);
   });
 
+  test('OEM NVMe prefix (SK Hynix NVMe HFM512GD3JX013N) is recognized without generic caution', () => {
+    const oemSsd = makeBaseLaptop({
+      storage: {
+        disks: [{ name: 'NVMe HFM512GD3JX013N', type: 'NVMe', sizeGB: 512, smartStatus: 'Ok' }],
+        nvmeHealth: [{ name: 'NVMe HFM512GD3JX013N', mediaType: 'NVMe SSD', healthStatus: 'Healthy', wearPercent: 1, tempC: 39, readErrorsUncorrected: 0, writeErrorsUncorrected: 0 }]
+      }
+    });
+    const res = calculateOverallScore(oemSsd, {}, {}, {}, {});
+    assert.strictEqual(res.breakdown.storage.score, 100);
+    assert.ok(!/generic|unknown/i.test(res.breakdown.storage.detail), `Unexpected generic caution for OEM NVMe: ${res.breakdown.storage.detail}`);
+  });
+
+  test('Dedicated gpuVram fail caps GPU <= 20 and triggers Global Cap <= 50', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      gpuVram: { status: 'fail', detail: 'VRAM allocation fault' }
+    }, {}, {});
+    assert.ok(res.breakdown.gpu.score <= 20, `Expected GPU <= 20, got ${res.breakdown.gpu.score}`);
+    assert.ok(res.overall <= 50, `Expected overall <= 50, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 50);
+  });
+
+  test('Dedicated cpuBench fail caps CPU <= 20 and diskSurface fail triggers Global Cap <= 45', () => {
+    const rCpu = calculateOverallScore(makeBaseLaptop(), {}, {
+      cpuBench: { status: 'fail', detail: 'Missing cores / scaling failure' }
+    }, {}, {});
+    assert.ok(rCpu.breakdown.cpu.score <= 20, `Expected CPU <= 20, got ${rCpu.breakdown.cpu.score}`);
+
+    const rDisk = calculateOverallScore(makeBaseLaptop(), {}, {
+      diskSurface: { status: 'fail', detail: 'Bad sectors detected' }
+    }, {}, {});
+    assert.ok(rDisk.breakdown.storage.score <= 15, `Expected Storage <= 15, got ${rDisk.breakdown.storage.score}`);
+    assert.ok(rDisk.overall <= 45, `Expected overall <= 45, got ${rDisk.overall}`);
+  });
+
   console.log('\n=== 3. Integration Tests: Express API Endpoints & Per-Test Clear ===');
 
   const srv = await startServer(0);

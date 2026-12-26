@@ -333,6 +333,14 @@ function calculateOverallScore(
       cap = Math.min(cap ?? 100, 85);
     }
 
+    // Task 1: Core Speed & Scaling Check
+    if (stressResults.cpuBench?.status === 'fail') {
+      deductions.push({ label: 'CPU Core/Scaling Failure (<45%)', points: 70 });
+      cap = Math.min(cap ?? 100, 20);
+    } else if (stressResults.cpuBench?.status === 'warn') {
+      deductions.push({ label: 'Low Multi-Core Scaling (45–64%)', points: 10 });
+    }
+
     // Fan noise check folds into CPU cooling health
     if (stressResults.fanNoise?.status === 'fail') {
       deductions.push({ label: 'Faulty Cooling Fan', points: 35 });
@@ -428,14 +436,24 @@ function calculateOverallScore(
     }
 
     if (stressResults.diskBench?.status === 'fail') {
-      deductions.push({ label: 'Disk I/O Error / Failed', points: 80 });
+      deductions.push({ label: 'Severely Degraded Disk Speed (<50%)', points: 35 });
+      cap = Math.min(cap ?? 100, 60);
+      detailParts.push(stressResults.diskBench.detail || 'Severely Slow Disk');
+    } else if (stressResults.diskBench?.status === 'warn') {
+      deductions.push({ label: 'Sluggish Disk Speed', points: 15 });
+      cap = Math.min(cap ?? 100, 85);
+      detailParts.push(stressResults.diskBench.detail || 'Slow Disk');
+    }
+
+    if (stressResults.diskSurface?.status === 'fail') {
+      deductions.push({ label: 'Surface Scan I/O / Bad Sectors', points: 80 });
       cap = Math.min(cap ?? 100, 15);
       storageFailing = true;
-      detailParts.push(stressResults.diskBench.detail || 'Disk I/O Errors');
-    } else if (stressResults.diskBench?.status === 'warn') {
-      deductions.push({ label: 'Degraded Disk Speed', points: 20 });
-      cap = Math.min(cap ?? 100, 75);
-      detailParts.push(stressResults.diskBench.detail || 'Slow Disk');
+      detailParts.push(stressResults.diskSurface.detail || 'Surface I/O Errors');
+    } else if (stressResults.diskSurface?.status === 'warn') {
+      deductions.push({ label: 'Surface Latency / Media Warnings', points: 35 });
+      cap = Math.min(cap ?? 100, 55);
+      detailParts.push(stressResults.diskSurface.detail || 'Surface Warnings');
     }
 
     if (stressResults.diskSustained?.status === 'fail') {
@@ -593,6 +611,20 @@ function calculateOverallScore(
       gpuDeductions = singleRes.deductions;
       gpuCap = singleRes.cap;
       checkGpuGlobalCaps(singleRes);
+    }
+
+    // Task 2: Video Memory (VRAM) Check
+    if (stressResults.gpuVram?.status === 'fail') {
+      gpuScore = Math.min(Math.max(0, gpuScore - 70), 20);
+      gpuCap = Math.min(gpuCap ?? 100, 20);
+      gpuStatus = 'fail';
+      gpuDetail = stressResults.gpuVram.detail || 'VRAM Verification Failed';
+      addGlobalCap(50, 'GPU VRAM Failure', 'GPU VRAM Error တွေ့ရှိ');
+    } else if (stressResults.gpuVram?.status === 'warn') {
+      gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
+      gpuCap = Math.min(gpuCap ?? 100, 85);
+      if (gpuStatus === 'pass') gpuStatus = 'warn';
+      gpuDetail = `${gpuDetail} • VRAM Partial`;
     }
 
     addCategory('gpu', 15, gpuScore, gpuStatus, gpuDetail, { deductions: gpuDeductions, cap: gpuCap, isDualGpu });
@@ -1356,7 +1388,7 @@ async function runDeepRamStress(mode = 'shop') {
   };
 }
 
-const KNOWN_STORAGE_BRANDS_RE = /samsung|wd|western\s*digital|wdc|sk\s*hynix|hynix|micron|kioxia|crucial|intel|kingston|sandisk|seagate|toshiba|solidigm|phison|corsair|sabrent|adata|lexar|teamgroup|team\s*group|transcend|patriot|msi|asus|gigabyte|hp|dell|lenovo|apple|hitachi|hgst|fujitsu|pny|apacer|netac|hikvision|ymtc|zhitai|biwin|foresee|union\s*memory/i;
+const KNOWN_STORAGE_BRANDS_RE = /samsung|wd|western\s*digital|wdc|sk\s*hynix|hynix|micron|kioxia|crucial|intel|kingston|sandisk|seagate|toshiba|solidigm|phison|corsair|sabrent|adata|lexar|teamgroup|team\s*group|transcend|patriot|msi|asus|gigabyte|hp|dell|lenovo|apple|hitachi|hgst|fujitsu|pny|apacer|netac|hikvision|ymtc|zhitai|biwin|foresee|union\s*memory|\b(hfm|hfs|bc7|bc9|mzvl|pm9|mtfdk|kbg|kxg|sn5|sn7|sn8|pc7|pc8)[a-z0-9]*/i;
 
 function isKnownStorageBrand(name) {
   if (!name || typeof name !== 'string') return true;
