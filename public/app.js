@@ -1064,6 +1064,7 @@ document.getElementById('btnClearGpu')?.addEventListener('click', () => {
     gpuSlotStatus.dgpu = null;
     if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
     ['gpuTask1Result', 'gpuTask2Result', 'gpuTask3Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    ['gpuScoreBreakdown', 'gpuTask3Breakdown'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     setTaskBadge('gpuTask1Badge', 'untested', 'Untested');
     setTaskBadge('gpuTask2Badge', 'untested', 'Untested');
     setTaskBadge('gpuTask3Badge', 'untested', 'Untested');
@@ -1688,8 +1689,11 @@ function computeAdaptiveGpuScore({ peakTemp, stabilityPct, contextLost, tdrSpike
   }
 
   const dropPct = typeof stabilityPct === 'number' ? Math.max(0, 100 - stabilityPct) : 0;
-  if (dropPct > 35 || tdrSpikes >= 5) {
+  if (dropPct > 35) {
     deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 45 });
+    cap = Math.min(cap ?? 100, 45);
+  } else if (tdrSpikes >= 5) {
+    deductions.push({ label: `Frame Freeze / TDR Spikes (${tdrSpikes}×)`, points: 45 });
     cap = Math.min(cap ?? 100, 45);
   } else if (dropPct >= 20) {
     deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 25 });
@@ -1717,8 +1721,8 @@ function computeAdaptiveGpuScore({ peakTemp, stabilityPct, contextLost, tdrSpike
   return { score, status, deductions, cap, flags };
 }
 
-function renderGpuBreakdownStrip(result) {
-  const el = document.getElementById('gpuScoreBreakdown');
+function renderGpuBreakdownStrip(result, targetId = 'gpuScoreBreakdown') {
+  const el = document.getElementById(targetId);
   if (!el) return;
   el.classList.remove('hidden');
   const chips = [
@@ -1795,7 +1799,7 @@ function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwi
     artifactsFlagged: gpuArtifactsFlagged
   });
 
-  renderGpuBreakdownStrip(scored);
+  renderGpuBreakdownStrip(scored, gpuStressMode === 'combined' ? 'gpuTask3Breakdown' : 'gpuScoreBreakdown');
 
   const slotKey = isDgpu ? 'dgpu' : 'igpu';
   const tempStr = (isDgpu && peakGpuTemp !== null) ? ` • Peak ${peakGpuTemp}°C` : '';
@@ -1858,7 +1862,7 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
   const frameTile = document.getElementById('gpuTileFrame');
   const fpsTile = document.getElementById('gpuTileFps');
   const stabTile = document.getElementById('gpuTileStability');
-  const breakdownEl = document.getElementById('gpuScoreBreakdown');
+  const breakdownEl = document.getElementById(isCombined ? 'gpuTask3Breakdown' : 'gpuScoreBreakdown');
 
   gpuRunning = true;
   gpuStopRequested = false;
