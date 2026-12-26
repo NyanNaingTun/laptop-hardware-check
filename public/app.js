@@ -78,7 +78,7 @@ function renderScore(score) {
       lines: [
         'Health 90–100% (0) • 70–89% (-10, Max 90) • 50–69% (-25, Max 75)',
         'Health 20–49% (-45, Max 50) • <20% (-70, Max 25)',
-        'Media Errors >0 (-35, Max 55) • Hot Drive (-15, Max 80)',
+        'SLC Cache Collapse >70% (-15) • Media Errors >0 (-35, Max 55)',
         'SMART FAIL / I/O Errors (-80, Max 15 • Overall ≤45)'
       ]
     },
@@ -104,8 +104,8 @@ function renderScore(score) {
       lines: [
         '≥85% (0) • 70–84% (-10, Max 90) • 50–69% (-25, Max 75)',
         '30–49% (-45, Max 50) • <30% (-70, Max 25) • >600 cycles (-5)',
-        'Swollen Battery (-95, Max 5 • Overall ≤35)',
-        'Desktop / No Battery → N/A (weights auto-normalize)'
+        'AC Power Drain ≥2% under stress (-15, Max 85)',
+        'Swollen Battery (-95, Max 5 • Overall ≤35) • Desktop N/A'
       ]
     },
     interactive: {
@@ -936,11 +936,38 @@ document.getElementById('btnClearRam')?.addEventListener('click', () => {
 });
 
 document.getElementById('btnClearDisk')?.addEventListener('click', () => {
-  clearStressTest(['diskBench'], () => {
+  clearStressTest(['diskBench', 'diskSustained'], () => {
     sessionResults.disk = null;
     const out = document.getElementById('diskBenchResult');
     if (out) out.textContent = 'Cleared — Ready to run Storage Speed or Surface Test';
+    const susOut = document.getElementById('diskSustainedResult');
+    if (susOut) susOut.textContent = '';
   });
+});
+
+document.getElementById('btnDiskSustained')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnDiskSustained');
+  const out = document.getElementById('diskSustainedResult');
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = '🧪 Running Sustained Write (1GB in 128MB chunks)…';
+  try {
+    const resp = await fetch('/api/bench/disk-sustained', { method: 'POST' });
+    const res = await resp.json();
+    if (!resp.ok || !res.ok) {
+      if (out) out.innerHTML = `<span style="color:#fb7185">❌ Sustained Write Failed: ${res.error || 'I/O Error'}</span>`;
+      await reportStressResult('diskSustained', 'fail', 'Sustained Write I/O Error');
+    } else if (res.slcCacheCollapse) {
+      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ SLC Cache Collapse (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s) • Deducts -15`;
+      await reportStressResult('diskSustained', 'warn', res.detail);
+    } else {
+      if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ Sustained Write OK (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s)`;
+      await reportStressResult('diskSustained', 'pass', res.detail);
+    }
+  } catch (err) {
+    if (out) out.textContent = `Sustained Write error: ${err.message}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 document.getElementById('btnRamBench').addEventListener('click', async () => {
@@ -2092,6 +2119,10 @@ document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb =
   cb.addEventListener('change', syncBoardFlags);
 });
 
+// AC Charger Drain Tracker (detects >=2% battery drop while plugged in under CPU/GPU stress)
+let acStressStartBatPct = null;
+let acDrainReported = false;
+
 // Socket.IO live telemetry
 socket.on('hardware:live', (t) => {
   document.getElementById('liveCpu').textContent = `${t.cpuLoad}%`;
@@ -2100,6 +2131,25 @@ socket.on('hardware:live', (t) => {
   document.getElementById('livePwr').textContent = t.acConnected
     ? (typeof t.batteryChargeRateW === 'number' ? `AC ${t.batteryChargeRateW}W` : 'AC')
     : (t.batteryPercent !== null ? `${t.batteryPercent}%${typeof t.batteryDischargeRateW === 'number' ? ` (${t.batteryDischargeRateW}W)` : ''}` : 'AC');
+
+  const stressActive = Boolean(cpuHeatTimer || gpuRunning);
+  if (stressActive && t.acConnected && typeof t.batteryPercent === 'number') {
+    if (acStressStartBatPct === null) {
+      acStressStartBatPct = t.batteryPercent;
+    } else if (!acDrainReported && (acStressStartBatPct - t.batteryPercent) >= 2) {
+      acDrainReported = true;
+      const drop = acStressStartBatPct - t.batteryPercent;
+      const msg = `⚡ AC Power Drain Warning (Undersized / Knockoff Charger) — Battery dropped -${drop}% while plugged in under stress (-15, Max 85)`;
+      const batWarn = document.getElementById('acDrainWarningBat');
+      if (batWarn) {
+        batWarn.textContent = msg;
+        batWarn.classList.remove('hidden');
+      }
+      reportStressResult('acDrain', 'warn', `AC Power Drain (-${drop}% on AC)`);
+    }
+  } else if (!stressActive) {
+    acStressStartBatPct = null;
+  }
 
   cpuHeatLatestLoad = t.cpuLoad || 0;
   if (typeof t.cpuTemp === 'number') {

@@ -56,7 +56,7 @@ function startServer(port = process.env.PORT || 3456) {
   app.post('/api/stress-result', (req, res) => {
     const body = req.body || {};
     const { type, status, detail } = body;
-    const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'fanNoise'];
+    const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'diskSustained', 'acDrain', 'fanNoise'];
     if (validTypes.includes(type) && ['pass', 'warn', 'fail'].includes(status)) {
       stressResults[type] = {
         status,
@@ -82,7 +82,7 @@ function startServer(port = process.env.PORT || 3456) {
 
   app.post('/api/stress-result/clear', (req, res) => {
     const types = Array.isArray(req.body?.types) ? req.body.types : (req.body?.type ? [req.body.type] : []);
-    const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'fanNoise'];
+    const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'diskSustained', 'acDrain', 'fanNoise'];
     for (const t of types) {
       if (validTypes.includes(t)) {
         delete stressResults[t];
@@ -139,6 +139,15 @@ function startServer(port = process.env.PORT || 3456) {
   app.post('/api/bench/disk', async (req, res) => {
     try {
       const result = await hw.runDiskBenchmark();
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/bench/disk-sustained', async (req, res) => {
+    try {
+      const result = await hw.runSustainedWriteTest();
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err.message });

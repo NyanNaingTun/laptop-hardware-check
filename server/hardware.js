@@ -438,6 +438,21 @@ function calculateOverallScore(
       detailParts.push(stressResults.diskBench.detail || 'Slow Disk');
     }
 
+    if (stressResults.diskSustained?.status === 'fail') {
+      deductions.push({ label: 'Sustained Write I/O Error', points: 80 });
+      cap = Math.min(cap ?? 100, 15);
+      storageFailing = true;
+      detailParts.push(stressResults.diskSustained.detail || 'Sustained Write Failed');
+    } else if (stressResults.diskSustained?.status === 'warn') {
+      deductions.push({ label: 'SLC Cache Collapse (>70% drop)', points: 15 });
+      detailParts.push(stressResults.diskSustained.detail || 'SLC Cache Collapse');
+    }
+
+    const unverifiedSsd = disks.some(d => /SSD|NVME/i.test(`${d.type || ''} ${d.name || ''}`) && d.name && !isKnownStorageBrand(d.name));
+    if (unverifiedSsd) {
+      detailParts.push('Caution: Generic/Unknown SSD Brand');
+    }
+
     if (storageFailing) {
       addGlobalCap(45, 'Failing Storage / SMART', 'Storage ပျက်စီး/SMART Error');
     }
@@ -620,9 +635,15 @@ function calculateOverallScore(
         if (typeof data.battery.cycleCount === 'number' && data.battery.cycleCount > 600) {
           deductions.push({ label: `High Cycles (${data.battery.cycleCount})`, points: 5 });
         }
+        const hasAcDrain = stressResults.acDrain?.status === 'warn' || stressResults.acDrain?.status === 'fail';
+        if (hasAcDrain) {
+          deductions.push({ label: 'AC Power Drain (Undersized Charger)', points: 15 });
+          cap = Math.min(cap ?? 100, 85);
+        }
         const batScore = applyDeductionScore(deductions, cap);
         const batStatus = batScore >= 80 ? 'pass' : batScore >= 55 ? 'warn' : 'fail';
-        addCategory('battery', 15, batScore, batStatus, `${health}% Health`, { deductions, cap });
+        const batDetail = hasAcDrain ? `${health}% Health • AC Power Drain` : `${health}% Health`;
+        addCategory('battery', 15, batScore, batStatus, batDetail, { deductions, cap });
       } else {
         addCategory('battery', 15, null, 'na', 'Unknown (Sensor N/A)');
       }
@@ -1335,15 +1356,82 @@ async function runDeepRamStress(mode = 'shop') {
   };
 }
 
+const KNOWN_STORAGE_BRANDS_RE = /samsung|wd|western\s*digital|wdc|sk\s*hynix|hynix|micron|kioxia|crucial|intel|kingston|sandisk|seagate|toshiba|solidigm|phison|corsair|sabrent|adata|lexar|teamgroup|team\s*group|transcend|patriot|msi|asus|gigabyte|hp|dell|lenovo|apple|hitachi|hgst|fujitsu|pny|apacer|netac|hikvision|ymtc|zhitai|biwin|foresee|union\s*memory/i;
+
+function isKnownStorageBrand(name) {
+  if (!name || typeof name !== 'string') return true;
+  return KNOWN_STORAGE_BRANDS_RE.test(name);
+}
+
+// Separate Dedicated Sustained Write Test (1GB in 128MB chunks; dynamic 512MB cap if free space < 2GB)
+async function runSustainedWriteTest() {
+  const tmpDir = os.tmpdir();
+  let totalMB = 1024;
+  try {
+    if (typeof fs.statfsSync === 'function') {
+      const st = fs.statfsSync(tmpDir);
+      const freeBytes = Number(st.bavail) * Number(st.bsize);
+      const freeGB = freeBytes / (1024 * 1024 * 1024);
+      if (Number.isFinite(freeGB) && freeGB < 2) {
+        totalMB = 512;
+      }
+    }
+  } catch (_) {}
+
+  const chunkMB = 128;
+  const chunks = Math.max(2, Math.floor(totalMB / chunkMB));
+  const tmpFile = path.join(tmpDir, `laptopcheck_sustained_${Date.now()}.bin`);
+  const buf = Buffer.alloc(chunkMB * 1024 * 1024, 0xA5);
+  let fd = null;
+
+  try {
+    fd = fs.openSync(tmpFile, 'w');
+    const chunkSpeeds = [];
+    for (let i = 0; i < chunks; i++) {
+      const t0 = performance.now();
+      fs.writeSync(fd, buf, 0, buf.length, i * buf.length);
+      fs.fsyncSync(fd);
+      const sec = Math.max((performance.now() - t0) / 1000, 0.001);
+      chunkSpeeds.push(Math.round(chunkMB / sec));
+    }
+    const firstChunkMBs = chunkSpeeds[0] || 0;
+    const lastChunkMBs = chunkSpeeds[chunkSpeeds.length - 1] || 0;
+    const avgMBs = Math.round(chunkSpeeds.reduce((a, b) => a + b, 0) / chunkSpeeds.length);
+    const dropPct = firstChunkMBs > 0 ? Math.max(0, Math.round(((firstChunkMBs - lastChunkMBs) / firstChunkMBs) * 100)) : 0;
+    const slcCacheCollapse = dropPct > 70;
+
+    return {
+      ok: true,
+      totalMB: chunks * chunkMB,
+      chunkMB,
+      chunks,
+      firstChunkMBs,
+      lastChunkMBs,
+      avgMBs,
+      dropPct,
+      slcCacheCollapse,
+      status: slcCacheCollapse ? 'warn' : 'pass',
+      detail: slcCacheCollapse
+        ? `SLC Cache Collapse (-${dropPct}%: ${firstChunkMBs} → ${lastChunkMBs} MB/s)`
+        : `Sustained OK (${firstChunkMBs} → ${lastChunkMBs} MB/s, -${dropPct}%)`
+    };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
+    try { fs.unlinkSync(tmpFile); } catch (_) {}
+  }
+}
+
 module.exports = {
   runFullScan,
   getLiveTelemetry,
   runDiskBenchmark,
+  runSustainedWriteTest,
   runQuickSurfaceSample,
   runRamTest,
   runDeepRamStress,
   runCpuStress,
   startCpuThermalStress,
   stopCpuThermalStress,
-  calculateOverallScore
+  calculateOverallScore,
+  isKnownStorageBrand
 };

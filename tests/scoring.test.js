@@ -227,6 +227,33 @@ function postJson(port, path, body) {
     assert.strictEqual(res.appliedGlobalCap, 50);
   });
 
+  test('Sustained Write SLC Cache Collapse deducts -15 from Storage (17%)', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      diskSustained: { status: 'warn', detail: 'SLC Cache Collapse (-78%)' }
+    }, {}, {});
+    assert.strictEqual(res.breakdown.storage.score, 85);
+  });
+
+  test('AC Power Drain under stress deducts -15 and caps Battery (15%) at 85', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      acDrain: { status: 'warn', detail: 'Battery dropped 3% on AC' }
+    }, {}, {});
+    assert.strictEqual(res.breakdown.battery.score, 85);
+    assert.strictEqual(res.breakdown.battery.cap, 85);
+  });
+
+  test('Generic/unknown SSD brand adds buyer caution in Storage detail without false-failing', () => {
+    const genericSsd = makeBaseLaptop({
+      storage: {
+        disks: [{ name: 'GENERIC NVMe 512GB', type: 'NVMe', sizeGB: 512, smartStatus: 'Ok' }],
+        nvmeHealth: [{ name: 'GENERIC NVMe 512GB', mediaType: 'NVMe SSD', healthStatus: 'Healthy', wearPercent: 0, tempC: 40, readErrorsUncorrected: 0, writeErrorsUncorrected: 0 }]
+      }
+    });
+    const res = calculateOverallScore(genericSsd, {}, {}, {}, {});
+    assert.strictEqual(res.breakdown.storage.score, 100);
+    assert.ok(/generic|unknown|brand/i.test(res.breakdown.storage.detail), `Expected generic brand caution in detail, got: ${res.breakdown.storage.detail}`);
+  });
+
   console.log('\n=== 3. Integration Tests: Express API Endpoints & Per-Test Clear ===');
 
   const srv = await startServer(0);

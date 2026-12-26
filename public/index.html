@@ -90,6 +90,7 @@
       <section id="tab-battery" class="tab-panel">
         <h2>🔋 Battery Life & Power Source Test</h2>
         <div id="bannerBattery" class="tab-score-banner"></div>
+        <div id="acDrainWarningBat" class="gpu-thermal-strip thermal-amber hidden" style="margin-bottom:12px;"></div>
         <div id="batteryContent" class="cards-grid"></div>
         <details class="tab-guide" open>
           <summary>ℹ️ Battery Rating Guide (15% Weight · Start at 100 Deduction)</summary>
@@ -102,6 +103,7 @@
               <tr><td>Battery Health 30% – 49%</td><td class="sc-warn">-45 / Max 50</td><td>Heavy degradation — Replacement soon</td></tr>
               <tr><td>Health &lt; 30% or Not Charging</td><td class="sc-bad">-70 / Max 25</td><td>Replace battery immediately</td></tr>
               <tr><td>High Cycle Count (&gt; 600 cycles)</td><td class="sc-warn">-5</td><td>Additional aging wear</td></tr>
+              <tr><td>AC Power Drain (≥2% drop on AC under stress)</td><td class="sc-warn">-15 / Max 85</td><td>Undersized or knockoff AC charger</td></tr>
               <tr><td>Swollen Battery (Flagged)</td><td class="sc-bad">-95 / Max 5 · Overall ≤ 35</td><td>Walk Away — Safety / fire hazard</td></tr>
               <tr><td>Desktop / No Battery</td><td class="sc-muted">N/A</td><td>Excluded (remaining weights auto-normalize to 100%)</td></tr>
             </tbody>
@@ -265,13 +267,15 @@
             <div id="diskInfoList" class="kv-list"></div>
             <div class="row-gap" style="margin-top:14px;">
               <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Speed Test</button>
+              <button id="btnDiskSustained" class="btn btn-secondary">🧪 Sustained Write (1GB)</button>
               <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Surface (32MB)</button>
               <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Surface (256MB)</button>
               <button id="btnClearDisk" class="btn btn-clear" title="Clear Storage saved test result & score">🧹 Clear</button>
             </div>
-            <div class="muted" style="font-size:11.5px;margin-top:6px;">Speed Test: Read/Write MB/s vs drive type • Surface: Random block read-verify for I/O errors &amp; latency spikes.</div>
+            <div class="muted" style="font-size:11.5px;margin-top:6px;">Speed Test: 64MB R/W • Sustained Write: 1GB in 128MB chunks (detects SLC cache collapse / fake SSDs) • Surface: Random block verify.</div>
             <div id="diskLastTested" class="last-tested muted"></div>
             <div id="diskBenchResult" class="bench-out"></div>
+            <div id="diskSustainedResult" class="bench-out"></div>
           </div>
         </div>
         <details class="tab-guide" open>
@@ -293,6 +297,7 @@
                 <tr><td>Health 90–100% &amp; Normal Temp</td><td class="sc-good">0 (100)</td><td>Healthy Drive</td></tr>
                 <tr><td>Health 70–89% / 50–69%</td><td class="sc-warn">-10 (Max 90) / -25 (Max 75)</td><td>Normal to moderate SSD wear</td></tr>
                 <tr><td>Health 20–49% / &lt; 20%</td><td class="sc-bad">-45 (Max 50) / -70 (Max 25)</td><td>Heavy wear — Replace drive soon</td></tr>
+                <tr><td>Sustained Write SLC Cache Collapse (&gt;70% drop)</td><td class="sc-warn">-15</td><td>DRAM-less / degraded / fake SSD write collapse</td></tr>
                 <tr><td>Temp ≥ 70°C (NVMe) / ≥ 55°C (SATA/HDD)</td><td class="sc-warn">-15 / Max 80</td><td>Hot storage — Thermal concern</td></tr>
                 <tr><td>Media / Uncorrectable Errors &gt; 0</td><td class="sc-bad">-35 / Max 55</td><td>Bad sectors / NVMe media errors</td></tr>
                 <tr><td>SMART FAIL / I/O Errors / &gt;10 Pending</td><td class="sc-bad">-80 / Max 15 · Overall ≤ 45</td><td>Walk Away — Failing storage</td></tr>
@@ -600,10 +605,10 @@
           <thead><tr><th>Category &amp; Weight</th><th>Key Deductions &amp; Max Score</th></tr></thead>
           <tbody>
             <tr><td><strong>🧠 CPU</strong> <span class="muted">(18%)</span></td><td>Sustained 80–89°C (-5) • 90–94°C (-15, Max 85) • ≥95°C (-30, Max 65) • Clock drop 10–20% (-10) / 20–35% (-25, Max 70) / &gt;35% or Shutdown (-50, Max 40)</td></tr>
-            <tr><td><strong>💿 Storage</strong> <span class="muted">(17%)</span></td><td>Health 70–89% (-10, Max 90) • 50–69% (-25, Max 75) • 20–49% (-45, Max 50) • &lt;20% (-70, Max 25) • Media Errors &gt;0 (-35, Max 55) • SMART FAIL / I/O Errors (-80, Max 15)</td></tr>
+            <tr><td><strong>💿 Storage</strong> <span class="muted">(17%)</span></td><td>Health 70–89% (-10, Max 90) • 50–69% (-25, Max 75) • 20–49% (-45, Max 50) • &lt;20% (-70, Max 25) • SLC Cache Collapse &gt;70% (-15) • Media Errors &gt;0 (-35, Max 55) • SMART FAIL / I/O Errors (-80, Max 15)</td></tr>
             <tr><td><strong>💾 RAM</strong> <span class="muted">(15%)</span></td><td>Single-channel (-5) • Unrecognized/Degraded BW (-20, Max 75) • Bit Errors ≥1 (-75, Max 20)</td></tr>
             <tr><td><strong>🎮 GPU</strong> <span class="muted">(15%)</span></td><td>Peak 75–84°C (-5) • 85–89°C (-15, Max 85) • 90–94°C (-30, Max 65) • ≥95°C/Kill-Switch (-50, Max 40) • Stability drop 10–20% (-10) / 20–35% (-25, Max 70) / &gt;35% (-45, Max 45) • TDR (-50, Max 35) • Artifacts/VRAM/Code 43 (-70, Max 20/25) • Dual-GPU: min(iGPU, dGPU) or Cap 80 if dGPU untested</td></tr>
-            <tr><td><strong>🔋 Battery</strong> <span class="muted">(15%)</span></td><td>70–84% (-10, Max 90) • 50–69% (-25, Max 75) • 30–49% (-45, Max 50) • &lt;30% (-70, Max 25) • &gt;600 cycles (-5) • Swollen (-95, Max 5) • Desktop N/A</td></tr>
+            <tr><td><strong>🔋 Battery</strong> <span class="muted">(15%)</span></td><td>70–84% (-10, Max 90) • 50–69% (-25, Max 75) • 30–49% (-45, Max 50) • &lt;30% (-70, Max 25) • &gt;600 cycles (-5) • AC Power Drain ≥2% (-15, Max 85) • Swollen (-95, Max 5) • Desktop N/A</td></tr>
             <tr><td><strong>🧪 Interactive</strong> <span class="muted">(8%)</span></td><td>Minor key/mic/cam (-15, Max 85) • Dead KB/touchpad/audio (-30, Max 65) • Major display (-40, Max 55) • N/A excluded</td></tr>
             <tr><td><strong>🔍 Physical</strong> <span class="muted">(7%)</span></td><td>Grade B (-10, Max 90) • Grade C (-25, Max 75) • Cracked/Loose hinge (-40, Max 55) • Broken hinge/bent (-65, Max 30) • Liquid corrosion (-80, Max 15)</td></tr>
             <tr><td><strong>🔌 Motherboard</strong> <span class="muted">(5%)</span></td><td>1 dead USB/BT (-15, Max 85) • Multi-USB/Wi-Fi/LAN (-35, Max 60) • Loose charge port (-40, Max 55) • BIOS/MDM Lock (-85, Max 10)</td></tr>
