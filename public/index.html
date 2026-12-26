@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v3.0.0</div>
+          <div class="brand-sub">Portable Inspector v3.0.1</div>
         </div>
       </div>
 
@@ -118,20 +118,46 @@
         <div id="bannerCpuGpu" class="tab-score-banner"></div>
         <div class="two-col">
           <div class="card">
-            <h3>🔥 CPU Benchmark & Heat Stress Test</h3>
+            <h3>🧠 CPU Tests (18% Weight)</h3>
             <div id="cpuInfoList" class="kv-list"></div>
-            <div class="row-gap" style="margin-top:14px;">
-              <button id="btnCpuStress" class="btn btn-primary">⚡ Quick Bench (3s)</button>
-              <button id="btnHeat30" class="btn btn-secondary">🌡️ 30s</button>
-              <button id="btnHeat60" class="btn btn-secondary">🌡️ 60s</button>
-              <button id="btnHeat120" class="btn btn-secondary">🌡️ 120s</button>
-              <button id="btnHeat300" class="btn btn-secondary">🌡️ 5m</button>
-              <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop</button>
-              <button id="btnClearCpu" class="btn btn-clear" title="Clear CPU saved stress result & score">🧹 Clear</button>
+
+            <!-- CPU Task 1: Core Speed & Scaling Check -->
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 1 · Core Speed &amp; Scaling Check <span class="task-dur">~3s</span></div>
+                <span id="cpuTask1Badge" class="task-badge">Untested</span>
+              </div>
+              <div class="task-cap">Verifies all logical CPU cores are active and scaling properly under multi-core load.</div>
+              <div class="row-gap">
+                <button id="btnCpuStress" class="btn btn-primary">⚡ Quick Bench (3s)</button>
+              </div>
+              <div id="cpuTask1Result" class="bench-out"></div>
+              <div class="task-rules-footer">🟢 Pass: Scaling ≥65% (0) · 🟡 Warn: Scaling 45–64% (-10) · 🔴 Fail: Missing cores / &lt;45% (-70, Max 20)</div>
             </div>
+
+            <!-- CPU Task 2: Sustained Heat & Slowdown Stress -->
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 2 · Sustained Heat &amp; Slowdown Stress <span class="task-dur">30s–5m</span></div>
+                <span id="cpuTask2Badge" class="task-badge">Untested</span>
+              </div>
+              <div class="task-cap">Sustains 100% CPU load to catch overheating, dry thermal paste, or severe clock throttling.</div>
+              <div class="row-gap">
+                <button id="btnHeat30" class="btn btn-secondary">🌡️ 30s</button>
+                <button id="btnHeat60" class="btn btn-secondary">🌡️ 60s</button>
+                <button id="btnHeat120" class="btn btn-secondary">🌡️ 120s</button>
+                <button id="btnHeat300" class="btn btn-secondary">🌡️ 5m</button>
+                <button id="btnHeatStop" class="btn btn-secondary" style="display:none;background:#991b1b;color:#fff;">⏹ Stop</button>
+              </div>
+              <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
+              <div id="cpuTask2Result" class="bench-out"></div>
+              <div class="task-rules-footer">🟢 Pass: &lt;80°C (0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-30, Max 65) / Shutdown (-50, Overall ≤50)</div>
+            </div>
+
             <div id="cpuLastTested" class="last-tested muted"></div>
-            <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:10px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
-            <div id="cpuBenchResult" class="bench-out">Ready — Select Quick Bench or 30s / 60s / 120s / 5m Heat Stress</div>
+            <div class="task-clear-footer">
+              <button id="btnClearCpu" class="btn btn-clear" title="Clear CPU saved stress results">🧹 Clear CPU Results</button>
+            </div>
           </div>
           <div class="card gpu-adaptive-card">
             <div class="gpu-card-header">
@@ -187,57 +213,61 @@
               </div>
             </div>
 
-            <!-- Control Dock (Task 1: GPU Cooling & Stability Stress) -->
-            <div class="gpu-control-dock">
-              <div class="gpu-dock-left">
-                <div class="gpu-pill-group" id="gpuDurationGroup" role="group" aria-label="Soak Duration">
-                  <button type="button" class="gpu-pill" data-dur="60">60s Quick</button>
-                  <button type="button" class="gpu-pill active" data-dur="180">3m Standard</button>
-                  <button type="button" class="gpu-pill" data-dur="300">5m Deep</button>
-                </div>
-                <div class="gpu-pill-group" id="gpuModeGroup" role="group" aria-label="Stress Mode">
-                  <button type="button" class="gpu-pill active" data-mode="gpu">GPU Only</button>
-                  <button type="button" class="gpu-pill" data-mode="combined">CPU + GPU</button>
-                </div>
+            <!-- GPU Task 1: Cooling & Stability Stress -->
+            <div class="task-card">
+              <div class="task-head">
+                <div class="task-title">Task 1 · Cooling &amp; Stability Stress <span class="task-dur">1–5 min</span></div>
+                <span id="gpuTask1Badge" class="task-badge">Untested</span>
               </div>
-              <div class="gpu-dock-right">
-                <button id="btnGpuBench" class="btn btn-primary">▶ Start GPU Stress</button>
+              <div class="task-cap">Auto-scales any iGPU or RTX/Radeon dGPU to 25–45 ms/frame to test cooling &amp; sustained stability.</div>
+              <div class="row-gap">
+                <div class="gpu-pill-group" id="gpuDurationGroup" role="group" aria-label="GPU Stress Duration">
+                  <button type="button" class="gpu-pill" data-dur="60">60s</button>
+                  <button type="button" class="gpu-pill active" data-dur="180">3m</button>
+                  <button type="button" class="gpu-pill" data-dur="300">5m</button>
+                </div>
+                <button id="btnGpuBench" class="btn btn-primary">🔥 Start GPU Stress</button>
                 <button id="btnFlagArtifacts" class="btn btn-secondary" title="Click if you see flickering, colored blocks, or lines on screen">⚠ Screen Glitches / Lines</button>
               </div>
+              <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
+              <div id="gpuScoreBreakdown" class="gpu-breakdown-strip hidden"></div>
+              <div id="gpuTask1Result" class="bench-out"></div>
+              <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
             </div>
-            <div class="muted" style="font-size:11px;margin-top:5px;">Tip: Click <strong>⚠ Screen Glitches / Lines</strong> if you see flickering, colored blocks, or lines on screen during stress.</div>
-            <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
-
-            <div id="gpuLastTested" class="last-tested muted"></div>
-            <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
-            <div id="gpuScoreBreakdown" class="gpu-breakdown-strip hidden"></div>
-            <div id="gpuFpsOut" class="bench-out">Idle — Auto-scales any iGPU or RTX/Radeon dGPU to 25–45 ms/frame</div>
 
             <!-- GPU Task 2: Video Memory (VRAM) Check -->
             <div class="task-card">
               <div class="task-head">
                 <div class="task-title">Task 2 · Video Memory (VRAM) Check <span class="task-dur">~5–10s</span></div>
+                <span id="gpuTask2Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Allocates and verifies WebGL2 video memory buffers to catch faulty VRAM chips.</div>
               <div class="row-gap">
                 <button id="btnGpuVramCheck" class="btn btn-secondary">🧩 Run Video Memory Check</button>
               </div>
-              <div id="gpuVramResult" class="bench-out"></div>
+              <div id="gpuTask2Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: 0 VRAM errors (0) · 🟡 Warn: Partial buffer limit (-15, Max 85) · 🔴 Fail: Readback/allocation error (-70, Max 20, Overall ≤50)</div>
             </div>
 
             <!-- GPU Task 3: Full-Laptop Power & Cooling Stress (CPU + GPU) -->
             <div class="task-card">
               <div class="task-head">
-                <div class="task-title">Task 3 · Full-Laptop Power &amp; Cooling Stress (CPU + GPU) <span class="task-dur">1–3 min</span></div>
+                <div class="task-title">Task 3 · Full-Laptop Power &amp; Cooling (CPU + GPU) <span class="task-dur">60s–3m</span></div>
+                <span id="gpuTask3Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Stresses CPU and GPU together to test shared cooling pipes and detect undersized/knockoff AC chargers.</div>
               <div class="row-gap">
-                <button id="btnGpuCombinedStress" class="btn btn-secondary">⚡ Run Combined CPU + GPU Stress</button>
+                <div class="gpu-pill-group" id="gpuCombinedDurGroup" role="group" aria-label="Combined Stress Duration">
+                  <button type="button" class="gpu-pill active" data-cdur="60">60s</button>
+                  <button type="button" class="gpu-pill" data-cdur="180">3m</button>
+                </div>
+                <button id="btnGpuCombinedStress" class="btn btn-secondary">⚡ Run Combined CPU + GPU</button>
               </div>
+              <div id="gpuTask3Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
             </div>
 
+            <div id="gpuLastTested" class="last-tested muted"></div>
             <div class="task-clear-footer">
               <button id="btnClearGpu" class="btn btn-clear" title="Clear GPU saved stress results">🧹 Clear GPU Results</button>
             </div>
@@ -284,28 +314,31 @@
             <div class="task-card">
               <div class="task-head">
                 <div class="task-title">Task 1 · Memory Speed &amp; Bandwidth Check <span class="task-dur">~3s</span></div>
+                <span id="ramTask1Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Quick 128MB memory bandwidth test and active DIMM slot check.</div>
               <div class="row-gap">
                 <button id="btnRamBench" class="btn btn-primary">⚡ Quick Speed Check (128MB)</button>
               </div>
+              <div id="ramTask1Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: Normal bandwidth &amp; all slots active (0) · 🟡 Warn: Single-channel (-5) / Slow (-15, Max 85) · 🔴 Fail: Unrecognized RAM (-20, Max 75)</div>
             </div>
 
             <div class="task-card">
               <div class="task-head">
                 <div class="task-title">Task 2 · Memory Error &amp; Stability Check <span class="task-dur">~10–25s</span></div>
+                <span id="ramTask2Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Writes &amp; verifies 5 bit-patterns across free RAM to catch faulty sticks.</div>
               <div class="row-gap">
                 <button id="btnRamDeepShop" class="btn btn-secondary">🔥 Deep 5-Pass (35% Free)</button>
                 <button id="btnRamDeepHome" class="btn btn-secondary">🔬 Heavy 5-Pass (55% Free)</button>
               </div>
+              <div id="ramTask2Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: 0 bit errors (0) · 🟡 Warn: Instability (-35, Max 60) · 🔴 Fail: ≥1 bit error (-75, Max 20, Overall ≤45)</div>
             </div>
 
             <div id="ramLastTested" class="last-tested muted"></div>
-            <div id="ramBenchResult" class="bench-out"></div>
             <div class="task-clear-footer">
               <button id="btnClearRam" class="btn btn-clear" title="Clear RAM saved test result & score">🧹 Clear RAM Results</button>
             </div>
@@ -318,40 +351,44 @@
             <div class="task-card">
               <div class="task-head">
                 <div class="task-title">Task 1 · Quick Speed Check <span class="task-dur">~2–5s</span></div>
+                <span id="diskTask1Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Quick 64MB sequential read/write speed test against your drive class (NVMe / SATA / HDD).</div>
               <div class="row-gap">
                 <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Quick Speed</button>
               </div>
+              <div id="diskTask1Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: Meets drive class speed (0) · 🟡 Warn: Sluggish (-15, Max 85) · 🔴 Fail: Severely slow &lt;50% (-35, Max 60)</div>
             </div>
 
             <div class="task-card">
               <div class="task-head">
                 <div class="task-title">Task 2 · Fake SSD / Speed-Drop Check <span class="task-dur">~5–20s</span></div>
+                <span id="diskTask2Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Writes 1GB (8×128MB) to catch fake/remarked SSDs or severe SLC cache speed collapse.</div>
               <div class="row-gap">
                 <button id="btnDiskSustained" class="btn btn-secondary">🧪 Fake SSD / Speed-Drop Check (1GB)</button>
               </div>
-              <div id="diskSustainedResult" class="bench-out"></div>
+              <div id="diskTask2Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: Speed drop ≤70% (0) · 🟡 Warn: Drop &gt;70% SLC Collapse (-15) · 🔴 Fail: Write I/O error (-80, Max 15, Overall ≤45)</div>
             </div>
 
             <div class="task-card">
               <div class="task-head">
                 <div class="task-title">Task 3 · Bad Sector / Surface Scan <span class="task-dur">~5–30s</span></div>
+                <span id="diskTask3Badge" class="task-badge">Untested</span>
               </div>
               <div class="task-cap">Verifies random disk blocks for read/write I/O errors and latency spikes.</div>
               <div class="row-gap">
                 <button id="btnSurfaceSample" class="btn btn-secondary">🔍 Quick 32MB</button>
                 <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Deep 256MB</button>
               </div>
+              <div id="diskTask3Result" class="bench-out"></div>
               <div class="task-rules-footer">🟢 Pass: 0 bad blocks (0) · 🟡 Warn: Media/latency warnings (-35, Max 55) · 🔴 Fail: I/O error / SMART FAIL (-80, Max 15, Overall ≤45)</div>
             </div>
 
             <div id="diskLastTested" class="last-tested muted"></div>
-            <div id="diskBenchResult" class="bench-out"></div>
             <div class="task-clear-footer">
               <button id="btnClearDisk" class="btn btn-clear" title="Clear Storage saved test results">🧹 Clear Storage Results</button>
             </div>
@@ -661,7 +698,7 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.0.0)</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.0.1)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 

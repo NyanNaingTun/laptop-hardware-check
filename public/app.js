@@ -778,7 +778,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.0.0): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.0.1): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
@@ -908,7 +908,8 @@ document.getElementById('btnExport').addEventListener('click', async () => {
 // --- Benchmarks ---
 document.getElementById('btnCpuStress').addEventListener('click', async () => {
   const btn = document.getElementById('btnCpuStress');
-  const out = document.getElementById('cpuBenchResult');
+  const out = document.getElementById('cpuTask1Result');
+  setTaskBadge('cpuTask1Badge', 'running', 'Running…');
   btn.disabled = true;
   out.textContent = 'Running Single-Core (1s) + Multi-Core (2s) CPU benchmark...';
   try {
@@ -1011,63 +1012,79 @@ async function clearStressTest(types, uiResetFn) {
   } catch (_) {}
 }
 
+function setTaskBadge(id, state, text) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = 'task-badge' + (state && state !== 'untested' ? ` ${state}` : '');
+  el.textContent = text || (state === 'pass' ? '✅ Pass' : state === 'warn' ? '⚠ Warn' : state === 'fail' ? '❌ Fail' : state === 'running' ? 'Running…' : 'Untested');
+}
+
 document.getElementById('btnClearCpu')?.addEventListener('click', () => {
-  clearStressTest(['cpuHeat'], () => {
+  clearStressTest(['cpuBench', 'cpuHeat'], () => {
     sessionResults.cpu = null;
-    const out = document.getElementById('cpuBenchResult');
-    if (out) out.textContent = 'Cleared — Ready to run CPU Quick Bench or Heat Stress';
+    ['cpuTask1Result', 'cpuTask2Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    setTaskBadge('cpuTask1Badge', 'untested', 'Untested');
+    setTaskBadge('cpuTask2Badge', 'untested', 'Untested');
   });
 });
 
 document.getElementById('btnClearGpu')?.addEventListener('click', () => {
-  clearStressTest(['gpuStress', 'gpuIgpu', 'gpuDgpu'], () => {
+  clearStressTest(['gpuStress', 'gpuIgpu', 'gpuDgpu', 'gpuVram'], () => {
     sessionResults.gpu = null;
     gpuSlotStatus.igpu = null;
     gpuSlotStatus.dgpu = null;
     if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
-    const out = document.getElementById('gpuFpsOut');
-    if (out) out.textContent = 'Cleared — Ready to run GPU 3D Stress Test';
+    ['gpuTask1Result', 'gpuTask2Result', 'gpuTask3Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    setTaskBadge('gpuTask1Badge', 'untested', 'Untested');
+    setTaskBadge('gpuTask2Badge', 'untested', 'Untested');
+    setTaskBadge('gpuTask3Badge', 'untested', 'Untested');
   });
 });
 
 document.getElementById('btnClearRam')?.addEventListener('click', () => {
   clearStressTest(['ramBench'], () => {
     sessionResults.ram = null;
-    const out = document.getElementById('ramBenchResult');
-    if (out) out.textContent = 'Cleared — Ready to run RAM Test';
+    ['ramTask1Result', 'ramTask2Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    setTaskBadge('ramTask1Badge', 'untested', 'Untested');
+    setTaskBadge('ramTask2Badge', 'untested', 'Untested');
   });
 });
 
 document.getElementById('btnClearDisk')?.addEventListener('click', () => {
   clearStressTest(['diskBench', 'diskSustained', 'diskSurface'], () => {
     sessionResults.disk = null;
-    const out = document.getElementById('diskBenchResult');
-    if (out) out.textContent = 'Cleared — Ready to run Storage Speed or Surface Test';
-    const susOut = document.getElementById('diskSustainedResult');
-    if (susOut) susOut.textContent = '';
+    ['diskTask1Result', 'diskTask2Result', 'diskTask3Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+    setTaskBadge('diskTask1Badge', 'untested', 'Untested');
+    setTaskBadge('diskTask2Badge', 'untested', 'Untested');
+    setTaskBadge('diskTask3Badge', 'untested', 'Untested');
   });
 });
 
 document.getElementById('btnDiskSustained')?.addEventListener('click', async () => {
   const btn = document.getElementById('btnDiskSustained');
-  const out = document.getElementById('diskSustainedResult');
+  const out = document.getElementById('diskTask2Result');
   if (btn) btn.disabled = true;
-  if (out) out.textContent = '🧪 Running Sustained Write (1GB in 128MB chunks)…';
+  setTaskBadge('diskTask2Badge', 'running', 'Running…');
+  if (out) out.textContent = '🧪 Running Fake SSD / Speed-Drop Check (1GB in 128MB chunks)…';
   try {
     const resp = await fetch('/api/bench/disk-sustained', { method: 'POST' });
     const res = await resp.json();
     if (!resp.ok || !res.ok) {
-      if (out) out.innerHTML = `<span style="color:#fb7185">❌ Sustained Write Failed: ${res.error || 'I/O Error'}</span>`;
+      if (out) out.innerHTML = `<span style="color:#fb7185">❌ Write Failed: ${res.error || 'I/O Error'}</span>`;
+      setTaskBadge('diskTask2Badge', 'fail', '❌ Fail (-80)');
       await reportStressResult('diskSustained', 'fail', 'Sustained Write I/O Error');
     } else if (res.slcCacheCollapse) {
-      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ SLC Cache Collapse (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s) • Deducts -15`;
+      if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ SLC Cache Collapse (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s)`;
+      setTaskBadge('diskTask2Badge', 'warn', '⚠ Warn (-15)');
       await reportStressResult('diskSustained', 'warn', res.detail);
     } else {
       if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ Sustained Write OK (-${res.dropPct}%)</span> — ${res.totalMB}MB: First 128MB ${res.firstChunkMBs} MB/s → Last 128MB ${res.lastChunkMBs} MB/s (Avg ${res.avgMBs} MB/s)`;
+      setTaskBadge('diskTask2Badge', 'pass', '✅ Pass (0)');
       await reportStressResult('diskSustained', 'pass', res.detail);
     }
   } catch (err) {
     if (out) out.textContent = `Sustained Write error: ${err.message}`;
+    setTaskBadge('diskTask2Badge', 'fail', '❌ Error');
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1075,7 +1092,8 @@ document.getElementById('btnDiskSustained')?.addEventListener('click', async () 
 
 document.getElementById('btnRamBench').addEventListener('click', async () => {
   const btn = document.getElementById('btnRamBench');
-  const out = document.getElementById('ramBenchResult');
+  const out = document.getElementById('ramTask1Result');
+  setTaskBadge('ramTask1Badge', 'running', 'Running…');
   btn.disabled = true;
   out.textContent = 'Testing 128MB RAM read/write pattern...';
   try {
@@ -1109,7 +1127,8 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
 
 document.getElementById('btnDiskBench').addEventListener('click', async () => {
   const btn = document.getElementById('btnDiskBench');
-  const out = document.getElementById('diskBenchResult');
+  const out = document.getElementById('diskTask1Result');
+  setTaskBadge('diskTask1Badge', 'running', 'Running…');
   btn.disabled = true;
   out.textContent = 'Writing & reading 64MB test file...';
   try {
@@ -1146,7 +1165,8 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
 });
 
 async function runSurfaceVerify(sizeMB, btnEl) {
-  const out = document.getElementById('diskBenchResult');
+  const out = document.getElementById('diskTask3Result');
+  setTaskBadge('diskTask3Badge', 'running', 'Running…');
   if (btnEl) btnEl.disabled = true;
   out.textContent = `🔍 Running ${sizeMB}MB Random Surface Verify (1MB blocks)...`;
   try {
@@ -1177,7 +1197,8 @@ document.getElementById('btnSurfaceSample')?.addEventListener('click', (e) => ru
 document.getElementById('btnSurfaceHome')?.addEventListener('click', (e) => runSurfaceVerify(256, e.currentTarget));
 
 async function runDeepRam(mode, btnEl) {
-  const out = document.getElementById('ramBenchResult');
+  const out = document.getElementById('ramTask2Result');
+  setTaskBadge('ramTask2Badge', 'running', 'Running…');
   if (btnEl) btnEl.disabled = true;
   out.textContent = mode === 'home'
     ? '🔬 Running Home Deep RAM Burn-in (55% Free RAM × 5-Pass Bit Patterns)...'
@@ -1235,7 +1256,7 @@ function finishCpuHeatStress(stoppedManually = false) {
   const stopBtn = document.getElementById('btnHeatStop');
   const progWrap = document.getElementById('cpuProgWrap');
   const progBar = document.getElementById('cpuProgBar');
-  const out = document.getElementById('cpuBenchResult');
+  const out = document.getElementById('cpuTask2Result');
   if (stopBtn) stopBtn.style.display = 'none';
   if (progBar) progBar.style.width = '100%';
   setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
@@ -1247,7 +1268,7 @@ function finishCpuHeatStress(stoppedManually = false) {
 }
 
 async function startHeatStress(durationSec) {
-  const out = document.getElementById('cpuBenchResult');
+  const out = document.getElementById('cpuTask2Result');
   const stopBtn = document.getElementById('btnHeatStop');
   const progWrap = document.getElementById('cpuProgWrap');
   const progBar = document.getElementById('cpuProgBar');
@@ -1512,14 +1533,16 @@ document.getElementById('btnFlagArtifacts')?.addEventListener('click', () => {
 // GPU Task 2: Dedicated Video Memory (VRAM) Check
 document.getElementById('btnGpuVramCheck')?.addEventListener('click', async () => {
   const btn = document.getElementById('btnGpuVramCheck');
-  const out = document.getElementById('gpuVramResult');
+  const out = document.getElementById('gpuTask2Result');
   if (btn) btn.disabled = true;
+  setTaskBadge('gpuTask2Badge', 'running', 'Running…');
   if (out) out.textContent = '🧩 Allocating & verifying WebGL2 video memory buffers…';
   try {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2') || c.getContext('webgl');
     if (!gl) {
       if (out) out.innerHTML = '<span style="color:#fb7185">❌ WebGL unavailable — cannot verify VRAM</span>';
+      setTaskBadge('gpuTask2Badge', 'fail', '❌ Fail (-70)');
       await reportStressResult('gpuVram', 'fail', 'WebGL unavailable for VRAM check');
       return;
     }
@@ -1547,16 +1570,20 @@ document.getElementById('btnGpuVramCheck')?.addEventListener('click', async () =
     }
     if (errors > 0 && allocated === 0) {
       if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ VRAM Check Failed</span> — Allocation error (-70, Max 20, Overall ≤50)`;
+      setTaskBadge('gpuTask2Badge', 'fail', '❌ Fail (-70)');
       await reportStressResult('gpuVram', 'fail', 'VRAM Allocation Failure');
     } else if (allocated < targetBuffers / 2) {
       if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ Partial VRAM Limit</span> — Verified ${allocated * 4}MB / ${targetBuffers * 4}MB (-15, Max 85)`;
+      setTaskBadge('gpuTask2Badge', 'warn', '⚠ Warn (-15)');
       await reportStressResult('gpuVram', 'warn', `Partial VRAM (${allocated * 4}MB verified)`);
     } else {
       if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ VRAM Check Passed</span> — Verified ${allocated * 4}MB with 0 errors`;
+      setTaskBadge('gpuTask2Badge', 'pass', '✅ Pass (0)');
       await reportStressResult('gpuVram', 'pass', `VRAM OK (${allocated * 4}MB, 0 errors)`);
     }
   } catch (err) {
     if (out) out.innerHTML = `<span style="color:#fb7185">❌ VRAM Check Error: ${err.message}</span>`;
+    setTaskBadge('gpuTask2Badge', 'fail', '❌ Fail (-70)');
     await reportStressResult('gpuVram', 'fail', `VRAM Error: ${err.message}`);
   } finally {
     if (btn) btn.disabled = false;
@@ -1564,12 +1591,21 @@ document.getElementById('btnGpuVramCheck')?.addEventListener('click', async () =
 });
 
 // GPU Task 3: Dedicated Full-Laptop Power & Cooling Stress (CPU + GPU Combined)
+let gpuCombinedDurationSec = 60;
+document.querySelectorAll('#gpuCombinedDurGroup .gpu-pill').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (gpuRunning) return;
+    document.querySelectorAll('#gpuCombinedDurGroup .gpu-pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    gpuCombinedDurationSec = Number(btn.dataset.cdur || 60);
+  });
+});
+
 document.getElementById('btnGpuCombinedStress')?.addEventListener('click', () => {
   if (gpuRunning) return;
   gpuStressMode = 'combined';
-  document.querySelectorAll('#gpuModeGroup .gpu-pill').forEach(b => {
-    b.classList.toggle('active', b.dataset.mode === 'combined');
-  });
+  gpuBenchDurationSec = gpuCombinedDurationSec;
+  setTaskBadge('gpuTask3Badge', 'running', 'Running…');
   document.getElementById('btnGpuBench')?.click();
 });
 
@@ -1663,7 +1699,7 @@ function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwi
   const btn = document.getElementById('btnGpuBench');
   const progWrap = document.getElementById('gpuProgWrap');
   const progBar = document.getElementById('gpuProgBar');
-  const fpsOut = document.getElementById('gpuFpsOut');
+  const fpsOut = document.getElementById(gpuStressMode === 'combined' ? 'gpuTask3Result' : 'gpuTask1Result');
   const phaseHud = document.getElementById('gpuPhaseHud');
 
   if (btn) {
@@ -1746,7 +1782,7 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
     return;
   }
   const btn = document.getElementById('btnGpuBench');
-  const fpsOut = document.getElementById('gpuFpsOut');
+  const fpsOut = document.getElementById(gpuStressMode === 'combined' ? 'gpuTask3Result' : 'gpuTask1Result');
   const progWrap = document.getElementById('gpuProgWrap');
   const progBar = document.getElementById('gpuProgBar');
   const phaseHud = document.getElementById('gpuPhaseHud');
