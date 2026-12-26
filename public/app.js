@@ -795,15 +795,35 @@ function buildPdfReportHtml() {
     <tr><th>Security & BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
   </table>
 
-  <h2>2. Performance & Stress Test Results</h2>
+  <h2>2. Performance & Stress Test Results (10 Core Detail Tasks)</h2>
   <table>
-    <tr><th>CPU Quick Benchmark</th><td>${sessionResults.cpuBench}</td></tr>
-    <tr><th>CPU Heat Stress Test</th><td>${sessionResults.cpuHeat}</td></tr>
-    ${hasDualGpu(d)
-      ? `<tr><th>GPU Stress (Add-on / dGPU)</th><td>${sessionResults.gpuDgpu}</td></tr><tr><th>GPU Stress (Built-in / iGPU)</th><td>${sessionResults.gpuIgpu}</td></tr>`
-      : `<tr><th>GPU Stress (Built-in / iGPU)</th><td>${sessionResults.gpuIgpu}</td></tr>`}
-    <tr><th>RAM Stability (128MB)</th><td>${sessionResults.ramBench}</td></tr>
-    <tr><th>Storage Speed (64MB)</th><td>${sessionResults.diskBench}</td></tr>
+    <tr><th>CPU Task 1 · Core Speed & Scaling</th><td>${sessionResults.cpuBench !== 'Not Run' ? sessionResults.cpuBench : (savedStressResults.cpuBench?.detail || 'Not Run')}</td></tr>
+    <tr><th>CPU Task 2 · Sustained Heat Stress</th><td>${sessionResults.cpuHeat !== 'Not Run' ? sessionResults.cpuHeat : (savedStressResults.cpuHeat?.detail || 'Not Run')}</td></tr>
+    ${(() => {
+      const fmtGpuSlot = (slot, saved, fallback) => {
+        if (slot && (typeof slot.score === 'number' || slot.detail)) {
+          const sc = typeof slot.score === 'number' ? `<strong>${slot.score}/100</strong>` : '';
+          const rend = slot.renderer ? ` • ${slot.renderer}` : '';
+          const det = slot.detail ? ` • ${slot.detail}` : '';
+          return `${sc}${rend}${det}`.replace(/^ • /, '') || fallback || 'Not Run';
+        }
+        if (saved?.detail) return `${typeof saved.score === 'number' ? `<strong>${saved.score}/100</strong> • ` : ''}${saved.detail}`;
+        return fallback && fallback !== 'Not Run' ? fallback : 'Not Run';
+      };
+      const igpuStr = fmtGpuSlot(gpuSlotStatus.igpu, savedStressResults.gpuIgpu, sessionResults.gpuIgpu);
+      const dgpuStr = fmtGpuSlot(gpuSlotStatus.dgpu, savedStressResults.gpuDgpu, sessionResults.gpuDgpu);
+      const vramStr = savedStressResults.gpuVram?.detail || 'Not Run';
+      const acStr = savedStressResults.acDrain?.detail || 'No AC Power Drain Detected';
+      return (hasDualGpu(d)
+        ? `<tr><th>GPU Task 1 · Built-in iGPU Stress</th><td>${igpuStr}</td></tr><tr><th>GPU Task 1 · Add-on dGPU Stress</th><td>${dgpuStr}</td></tr>`
+        : `<tr><th>GPU Task 1 · GPU Cooling & Stability</th><td>${igpuStr}</td></tr>`)
+        + `<tr><th>GPU Task 2 · Video Memory (VRAM) Check</th><td>${vramStr}</td></tr>`
+        + `<tr><th>GPU Task 3 · Power & AC Charger Check</th><td>${acStr}</td></tr>`;
+    })()}
+    <tr><th>RAM Tasks 1 & 2 · Speed & Bit-Error Check</th><td>${sessionResults.ramBench !== 'Not Run' ? sessionResults.ramBench : (savedStressResults.ramBench?.detail || 'Not Run')}</td></tr>
+    <tr><th>Storage Task 1 · Quick Speed (64MB)</th><td>${sessionResults.diskBench !== 'Not Run' ? sessionResults.diskBench : (savedStressResults.diskBench?.detail || 'Not Run')}</td></tr>
+    <tr><th>Storage Task 2 · Fake SSD / Speed-Drop (1GB)</th><td>${savedStressResults.diskSustained?.detail || 'Not Run'}</td></tr>
+    <tr><th>Storage Task 3 · Bad Sector / Surface Scan</th><td>${savedStressResults.diskSurface?.detail || 'Not Run'}</td></tr>
   </table>
 
   <div class="grid2">
