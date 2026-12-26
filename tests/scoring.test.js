@@ -1,0 +1,272 @@
+'use strict';
+
+const assert = require('assert');
+const http = require('http');
+const { calculateOverallScore } = require('../server/hardware');
+const { startServer } = require('../server/index');
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`  [PASS] ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`  [FAIL] ${name}: ${err.message}`);
+    failed++;
+  }
+}
+
+async function testAsync(name, fn) {
+  try {
+    await fn();
+    console.log(`  [PASS] ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`  [FAIL] ${name}: ${err.message}`);
+    failed++;
+  }
+}
+
+function makeBaseLaptop(overrides = {}) {
+  return {
+    cpu: { brand: 'Intel Core i7-13700H', cores: 14, temperature: 55 },
+    storage: {
+      disks: [{ name: 'Samsung 990 PRO 2TB', type: 'NVMe', sizeGB: 2000, smartStatus: 'Ok' }],
+      nvmeHealth: [{ name: 'Samsung 990 PRO 2TB', mediaType: 'NVMe SSD', healthStatus: 'Healthy', wearPercent: 2, tempC: 42, readErrorsUncorrected: 0, writeErrorsUncorrected: 0 }]
+    },
+    memory: {
+      totalGB: 32,
+      slots: [{ sizeGB: 16 }, { sizeGB: 16 }]
+    },
+    graphics: {
+      controllers: [
+        { vendor: 'Intel', model: 'Intel Iris Xe Graphics', vramMB: 0 },
+        { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 4060 Laptop GPU', vramMB: 8192 }
+      ]
+    },
+    battery: { hasBattery: true, healthPercent: 95, cycleCount: 45 },
+    security: { biosLock: 'Unlocked (No BIOS Password)' },
+    ...overrides
+  };
+}
+
+function postJson(port, path, body) {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port,
+      path,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }
+    }, (res) => {
+      let raw = '';
+      res.on('data', chunk => { raw += chunk; });
+      res.on('end', () => {
+        try { resolve({ status: res.statusCode, body: JSON.parse(raw) }); }
+        catch (e) { reject(e); }
+      });
+    });
+    req.on('error', reject);
+    req.write(data);
+    req.end();
+  });
+}
+
+(async () => {
+  console.log('\n=== 1. Unit Tests: 8-Category Start-at-100 Scoring ===');
+
+  test('Pristine laptop scores 100 (A+, Strong Buy) with all 8 categories active', () => {
+    const data = makeBaseLaptop();
+    const res = calculateOverallScore(
+      data,
+      { display: 'pass', keyboard: 'pass', touchpad: 'pass', audio: 'pass' },
+      { gpuIgpu: { status: 'pass', score: 100 }, gpuDgpu: { status: 'pass', score: 100 } },
+      { cosmeticGrade: 'A' },
+      {}
+    );
+    assert.strictEqual(res.overall, 100);
+    assert.strictEqual(res.grade, 'A+');
+    assert.strictEqual(res.verdict.label, 'Strong Buy');
+    assert.strictEqual(res.totalWeight, 100);
+    assert.strictEqual(res.blockers.length, 0);
+  });
+
+  test('N/A Weight Normalization: Desktop (no battery) + pending interactive/physical normalizes cleanly', () => {
+    const desktop = makeBaseLaptop({
+      battery: { hasBattery: false, healthPercent: null }
+    });
+    const res = calculateOverallScore(desktop, {}, {}, {}, {});
+    // Active weights: CPU(18) + Storage(17) + RAM(15) + GPU(15) + Motherboard(5) = 70
+    assert.strictEqual(res.totalWeight, 70);
+    assert.strictEqual(res.breakdown.battery.score, null);
+    assert.strictEqual(res.breakdown.battery.weight, 0);
+    assert.strictEqual(res.breakdown.interactive.score, null);
+    assert.strictEqual(res.breakdown.physical.score, null);
+    assert.strictEqual(res.overall, 100);
+  });
+
+  test('Low-end laptop (Celeron, 4GB RAM, Intel UHD, HDD) scores 100 when healthy (no spec bias)', () => {
+    const lowEnd = {
+      cpu: { brand: 'Intel Celeron N4020', cores: 2, temperature: 58 },
+      storage: {
+        disks: [{ name: 'WDC WD5000LPCX', type: 'HD', sizeGB: 500, smartStatus: 'Ok' }],
+        nvmeHealth: [{ name: 'WDC WD5000LPCX', mediaType: 'HDD', healthStatus: 'Healthy', wearPercent: 0, tempC: 38, readErrorsUncorrected: 0, writeErrorsUncorrected: 0 }]
+      },
+      memory: { totalGB: 4, slots: [{ sizeGB: 4 }] },
+      graphics: { controllers: [{ vendor: 'Intel', model: 'Intel UHD Graphics 600', vramMB: 128 }] },
+      battery: { hasBattery: true, healthPercent: 90, cycleCount: 120 },
+      security: { biosLock: 'Unlocked (No BIOS Password)' }
+    };
+    const res = calculateOverallScore(lowEnd, {}, { gpuIgpu: { status: 'pass', score: 100 } }, {}, {});
+    assert.strictEqual(res.overall, 100);
+    assert.strictEqual(res.breakdown.gpu.isDualGpu, false);
+  });
+
+  test('Ultra-high-end future laptop (RTX 5090 + AMD Radeon 780M, 128GB RAM, 8TB NVMe, 32-core) detects Dual-GPU', () => {
+    const highEnd = {
+      cpu: { brand: 'AMD Ryzen 9 9955HX', cores: 32, temperature: 62 },
+      storage: {
+        disks: [{ name: 'Sabrent Rocket 5 8TB', type: 'NVMe', sizeGB: 8000, smartStatus: 'Ok' }],
+        nvmeHealth: [{ name: 'Sabrent Rocket 5 8TB', mediaType: 'NVMe SSD', healthStatus: 'Healthy', wearPercent: 0, tempC: 45, readErrorsUncorrected: 0, writeErrorsUncorrected: 0 }]
+      },
+      memory: { totalGB: 128, slots: [{ sizeGB: 64 }, { sizeGB: 64 }] },
+      graphics: {
+        controllers: [
+          { vendor: 'AMD', model: 'AMD Radeon 780M Graphics', vramMB: 512 },
+          { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 5090 Laptop GPU', vramMB: 24576 }
+        ]
+      },
+      battery: { hasBattery: true, healthPercent: 100, cycleCount: 3 },
+      security: { biosLock: 'Unlocked (No BIOS Password)' }
+    };
+    const res = calculateOverallScore(highEnd, {}, { gpuIgpu: { status: 'pass', score: 98 } }, {}, {});
+    assert.strictEqual(res.breakdown.gpu.isDualGpu, true, 'Expected AMD Radeon 780M + RTX 5090 to be detected as Dual-GPU');
+    assert.strictEqual(res.breakdown.gpu.score, 80, 'Expected Cap 80 when dGPU untested on Dual-GPU');
+  });
+
+  test('Intel Arc B580 (Battlemage) + Intel UHD is detected as Dual-GPU', () => {
+    const arcSystem = makeBaseLaptop({
+      graphics: {
+        controllers: [
+          { vendor: 'Intel', model: 'Intel UHD Graphics 770', vramMB: 128 },
+          { vendor: 'Intel', model: 'Intel Arc B580 Graphics', vramMB: 12288 }
+        ]
+      }
+    });
+    const res = calculateOverallScore(arcSystem, {}, { gpuIgpu: { status: 'pass', score: 95 } }, {}, {});
+    assert.strictEqual(res.breakdown.gpu.isDualGpu, true, 'Expected Intel Arc B580 + UHD to be detected as Dual-GPU');
+    assert.strictEqual(res.breakdown.gpu.score, 80);
+  });
+
+  console.log('\n=== 2. Unit Tests: Global Overall Safety Caps ===');
+
+  test('Swollen Battery caps overall score <= 35 and triggers Walk Away', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {}, { swollenBattery: true }, {});
+    assert.ok(res.overall <= 35, `Expected overall <= 35, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 35);
+    assert.ok(res.verdict.label.startsWith('Walk Away'));
+  });
+
+  test('BIOS / MDM Lock caps overall score <= 40', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {}, {}, { flags: { biosOrMdmLock: true } });
+    assert.ok(res.overall <= 40, `Expected overall <= 40, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 40);
+  });
+
+  test('GPU Hard Crash caps overall score <= 40', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      gpuDgpu: { status: 'fail', score: 0, flags: { hardCrash: true } }
+    }, {}, {});
+    assert.ok(res.overall <= 40, `Expected overall <= 40, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 40);
+  });
+
+  test('Failing SMART / Media Errors > 10 caps overall score <= 45', () => {
+    const badDisk = makeBaseLaptop({
+      storage: {
+        disks: [],
+        nvmeHealth: [{ name: 'Bad SSD', mediaType: 'NVMe', healthStatus: 'Healthy', wearPercent: 5, tempC: 40, readErrorsUncorrected: 15, writeErrorsUncorrected: 0 }]
+      }
+    });
+    const res = calculateOverallScore(badDisk, {}, {}, {}, {});
+    assert.ok(res.overall <= 45, `Expected overall <= 45, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 45);
+  });
+
+  test('RAM Bit Errors caps overall score <= 45', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      ramBench: { status: 'fail', detail: '3 Bit Errors' }
+    }, {}, {});
+    assert.ok(res.overall <= 45, `Expected overall <= 45, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 45);
+  });
+
+  test('Liquid Corrosion caps overall score <= 45', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {}, { flags: { liquidCorrosion: true } }, {});
+    assert.ok(res.overall <= 45, `Expected overall <= 45, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 45);
+  });
+
+  test('CPU Thermal Shutdown caps overall score <= 50', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      cpuHeat: { status: 'fail', sustainedTempC: 100, thermalShutdown: true }
+    }, {}, {});
+    assert.ok(res.overall <= 50, `Expected overall <= 50, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 50);
+  });
+
+  test('GPU Artifacts / Dead dGPU caps overall score <= 50', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      gpuDgpu: { status: 'fail', score: 20, flags: { artifacts: true } }
+    }, {}, {});
+    assert.ok(res.overall <= 50, `Expected overall <= 50, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 50);
+  });
+
+  console.log('\n=== 3. Integration Tests: Express API Endpoints & Per-Test Clear ===');
+
+  const srv = await startServer(0);
+  const port = srv.server.address().port;
+
+  await testAsync('POST /api/stress-result saves metadata and /api/stress-result/clear removes it', async () => {
+    const r1 = await postJson(port, '/api/stress-result', {
+      type: 'gpuDgpu', status: 'warn', detail: '85°C', score: 78, cap: 85, peakTempC: 85
+    });
+    assert.strictEqual(r1.status, 200);
+    assert.strictEqual(r1.body.stressResults.gpuDgpu.score, 78);
+
+    const r2 = await postJson(port, '/api/stress-result/clear', { types: ['gpuDgpu'] });
+    assert.strictEqual(r2.status, 200);
+    assert.strictEqual(r2.body.stressResults.gpuDgpu, undefined);
+  });
+
+  await testAsync('POST /api/physical-result & /api/board-result update and reset cleanly', async () => {
+    const r1 = await postJson(port, '/api/physical-result', {
+      cosmeticGrade: 'B', swollenBattery: true, flags: { liquidCorrosion: true }
+    });
+    assert.strictEqual(r1.status, 200);
+    assert.strictEqual(r1.body.physicalResults.cosmeticGrade, 'B');
+    assert.strictEqual(r1.body.physicalResults.swollenBattery, true);
+
+    const r2 = await postJson(port, '/api/physical-result', { reset: true });
+    assert.strictEqual(r2.status, 200);
+    assert.deepStrictEqual(r2.body.physicalResults, {});
+
+    const r3 = await postJson(port, '/api/board-result', { flags: { biosOrMdmLock: true } });
+    assert.strictEqual(r3.status, 200);
+    assert.strictEqual(r3.body.boardResults.flags.biosOrMdmLock, true);
+
+    const r4 = await postJson(port, '/api/board-result', { reset: true });
+    assert.strictEqual(r4.status, 200);
+    assert.deepStrictEqual(r4.body.boardResults, {});
+  });
+
+  srv.server.close();
+
+  console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
+  if (failed > 0) process.exit(1);
+})();

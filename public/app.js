@@ -45,7 +45,14 @@ function renderScore(score) {
   const circumference = 326.7;
   const offset = circumference - (score.overall / 100) * circumference;
   arc.style.strokeDashoffset = offset;
-  arc.style.stroke = score.overall >= 80 ? '#10b981' : score.overall >= 60 ? '#f59e0b' : '#ef4444';
+  const hasBlockers = Array.isArray(score.blockers) && score.blockers.length > 0;
+  arc.style.stroke = (hasBlockers || score.overall < 55)
+    ? '#ef4444'
+    : score.overall >= 85
+      ? '#10b981'
+      : score.overall >= 70
+        ? '#38bdf8'
+        : '#f59e0b';
 
   document.getElementById('overallScore').textContent = score.overall;
   document.getElementById('overallGrade').textContent = `GRADE ${score.grade}`;
@@ -53,60 +60,76 @@ function renderScore(score) {
   const badge = document.getElementById('verdictBadge');
   badge.textContent = score.verdict.label;
   badge.className = `verdict-badge ${score.verdict.color}`;
-  document.getElementById('verdictTitle').textContent = `Overall Hardware Score: ${score.overall} / 100`;
+  document.getElementById('verdictTitle').textContent = `Overall Buyer Score: ${score.overall} / 100`;
   document.getElementById('verdictBurmese').textContent = score.verdict.burmese;
 
   const tipRules = {
-    battery: {
-      title: '🔋 Battery Health (20% Weight)',
+    cpu: {
+      title: '🧠 CPU & Thermals (18% Weight · Start at 100)',
       lines: [
-        '≥ 85% Health → 100 (Excellent)',
-        '70% – 84% Health → 80 (Good)',
-        '50% – 69% Health → 55 (Aging)',
-        '< 50% Health → 25 (Replace)',
-        'Desktop / No Battery → N/A (Excluded)'
+        'Sustained <80°C (0) • 80–89°C (-5)',
+        'Sustained 90–94°C (-15, Max 85) • ≥95°C (-30, Max 65)',
+        'Clock drop 10–20% (-10) • 20–35% (-25, Max 70)',
+        'Drop >35% or Thermal Shutdown (-50, Max 40 • Overall ≤50)'
       ]
     },
     storage: {
-      title: '💿 Storage & SMART (20% Weight)',
+      title: '💿 Storage & SMART (17% Weight · Start at 100)',
       lines: [
-        'Healthy SMART & Normal Temp → 100',
-        'SSD 70–79°C / HDD 50–59°C → 75 / 65',
-        'Wear Level 80% – 94% → 55 (Aging)',
-        'Wear ≥ 95% / Critical Temp → 25 / 35',
-        'Bad SMART / Uncorrected Errors → 15 (Max Score 55)'
-      ]
-    },
-    cpu: {
-      title: '🧠 CPU & Thermals (15% Weight)',
-      lines: [
-        'Peak Temp < 80°C (Normal Scaling) → 100',
-        'Peak Temp 80°C – 90°C / Low Scaling → 65',
-        'Peak Temp > 90°C → 25 (Overheat • Max Score 55)'
+        'Health 90–100% (0) • 70–89% (-10, Max 90) • 50–69% (-25, Max 75)',
+        'Health 20–49% (-45, Max 50) • <20% (-70, Max 25)',
+        'Media Errors >0 (-35, Max 55) • Hot Drive (-15, Max 80)',
+        'SMART FAIL / I/O Errors (-80, Max 15 • Overall ≤45)'
       ]
     },
     ram: {
-      title: '💾 RAM / Memory (15% Weight • Dynamic)',
+      title: '💾 RAM / Memory (15% Weight · Start at 100)',
       lines: [
-        '0 Bit Errors & Full Capacity (Any GB) → 100',
-        'Low Bandwidth / High Drop (>20%) → 70',
-        'Slot Mismatch (>20% Missing) → 40',
-        'Bit Errors > 0 → 10 (Max Score 49)'
+        '0 Bit Errors & Full Capacity (0) • Single-Channel (-5)',
+        'Unrecognized RAM / Degraded BW (-20, Max 75)',
+        'Memory Bit Errors ≥1 (-75, Max 20 • Overall ≤45)'
       ]
     },
     gpu: {
-      title: '🎮 GPU & Display (10% Weight)',
+      title: '🎮 GPU & Graphics (15% Weight · Start at 100)',
       lines: [
-        'Tier FPS PASS & Temp < 85°C → 100',
-        'Warm (85°C – 90°C) or Throttling → 60',
-        'Overheat (> 90°C) or Fail → 20 (Max Score 55)'
+        'Peak <75°C (0) • 75–84°C (-5) • 85–89°C (-15, Max 85) • ≥95°C (-50, Max 40)',
+        'Throughput drop 10–20% (-10) • 20–35% (-25, Max 70) • >35% (-45, Max 45)',
+        'Artifacts / VRAM / Code 43 (-70, Max 20/25 • Overall ≤50)',
+        'Hard Freeze/BSOD (-100, Max 0 • Overall ≤40) • Dual-GPU: min(i,d) / Cap 80'
+      ]
+    },
+    battery: {
+      title: '🔋 Battery Health (15% Weight · Start at 100)',
+      lines: [
+        '≥85% (0) • 70–84% (-10, Max 90) • 50–69% (-25, Max 75)',
+        '30–49% (-45, Max 50) • <30% (-70, Max 25) • >600 cycles (-5)',
+        'Swollen Battery (-95, Max 5 • Overall ≤35)',
+        'Desktop / No Battery → N/A (weights auto-normalize)'
       ]
     },
     interactive: {
-      title: '🧪 Interactive Tests (20% Weight)',
+      title: '🧪 Interactive Tests (8% Weight · Start at 100)',
       lines: [
-        'Score = Pass ÷ (Pass + Fail) × 100',
-        'Items marked N/A are excluded'
+        'All Tested PASS (0) • Minor key/mic/cam (-15, Max 85)',
+        'Dead KB/touchpad/audio (-30, Max 65) • Major display (-40, Max 55)',
+        'Untested / N/A excluded (weights auto-normalize)'
+      ]
+    },
+    physical: {
+      title: '🔍 Physical & Cosmetic (7% Weight · Start at 100)',
+      lines: [
+        'Grade A (0) • Grade B (-10, Max 90) • Grade C (-25, Max 75)',
+        'Cracked bezel/loose hinge (-40, Max 55) • Broken hinge (-65, Max 30)',
+        'Liquid residue / corrosion (-80, Max 15 • Overall ≤45)'
+      ]
+    },
+    motherboard: {
+      title: '🔌 Motherboard & Locks (5% Weight · Start at 100)',
+      lines: [
+        'Unlocked & Ports OK (0) • 1 dead USB/BT (-15, Max 85)',
+        'Multi-USB / Wi-Fi / LAN (-35, Max 60) • Loose charge port (-40, Max 55)',
+        'BIOS / Computrace / MDM Lock (-85, Max 10 • Overall ≤40)'
       ]
     }
   };
@@ -115,9 +138,10 @@ function renderScore(score) {
   bd.innerHTML = Object.entries(score.breakdown).map(([k, v]) => {
     const rule = tipRules[k] || { title: k.toUpperCase(), lines: [] };
     const valStr = v.score !== null ? `${v.score}/100` : (v.status === 'pending' ? 'Pending' : 'N/A');
+    const wtStr = v.baseWeight ? ` (${v.baseWeight}%)` : '';
     return `
     <div class="b-item">
-      <div class="b-label">${k}</div>
+      <div class="b-label">${k}${wtStr}</div>
       <div class="b-val">${valStr}</div>
       <div class="b-det">${v.detail}</div>
       <div class="custom-tip">
@@ -148,23 +172,27 @@ function renderScore(score) {
 
   const bBat = document.getElementById('bannerBattery');
   if (bBat) {
-    bBat.innerHTML = makePill('🔋 Battery Score', score.breakdown.battery, '≥85% = 100 • 70–84% = 80 • 50–69% = 55 • <50% = 25');
+    bBat.innerHTML = makePill('🔋 Battery (15%)', score.breakdown.battery, '≥85% = 100 • 70–84% = -10 • 50–69% = -25 • <30% = -70 • Swollen = Overall ≤35');
   }
   const bCpuGpu = document.getElementById('bannerCpuGpu');
   if (bCpuGpu) {
     bCpuGpu.innerHTML =
-      makePill('🧠 CPU Score', score.breakdown.cpu, '<80°C = 100 • 80–90°C = 65 • >90°C = 25 [Max Score 55]') +
-      makePill('🎮 GPU Score', score.breakdown.gpu, 'PASS = 100 • WARN/Throttle = 60 • >90°C = 20 [Max Score 55]');
+      makePill('🧠 CPU (18%)', score.breakdown.cpu, '<80°C = 0 • 90–94°C = -15 (Max 85) • ≥95°C = -30 (Max 65) • Shutdown = Overall ≤50') +
+      makePill('🎮 GPU (15%)', score.breakdown.gpu, 'Start 100 • Adaptive Stability + Peak Temp • Artifacts/Code 43 = Overall ≤50');
   }
   const bRamDisk = document.getElementById('bannerRamDisk');
   if (bRamDisk) {
     bRamDisk.innerHTML =
-      makePill('💾 RAM Score', score.breakdown.ram, 'Healthy (Any GB, 0 Errors) = 100 • Slot Mismatch = 40 • Errors>0 = 10 [Max Score 49]') +
-      makePill('💿 Storage Score', score.breakdown.storage, 'Healthy SSD/HDD = 100 • Wear≥80% = 55 • Bad/Errors = 15 [Max Score 55]');
+      makePill('💾 RAM (15%)', score.breakdown.ram, '0 Errors = 100 • Unrecognized/Slow = -20 (Max 75) • Bit Errors = Overall ≤45') +
+      makePill('💿 Storage (17%)', score.breakdown.storage, 'Healthy = 100 • Wear/Media Errors deduct • SMART FAIL = Overall ≤45');
+  }
+  const bBoard = document.getElementById('bannerBoard');
+  if (bBoard) {
+    bBoard.innerHTML = makePill('🔌 Motherboard & Locks (5%)', score.breakdown.motherboard, 'Unlocked/OK = 100 • Port Faults deduct • BIOS/MDM Lock = Overall ≤40');
   }
   const bInt = document.getElementById('bannerInteractive');
   if (bInt) {
-    bInt.innerHTML = makePill('🧪 Interactive Score', score.breakdown.interactive, 'Pass / (Pass + Fail) × 100 • N/A excluded');
+    bInt.innerHTML = makePill('🧪 Interactive (8%)', score.breakdown.interactive, 'Start 100 • Minor (-15) • KB/Touchpad/Audio (-30) • Display (-40) • N/A excluded');
   }
 }
 
@@ -789,10 +817,11 @@ function renderLastTested() {
   }
 }
 
-async function reportStressResult(type, status, detail, testedAt) {
+async function reportStressResult(type, status, detail, testedAt, extra = {}) {
   savedStressResults[type] = {
     status,
     detail,
+    ...extra,
     testedAt: testedAt || Date.now()
   };
   renderLastTested();
@@ -801,7 +830,7 @@ async function reportStressResult(type, status, detail, testedAt) {
     const resp = await fetch('/api/stress-result', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, status, detail })
+      body: JSON.stringify({ type, status, detail, ...extra })
     });
     const res = await resp.json();
     if (res?.score) {
@@ -1091,48 +1120,34 @@ document.getElementById('btnHeatStop')?.addEventListener('click', async () => {
   finishCpuHeatStress(true);
 });
 
-// --- FurMark-Style 3D WebGL GPU Stress Test (30s/60s/120s + Throttling Check) ---
+// --- Universal Adaptive GPU Stress Engine (Zero Model Hardcoding · Spec-Relative) ---
 let latestGpuTemp = null;
 let peakGpuTemp = null;
 let latestGpuLoad = null;
+let latestGpuLoadSource = null;
 let gpuStartMs = 0;
-let gpuFpsSamples = [];
-let gpuBenchDurationSec = 60;
+let gpuBenchDurationSec = 180;
+let gpuStressMode = 'gpu'; // 'gpu' | 'combined'
 let gpuActiveRenderer = '';
+let gpuRunning = false;
+let gpuStopRequested = false;
+let gpuArtifactsFlagged = false;
+let gpuContextLostCount = 0;
+let gpuTdrSpikeCount = 0;
+let gpuAutoStoppedReason = null;
+let gpuThroughputSamples = []; // { sec, workPerSec, frameMs }
 
-function getGpuTierExpectedFps(rendererName, isIgpu) {
-  const name = (rendererName || '').toLowerCase();
-  // Detect screen refresh rate (default 60Hz) for VSync-aware cap
-  const rawHz = currentScan?.graphics?.displays?.[0]?.refreshRate || '60 Hz';
-  const screenHz = parseInt(rawHz, 10) || 60;
-  const vsyncCap = Math.round(screenHz * 0.85);
-
-  let tierName = 'Standard GPU';
-  let rawExpected = isIgpu ? 15 : 45;
-
-  if (/rtx\s*(40[789]0|50[789]0|30[789]0)|rx\s*(68|69|78|79)\d\d/i.test(name)) {
-    tierName = 'Tier 1 (High-End Gaming)';
-    rawExpected = 110;
-  } else if (/rtx\s*(40[56]0|50[56]0|30[56]0|20[678]0)|rx\s*(66|67|76|77)\d\d/i.test(name)) {
-    tierName = 'Tier 2 (Mid-Range Gaming)';
-    rawExpected = 75;
-  } else if (/gtx\s*16[56]0|rtx\s*2050|mx\s*[45]50|quadro|rtx\s*a\d+|rx\s*(55|56|65)\d\d/i.test(name)) {
-    tierName = 'Tier 3 (Entry Gaming / Pro)';
-    rawExpected = 45;
-  } else if (/iris\s*xe|arc|radeon.*(680m|780m|880m|890m|vega)/i.test(name)) {
-    tierName = 'Tier 4 (Modern iGPU)';
-    rawExpected = 25;
-  } else if (/uhd|hd\s*graphics|intel|integrated/i.test(name) || isIgpu) {
-    tierName = 'Tier 5 (Basic iGPU)';
-    rawExpected = 12;
-  }
-
-  const expectedFps = Math.min(rawExpected, vsyncCap);
-  return { tierName, expectedFps, screenHz };
-}
+const GPU_RES_STEPS = [
+  [512, 256],
+  [1024, 512],
+  [1280, 720],
+  [1920, 1080],
+  [2560, 1440],
+  [3840, 2160]
+];
 
 function isDiscreteGpuName(name) {
-  return /nvidia|rtx|gtx|quadro|radeon\s*rx|arc\s*a\d/i.test(name || '');
+  return /nvidia|geforce|rtx|gtx|quadro|tesla|titan|radeon\s*rx|radeon\s*pro|firepro|arc\s*[a-z]\d|arc\s*pro/i.test(name || '');
 }
 
 function hasDualGpu(scan) {
@@ -1145,306 +1160,587 @@ function hasDualGpu(scan) {
 
 const gpuSlotStatus = { igpu: null, dgpu: null };
 
-function renderGpuSlotStrip() {
-  const el = document.getElementById('gpuSlotStrip');
-  if (!el) return;
-  const dual = hasDualGpu(currentScan);
-  const pill = (title, slot) => {
-    const st = slot?.status;
-    const color = st === 'fail' ? '#ef4444' : st === 'warn' ? '#f59e0b' : st === 'pass' ? '#10b981' : '#94a3b8';
-    const badge = st ? st.toUpperCase() : 'NOT RUN';
-    const sub = slot ? `${slot.renderer} • ${slot.avgFps} FPS` : 'Waiting for stress test';
-    return `
-      <div style="flex:1;min-width:210px;border:1px solid rgba(148,163,184,0.22);border-left:4px solid ${color};border-radius:8px;padding:8px 10px;background:rgba(15,23,42,0.55);font-size:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <strong>${title}</strong>
-          <span style="background:${color};color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:99px;">${badge}</span>
-        </div>
-        <div class="muted" style="margin-top:3px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${sub}">${sub}</div>
-      </div>
-    `;
-  };
-
-  if (dual) {
-    const canSwitch = Boolean(window.flameLionAPI?.switchGpu);
-    const switchBtns = canSwitch
-      ? `<div class="row-gap" style="margin-top:8px;">
-           <button id="btnSwitchDgpu" class="btn btn-secondary" style="padding:5px 10px;font-size:11.5px;">🚀 Switch to dGPU</button>
-           <button id="btnSwitchIgpu" class="btn btn-secondary" style="padding:5px 10px;font-size:11.5px;">🔋 Switch to iGPU</button>
-           <span class="muted" style="font-size:11px;">(Auto-relaunches &amp; keeps your test scores)</span>
-         </div>`
-      : `<div class="muted" style="font-size:11px;margin-top:6px;">💡 Windows 10/11 Tip: To test the other GPU, switch in <strong>Settings → System → Display → Graphics</strong> (Power Saving = iGPU / High Performance = dGPU).</div>`;
-    el.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        ${pill('Slot 1: Built-in (iGPU)', gpuSlotStatus.igpu)}
-        ${pill('Slot 2: Add-on (dGPU)', gpuSlotStatus.dgpu)}
-      </div>
-      ${switchBtns}
-    `;
-    if (canSwitch) {
-      document.getElementById('btnSwitchDgpu')?.addEventListener('click', () => {
-        saveSessionState();
-        window.flameLionAPI.switchGpu('dgpu');
-      });
-      document.getElementById('btnSwitchIgpu')?.addEventListener('click', () => {
-        saveSessionState();
-        window.flameLionAPI.switchGpu('igpu');
-      });
-    }
-  } else {
-    el.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        ${pill('Built-in GPU (iGPU)', gpuSlotStatus.igpu)}
-      </div>
-    `;
+function detectActiveWebGLRenderer() {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return 'WebGL Unavailable';
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    return (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'WebGL GPU';
+  } catch (_) {
+    return 'WebGL GPU';
   }
 }
 
-function stopGpuBench(completed = false) {
+function formatMmSs(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function updateGpuThermalStrip(gpuTemp, cpuTemp, autoStopped) {
+  const strip = document.getElementById('gpuThermalStrip');
+  const tempEl = document.getElementById('gpuTileTemp');
+  const peakEl = document.getElementById('gpuTileTempPeak');
+  if (tempEl) {
+    tempEl.textContent = typeof gpuTemp === 'number' ? `${gpuTemp}°C` : 'N/A';
+    tempEl.className = 'gpu-tile-val' + (
+      typeof gpuTemp !== 'number' ? '' : gpuTemp >= 92 ? ' bad' : gpuTemp >= 85 ? ' warn' : ' good'
+    );
+  }
+  if (peakEl) {
+    peakEl.textContent = typeof peakGpuTemp === 'number' ? `Peak ${peakGpuTemp}°C · Kill ≥92°C` : 'Kill-Switch ≥92°C';
+  }
+  if (!strip) return;
+  if (autoStopped) {
+    strip.className = 'gpu-thermal-strip thermal-rose';
+    strip.textContent = `Thermal Kill-Switch Triggered (${autoStopped}) · Auto-Stopped`;
+  } else if (typeof gpuTemp === 'number' && gpuTemp >= 92) {
+    strip.className = 'gpu-thermal-strip thermal-rose';
+    strip.textContent = `Thermal Kill-Switch (GPU ${gpuTemp}°C ≥ 92°C) · Auto-Stop`;
+  } else if (typeof cpuTemp === 'number' && cpuTemp >= 98) {
+    strip.className = 'gpu-thermal-strip thermal-rose';
+    strip.textContent = `Thermal Kill-Switch (CPU ${cpuTemp}°C ≥ 98°C) · Auto-Stop`;
+  } else if (typeof gpuTemp === 'number' && gpuTemp >= 85) {
+    strip.className = 'gpu-thermal-strip thermal-amber';
+    strip.textContent = `Thermal Warning (GPU ${gpuTemp}°C ≥ 85°C) · Cooling Check Recommended`;
+  } else if (typeof gpuTemp === 'number') {
+    strip.className = 'gpu-thermal-strip thermal-emerald';
+    strip.textContent = `Thermal Guard Active · Safe (${gpuTemp}°C)`;
+  } else {
+    strip.className = 'gpu-thermal-strip thermal-slate';
+    strip.textContent = 'Temp Sensor N/A · Scored via Throughput Stability';
+  }
+}
+
+function renderGpuSlotStrip() {
+  const el = document.getElementById('gpuSlotStrip');
+  const rendererPill = document.getElementById('gpuRendererPill');
+  const relaunchActions = document.getElementById('gpuRelaunchActions');
+  const combinedBadge = document.getElementById('gpuCombinedBadge');
+  if (!gpuActiveRenderer) gpuActiveRenderer = detectActiveWebGLRenderer();
+
+  const activeIsDgpu = isDiscreteGpuName(gpuActiveRenderer);
+  const dual = hasDualGpu(currentScan);
+
+  if (rendererPill) {
+    rendererPill.className = 'gpu-renderer-pill ok';
+    rendererPill.textContent = `WebGL Renderer: ${gpuActiveRenderer}`;
+  }
+
+  // Combined GPU Score Pill
+  if (combinedBadge) {
+    const iScore = typeof gpuSlotStatus.igpu?.score === 'number' ? gpuSlotStatus.igpu.score : null;
+    const dScore = typeof gpuSlotStatus.dgpu?.score === 'number' ? gpuSlotStatus.dgpu.score : null;
+    if (dual && iScore !== null && dScore !== null) {
+      const comb = Math.min(iScore, dScore);
+      combinedBadge.textContent = `GPU Health: ${comb}/100`;
+      combinedBadge.className = `gpu-score-pill ${comb >= 80 ? 'pass' : comb >= 55 ? 'warn' : 'fail'}`;
+    } else if (dual && iScore !== null && dScore === null) {
+      const comb = Math.min(iScore, 80);
+      combinedBadge.textContent = `Cap 80 · dGPU Untested (${comb}/100)`;
+      combinedBadge.className = 'gpu-score-pill warn';
+    } else if (dScore !== null || iScore !== null) {
+      const sc = dScore ?? iScore;
+      combinedBadge.textContent = `GPU Health: ${sc}/100`;
+      combinedBadge.className = `gpu-score-pill ${sc >= 80 ? 'pass' : sc >= 55 ? 'warn' : 'fail'}`;
+    } else {
+      combinedBadge.textContent = 'GPU Health: Pending';
+      combinedBadge.className = 'gpu-score-pill';
+    }
+  }
+
+  if (el) {
+    if (!dual) {
+      // Single-GPU hides stepper clutter
+      el.innerHTML = '';
+    } else {
+      const stepCard = (stepNum, title, slot, isActive) => {
+        const tested = slot && typeof slot.score === 'number';
+        const statusText = tested
+          ? `Tested: ${slot.score}/100`
+          : isActive
+            ? 'Active Now'
+            : 'Pending';
+        const pillCls = tested
+          ? (slot.score >= 80 ? 'pass' : slot.score >= 55 ? 'warn' : 'fail')
+          : '';
+        return `
+          <div class="gpu-step-card ${isActive ? 'active' : ''}">
+            <div>
+              <div class="gpu-step-title">Step ${stepNum} · ${title}</div>
+              <div class="gpu-step-sub">${slot?.renderer || (isActive ? gpuActiveRenderer : 'Switch GPU to test')}</div>
+            </div>
+            <span class="gpu-score-pill ${pillCls}">${statusText}</span>
+          </div>
+        `;
+      };
+      el.innerHTML =
+        stepCard(1, 'Built-in iGPU', gpuSlotStatus.igpu, !activeIsDgpu) +
+        stepCard(2, 'Add-on dGPU', gpuSlotStatus.dgpu, activeIsDgpu);
+    }
+  }
+
+  if (relaunchActions) {
+    if (dual && window.flameLionAPI?.switchGpu) {
+      const targetMode = activeIsDgpu ? 'igpu' : 'dgpu';
+      const targetName = activeIsDgpu ? 'Built-in iGPU' : 'Add-on dGPU';
+      relaunchActions.innerHTML = `
+        <button id="btnRelaunchOtherGpu" class="btn btn-secondary" style="padding:5px 10px;font-size:12px;">↻ Relaunch on ${targetName}</button>
+      `;
+      document.getElementById('btnRelaunchOtherGpu')?.addEventListener('click', () => {
+        try { localStorage.setItem('flamelion_reopen_tab', 'cpugpu'); } catch (_) {}
+        if (typeof saveSessionState === 'function') saveSessionState();
+        window.flameLionAPI.switchGpu(targetMode);
+      });
+    } else if (dual) {
+      relaunchActions.innerHTML = `<span class="muted" style="font-size:11px;">Switch GPU in Windows Display → Graphics to test the other GPU</span>`;
+    } else {
+      relaunchActions.innerHTML = '';
+    }
+  }
+}
+
+// Control Dock Pill Listeners
+document.querySelectorAll('#gpuDurationGroup .gpu-pill').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (gpuRunning) return;
+    document.querySelectorAll('#gpuDurationGroup .gpu-pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    gpuBenchDurationSec = Number(btn.dataset.dur || 180);
+    const hud = document.getElementById('gpuPhaseHud');
+    if (hud) hud.textContent = `IDLE · 00:00 / ${formatMmSs(gpuBenchDurationSec)}`;
+  });
+});
+
+document.querySelectorAll('#gpuModeGroup .gpu-pill').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (gpuRunning) return;
+    document.querySelectorAll('#gpuModeGroup .gpu-pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    gpuStressMode = btn.dataset.mode === 'combined' ? 'combined' : 'gpu';
+  });
+});
+
+document.getElementById('btnFlagArtifacts')?.addEventListener('click', () => {
+  gpuArtifactsFlagged = !gpuArtifactsFlagged;
+  const btn = document.getElementById('btnFlagArtifacts');
+  if (btn) {
+    btn.classList.toggle('btn-flag-active', gpuArtifactsFlagged);
+    btn.textContent = gpuArtifactsFlagged ? '⚠ Artifacts Flagged (-70)' : '⚠ Flag Artifacts';
+  }
+});
+
+function computeAdaptiveGpuScore({ peakTemp, stabilityPct, contextLost, tdrSpikes, autoStopped, artifactsFlagged }) {
+  const deductions = [];
+  let cap = null;
+  const flags = {};
+
+  if (typeof peakTemp === 'number') {
+    if (peakTemp >= 95 || autoStopped) {
+      deductions.push({ label: `Thermal ≥95°C / Auto-Stop`, points: 50 });
+      cap = Math.min(cap ?? 100, 40);
+    } else if (peakTemp >= 90) {
+      deductions.push({ label: `Peak ${peakTemp}°C (90–94°C)`, points: 30 });
+      cap = Math.min(cap ?? 100, 65);
+    } else if (peakTemp >= 85) {
+      deductions.push({ label: `Peak ${peakTemp}°C (85–89°C)`, points: 15 });
+      cap = Math.min(cap ?? 100, 85);
+    } else if (peakTemp >= 75) {
+      deductions.push({ label: `Peak ${peakTemp}°C (75–84°C)`, points: 5 });
+    }
+  } else if (autoStopped) {
+    deductions.push({ label: 'Thermal Kill-Switch', points: 50 });
+    cap = Math.min(cap ?? 100, 40);
+  }
+
+  const dropPct = typeof stabilityPct === 'number' ? Math.max(0, 100 - stabilityPct) : 0;
+  if (dropPct > 35 || tdrSpikes >= 5) {
+    deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 45 });
+    cap = Math.min(cap ?? 100, 45);
+  } else if (dropPct >= 20) {
+    deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 25 });
+    cap = Math.min(cap ?? 100, 70);
+  } else if (dropPct >= 10) {
+    deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 10 });
+  }
+
+  if (contextLost > 0) {
+    deductions.push({ label: 'WebGL Context Lost / TDR', points: 50 });
+    cap = Math.min(cap ?? 100, 35);
+  }
+
+  if (artifactsFlagged) {
+    deductions.push({ label: 'Artifacts Flagged', points: 70 });
+    cap = Math.min(cap ?? 100, 20);
+    flags.artifacts = true;
+  }
+
+  let score = 100;
+  for (const d of deductions) score -= d.points;
+  if (cap !== null) score = Math.min(score, cap);
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  const status = score >= 80 ? 'pass' : score >= 55 ? 'warn' : 'fail';
+  return { score, status, deductions, cap, flags };
+}
+
+function renderGpuBreakdownStrip(result) {
+  const el = document.getElementById('gpuScoreBreakdown');
+  if (!el) return;
+  el.classList.remove('hidden');
+  const chips = [
+    `<span class="gpu-chip">Start 100</span>`,
+    ...result.deductions.map(d => `<span class="gpu-chip deduct">-${d.points} ${d.label}</span>`),
+    ...(result.cap !== null ? [`<span class="gpu-chip cap">Cap ${result.cap}</span>`] : []),
+    `<span class="gpu-chip final">Final: ${result.score}/100</span>`
+  ];
+  el.innerHTML = chips.join(' → ');
+}
+
+function setGpuDockLocked(locked) {
+  document.querySelectorAll('#gpuDurationGroup .gpu-pill, #gpuModeGroup .gpu-pill').forEach(b => {
+    b.disabled = locked;
+  });
+  const vram = document.getElementById('gpuVramCheck');
+  if (vram) vram.disabled = locked;
+}
+
+function stopGpuBench(completed = false, autoStopReason = null) {
+  if (!gpuRunning && !gpuAnimId) return;
+  gpuRunning = false;
+  gpuStopRequested = true;
   if (gpuAnimId) {
     cancelAnimationFrame(gpuAnimId);
     gpuAnimId = null;
-    const btn = document.getElementById('btnGpuBench');
-    const progWrap = document.getElementById('gpuProgWrap');
-    const progBar = document.getElementById('gpuProgBar');
-    const fpsOut = document.getElementById('gpuFpsOut');
-    if (btn) btn.textContent = '🔥 Start GPU Stress';
-    if (progBar) progBar.style.width = '100%';
-    setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+  }
+  if (gpuStressMode === 'combined') {
+    fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
+  }
+  setGpuDockLocked(false);
 
-    if (gpuFpsSamples.length > 0 && fpsOut) {
-      const avgFps = Math.round(gpuFpsSamples.reduce((a, b) => a + b, 0) / gpuFpsSamples.length);
-      const minFps = Math.min(...gpuFpsSamples);
-      const n = Math.min(5, Math.max(1, Math.floor(gpuFpsSamples.length / 3)));
-      const startAvg = Math.round(gpuFpsSamples.slice(0, n).reduce((a, b) => a + b, 0) / n);
-      const endAvg = Math.round(gpuFpsSamples.slice(-n).reduce((a, b) => a + b, 0) / n);
-      const dropPct = startAvg > 0 ? Math.round(((startAvg - endAvg) / startAvg) * 100) : 0;
-      const throttled = gpuFpsSamples.length >= 10 && dropPct > 20;
+  const btn = document.getElementById('btnGpuBench');
+  const progWrap = document.getElementById('gpuProgWrap');
+  const progBar = document.getElementById('gpuProgBar');
+  const fpsOut = document.getElementById('gpuFpsOut');
+  const phaseHud = document.getElementById('gpuPhaseHud');
 
-      const isDgpu = isDiscreteGpuName(gpuActiveRenderer);
-      const isIgpu = !isDgpu;
-      const targetLabel = isIgpu ? 'Built-in (iGPU)' : 'Add-on (dGPU)';
-      const { tierName, expectedFps, screenHz } = getGpuTierExpectedFps(gpuActiveRenderer, isIgpu);
-      const onBattery = currentScan?.battery?.hasBattery && !currentScan?.battery?.acConnected;
-      const tempWarn = !isIgpu && peakGpuTemp !== null && peakGpuTemp >= 85 && peakGpuTemp <= 90;
-      const tempFail = !isIgpu && peakGpuTemp !== null && peakGpuTemp > 90;
-      const fpsOk = avgFps >= expectedFps;
+  if (btn) {
+    btn.textContent = '▶ Start Adaptive Stress';
+    btn.classList.remove('btn-stop-rose');
+  }
+  if (progBar) progBar.style.width = '100%';
+  setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+  if (autoStopReason) {
+    gpuAutoStoppedReason = autoStopReason;
+    updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, autoStopReason);
+  }
+  if (phaseHud) {
+    phaseHud.textContent = autoStopReason ? 'AUTO-STOPPED' : (completed ? 'COMPLETED' : 'STOPPED');
+  }
 
-      let verdict;
-      if (tempFail) {
-        verdict = { status: 'fail', color: '#ef4444', text: `❌ FAIL — GPU Overheating (${peakGpuTemp}°C > 90°C) • အပူလွန်နေပါတယ်` };
-      } else if (throttled) {
-        verdict = { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — FPS Throttling (-${dropPct}%) • အပူကြောင့် FPS ကျသွားတယ်` };
-      } else if (tempWarn) {
-        verdict = { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — GPU Warm (${peakGpuTemp}°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
-      } else if (!fpsOk) {
-        const batHint = onBattery ? ' (On Battery — Plug in Charger!)' : ' (Check Driver / Power)';
-        verdict = { status: 'warn', color: '#f59e0b', text: `⚠️ WARN — Below Expected for ${tierName} (<${expectedFps} FPS @ ${screenHz}Hz)${batHint}` };
-      } else {
-        verdict = { status: 'pass', color: '#10b981', text: `✅ PASS — ${targetLabel} Healthy & Above Expected (${tierName}) • ကောင်းမွန်ပါတယ်` };
-      }
-      const tempSummary = (!isIgpu && peakGpuTemp !== null) ? ` • Peak Temp: ${peakGpuTemp}°C` : '';
-      const throttleStr = gpuFpsSamples.length >= 10 ? ` • Start ${startAvg} → End ${endAvg} FPS` : '';
-      const batNote = onBattery ? ' • ⚡ On Battery' : '';
-      const prefix = completed ? `Finished (${gpuBenchDurationSec}s)` : 'Stopped';
-      const activeGpuTag = `Active GPU: ${gpuActiveRenderer || 'WebGL GPU'}`;
-      const summaryLine = `${prefix} [${activeGpuTag}]: ${verdict.text} | Avg: ${avgFps} FPS (Expected ≥${expectedFps}, Min: ${minFps})${throttleStr}${tempSummary}${batNote}`;
-      if (isDgpu) {
-        sessionResults.gpuDgpu = summaryLine;
-        gpuSlotStatus.dgpu = { status: verdict.status, renderer: gpuActiveRenderer || 'dGPU', avgFps };
-      } else {
-        sessionResults.gpuIgpu = summaryLine;
-        gpuSlotStatus.igpu = { status: verdict.status, renderer: gpuActiveRenderer || 'iGPU', avgFps };
-      }
-      renderGpuSlotStrip();
-      fpsOut.innerHTML = `<span style="color:${verdict.color};font-weight:700">${prefix}: ${verdict.text}</span><br><span class="muted"><strong>${activeGpuTag}</strong> • Avg: ${avgFps} FPS (Expected ≥${expectedFps} @ ${screenHz}Hz, Min: ${minFps})${throttleStr}${tempSummary}${batNote}</span>`;
-      reportStressResult(isDgpu ? 'gpuDgpu' : 'gpuIgpu', verdict.status, `${targetLabel} (${gpuActiveRenderer || 'GPU'}) Avg ${avgFps} FPS${tempSummary}`);
+  // Compute 30s equilibrium throughput stability %
+  let stabilityPct = 100;
+  if (gpuThroughputSamples.length >= 6) {
+    const baseWindow = gpuThroughputSamples.filter(s => s.sec >= 15 && s.sec <= 35);
+    const baselineArr = baseWindow.length >= 2 ? baseWindow : gpuThroughputSamples.slice(0, Math.max(2, Math.floor(gpuThroughputSamples.length / 3)));
+    const tailArr = gpuThroughputSamples.slice(-Math.max(2, Math.floor(gpuThroughputSamples.length / 4)));
+    const baseAvg = baselineArr.reduce((a, b) => a + b.workPerSec, 0) / baselineArr.length;
+    const tailAvg = tailArr.reduce((a, b) => a + b.workPerSec, 0) / tailArr.length;
+    if (baseAvg > 0) {
+      stabilityPct = Math.max(0, Math.min(100, Math.round((tailAvg / baseAvg) * 100)));
     }
   }
+
+  const isDgpu = isDiscreteGpuName(gpuActiveRenderer);
+  const targetLabel = isDgpu ? 'Add-on dGPU' : 'Built-in iGPU';
+  const scored = computeAdaptiveGpuScore({
+    peakTemp: isDgpu ? peakGpuTemp : null,
+    stabilityPct,
+    contextLost: gpuContextLostCount,
+    tdrSpikes: gpuTdrSpikeCount,
+    autoStopped: Boolean(autoStopReason),
+    artifactsFlagged: gpuArtifactsFlagged
+  });
+
+  renderGpuBreakdownStrip(scored);
+
+  const slotKey = isDgpu ? 'dgpu' : 'igpu';
+  const tempStr = (isDgpu && peakGpuTemp !== null) ? ` • Peak ${peakGpuTemp}°C` : '';
+  const summaryDetail = `${targetLabel} ${scored.score}/100 • Stability ${stabilityPct}%${tempStr}`;
+  gpuSlotStatus[slotKey] = {
+    status: scored.status,
+    score: scored.score,
+    renderer: gpuActiveRenderer || targetLabel,
+    stabilityPct
+  };
+  if (isDgpu) sessionResults.gpuDgpu = summaryDetail;
+  else sessionResults.gpuIgpu = summaryDetail;
+
+  renderGpuSlotStrip();
+  if (fpsOut) {
+    const verdictColor = scored.status === 'pass' ? '#34d399' : scored.status === 'warn' ? '#fbbf24' : '#fb7185';
+    const buyerNote = scored.score >= 85
+      ? 'Strong — Sustained GPU performance & thermals look healthy'
+      : scored.score >= 70
+        ? 'Light Negotiate — Mild thermal or stability wear'
+        : scored.score >= 55
+          ? 'Negotiate Price Down — Noticeable GPU throttling/heat'
+          : 'Walk Away / Avoid — Critical GPU fault or overheating';
+    fpsOut.innerHTML = `<span style="color:${verdictColor};font-weight:700">${scored.score}/100 · ${buyerNote}</span><br><span class="muted">${gpuActiveRenderer} • Stability ${stabilityPct}%${tempStr}</span>`;
+  }
+
+  reportStressResult(isDgpu ? 'gpuDgpu' : 'gpuIgpu', scored.status, summaryDetail, Date.now(), {
+    score: scored.score,
+    cap: scored.cap,
+    deductions: scored.deductions,
+    peakTempC: peakGpuTemp,
+    flags: scored.flags
+  });
 }
 
-document.getElementById('btnGpuBench').addEventListener('click', () => {
+document.getElementById('btnGpuBench')?.addEventListener('click', () => {
+  if (gpuRunning) {
+    stopGpuBench(false);
+    return;
+  }
   const btn = document.getElementById('btnGpuBench');
   const fpsOut = document.getElementById('gpuFpsOut');
   const progWrap = document.getElementById('gpuProgWrap');
   const progBar = document.getElementById('gpuProgBar');
-  if (gpuAnimId) {
-    stopGpuBench(false);
-    return;
-  }
-  gpuBenchDurationSec = Number(document.getElementById('gpuDuration')?.value || 60);
+  const phaseHud = document.getElementById('gpuPhaseHud');
+  const scaleHud = document.getElementById('gpuScaleHud');
+  const frameTile = document.getElementById('gpuTileFrame');
+  const fpsTile = document.getElementById('gpuTileFps');
+  const stabTile = document.getElementById('gpuTileStability');
+  const breakdownEl = document.getElementById('gpuScoreBreakdown');
+
+  gpuRunning = true;
+  gpuStopRequested = false;
+  gpuContextLostCount = 0;
+  gpuTdrSpikeCount = 0;
+  gpuAutoStoppedReason = null;
+  gpuThroughputSamples = [];
   peakGpuTemp = latestGpuTemp;
-  gpuFpsSamples = [];
   gpuStartMs = performance.now();
-  btn.textContent = '⏹ Stop GPU Stress';
+
+  if (breakdownEl) breakdownEl.classList.add('hidden');
+  setGpuDockLocked(true);
+  if (btn) {
+    btn.textContent = '■ STOP';
+    btn.classList.add('btn-stop-rose');
+  }
   if (progWrap) progWrap.style.display = 'block';
   if (progBar) progBar.style.width = '2%';
 
-  // Recreate canvas so WebGL initializes cleanly on the active OS-assigned GPU
-  const wrap = document.getElementById('gpuCanvasWrap');
-  if (wrap) wrap.innerHTML = '<canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas" style="height:220px;"></canvas>';
+  if (gpuStressMode === 'combined') {
+    fetch('/api/stress/cpu/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ durationSec: gpuBenchDurationSec })
+    }).catch(() => {});
+  }
+
   const canvas = document.getElementById('gpuCanvas');
-  const gl = canvas.getContext('webgl', { antialias: false })
-    || canvas.getContext('experimental-webgl');
+  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' })
+    || canvas.getContext('webgl', { antialias: false, powerPreference: 'high-performance' });
 
-  let frames = 0;
-  let lastSec = performance.now();
-
-  if (gl) {
-    let renderer = 'WebGL (High-Performance)';
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    if (dbg) renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || renderer;
-    gpuActiveRenderer = renderer;
-
-    const vsSrc = `
-      attribute vec2 aPos;
-      varying vec2 vUv;
-      void main() {
-        vUv = aPos;
-        gl_Position = vec4(aPos, 0.0, 1.0);
-      }
-    `;
-    const fsSrc = `
-      precision highp float;
-      varying vec2 vUv;
-      uniform float uTime;
-      uniform vec2 uRes;
-      uniform float uSteps;
-
-      mat2 rot(float a) {
-        float c = cos(a), s = sin(a);
-        return mat2(c, -s, s, c);
-      }
-
-      float map(vec3 p) {
-        p.xz *= rot(uTime * 0.7);
-        p.xy *= rot(uTime * 0.45);
-        vec2 q = vec2(length(p.xz) - 1.15, p.y);
-        float fur = 0.09 * sin(p.x * 18.0 + uTime * 3.0) * sin(p.y * 18.0) * sin(p.z * 18.0);
-        return length(q) - 0.48 + fur;
-      }
-
-      void main() {
-        vec2 uv = vUv;
-        uv.x *= uRes.x / uRes.y;
-        vec3 ro = vec3(0.0, 0.0, -2.7);
-        vec3 rd = normalize(vec3(uv, 1.35));
-
-        float t = 0.0;
-        float glow = 0.0;
-        bool hit = false;
-        for (int i = 0; i < 96; i++) {
-          if (float(i) >= uSteps) break;
-          vec3 p = ro + rd * t;
-          float d = map(p);
-          glow += 0.018 / (abs(d) + 0.03);
-          if (d < 0.004) { hit = true; break; }
-          if (t > 6.5) break;
-          t += d * 0.65;
-        }
-
-        float bg = 0.5 + 0.5 * sin(length(uv) * 10.0 - uTime * 4.0 + atan(uv.y, uv.x) * 4.0);
-        vec3 col = mix(vec3(0.04, 0.05, 0.14), vec3(0.18, 0.06, 0.25), bg);
-
-        if (hit) {
-          float shade = 1.0 - t / 6.5;
-          vec3 fire = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.88, 0.2), clamp(shade * 1.4, 0.0, 1.0));
-          col = fire * (0.45 + 0.8 * shade);
-        }
-        col += vec3(0.95, 0.42, 0.1) * glow * 0.12;
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `;
-
-    const compile = (type, src) => {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      return s;
-    };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(prog);
-    gl.useProgram(prog);
-
-    const quad = new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'aPos');
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-
-    const uTime = gl.getUniformLocation(prog, 'uTime');
-    const uRes = gl.getUniformLocation(prog, 'uRes');
-    const uSteps = gl.getUniformLocation(prog, 'uSteps');
-
-    function glLoop(now) {
-      const elapsedSec = (now - gpuStartMs) / 1000;
-      const pct = Math.min(100, Math.round((elapsedSec / gpuBenchDurationSec) * 100));
-      if (progBar) progBar.style.width = `${pct}%`;
-
-      const intensity = Number(document.getElementById('gpuIntensity')?.value || 2);
-      const steps = intensity === 1 ? 36 : intensity === 2 ? 68 : 96;
-      const passes = intensity === 3 ? 3 : intensity === 2 ? 2 : 1;
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform1f(uTime, elapsedSec);
-      gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform1f(uSteps, steps);
-      for (let p = 0; p < passes; p++) {
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
-      frames++;
-      if (now - lastSec >= 1000) {
-        gpuFpsSamples.push(frames);
-        const tempStr = latestGpuTemp !== null ? ` • Temp: ${latestGpuTemp}°C (Peak: ${peakGpuTemp ?? latestGpuTemp}°C)` : '';
-        const loadStr = latestGpuLoad !== null ? ` • Load: ${latestGpuLoad}%` : '';
-        const pwrStr = typeof latestGpuPowerW === 'number' ? ` • Power: ${latestGpuPowerW}W` : '';
-        fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • Active GPU: ${gpuActiveRenderer} • FPS: ${frames}${tempStr}${loadStr}${pwrStr}`;
-        frames = 0;
-        lastSec = now;
-      }
-      if (elapsedSec >= gpuBenchDurationSec) {
-        stopGpuBench(true);
-        return;
-      }
-      gpuAnimId = requestAnimationFrame(glLoop);
-    }
-    gpuAnimId = requestAnimationFrame(glLoop);
+  if (!gl) {
+    if (fpsOut) fpsOut.textContent = 'WebGL unavailable on this system.';
+    stopGpuBench(false);
     return;
   }
 
-  // Fallback to 2D Canvas
-  const ctx = canvas.getContext('2d');
-  let angle = 0;
-  function loop(now) {
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    gpuContextLostCount++;
+    stopGpuBench(false, 'WebGL Context Lost / TDR');
+  }, { once: true });
+
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  gpuActiveRenderer = (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'WebGL GPU';
+  renderGpuSlotStrip();
+
+  // Unbounded ALU fragment shader (no recompile needed as uIterations scales 8 -> 4096+)
+  const vsSrc = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() { vUv = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }
+  `;
+  const fsSrc = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform float uTime;
+    uniform vec2 uRes;
+    uniform int uIterations;
+
+    void main() {
+      vec2 uv = vUv;
+      uv.x *= uRes.x / max(uRes.y, 1.0);
+      vec3 p = vec3(uv * 1.6, sin(uTime * 0.6) * 0.5);
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 8192; i++) {
+        if (i >= uIterations) break;
+        p = abs(p) / max(dot(p, p), 0.15) - vec3(0.85, 0.92, 0.78);
+        float a = uTime * 0.03 + float(i) * 0.015;
+        float c = cos(a), s = sin(a);
+        p.xy = mat2(c, -s, s, c) * p.xy;
+        acc += vec3(p.x * p.y, p.y * p.z, p.z * p.x) * 0.002;
+      }
+      vec3 col = 0.5 + 0.5 * cos(uTime * 0.8 + acc * 3.0 + vec3(0.0, 1.5, 3.0));
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  const compile = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const quad = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uRes = gl.getUniformLocation(prog, 'uRes');
+  const uIterations = gl.getUniformLocation(prog, 'uIterations');
+
+  // Optional progressive VRAM texture allocation check
+  const vramTextures = [];
+  if (document.getElementById('gpuVramCheck')?.checked) {
+    try {
+      const texData = new Uint8Array(1024 * 1024 * 4);
+      for (let i = 0; i < 16; i++) {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1024, 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
+        vramTextures.push(tex);
+      }
+    } catch (_) {}
+  }
+
+  // Cold-start parameters (safe for Intel UHD / Celeron, scales up smoothly for RTX 5090)
+  const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 2048;
+  let resIdx = 0;
+  let iterations = 8;
+  let passes = 1;
+  let lastScaleMs = performance.now();
+  let lastSecMs = performance.now();
+  let secFrames = 0;
+  let secWork = 0;
+  let emaFrameMs = 16;
+  let baselineWork = null;
+
+  function renderFrame() {
+    if (!gpuRunning || gpuStopRequested) {
+      vramTextures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
+      return;
+    }
+    const now = performance.now();
     const elapsedSec = (now - gpuStartMs) / 1000;
-    const pct = Math.min(100, Math.round((elapsedSec / gpuBenchDurationSec) * 100));
-    if (progBar) progBar.style.width = `${pct}%`;
-    ctx.fillStyle = 'rgba(5, 8, 17, 0.25)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    angle += 0.05;
-    for (let i = 0; i < 120; i++) {
-      const x = canvas.width / 2 + Math.cos(angle + i * 0.2) * (40 + i * 1.4);
-      const y = canvas.height / 2 + Math.sin(angle * 1.3 + i * 0.15) * (30 + i * 0.6);
-      ctx.fillStyle = `hsl(${(i * 3 + angle * 40) % 360}, 90%, 60%)`;
-      ctx.fillRect(x, y, 5, 5);
-    }
-    frames++;
-    if (now - lastSec >= 1000) {
-      gpuFpsSamples.push(frames);
-      fpsOut.textContent = `🔥 ${Math.min(gpuBenchDurationSec, Math.floor(elapsedSec))}/${gpuBenchDurationSec}s (${pct}%) • FPS: ${frames} (2D)`;
-      frames = 0;
-      lastSec = now;
-    }
     if (elapsedSec >= gpuBenchDurationSec) {
+      vramTextures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
       stopGpuBench(true);
       return;
     }
-    gpuAnimId = requestAnimationFrame(loop);
+
+    const [rw, rh] = GPU_RES_STEPS[resIdx];
+    const w = Math.min(rw, maxRb);
+    const h = Math.min(rh, maxRb);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    const t0 = performance.now();
+    gl.viewport(0, 0, w, h);
+    gl.uniform1f(uTime, elapsedSec);
+    gl.uniform2f(uRes, w, h);
+    gl.uniform1i(uIterations, iterations);
+    for (let p = 0; p < passes; p++) {
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+    gl.finish();
+    const frameMs = performance.now() - t0;
+    emaFrameMs = emaFrameMs * 0.7 + frameMs * 0.3;
+
+    // Anti-freeze TDR Guard: if frame > 100ms, immediately halve iterations & drop to 1 pass
+    if (frameMs > 100) {
+      gpuTdrSpikeCount++;
+      iterations = Math.max(8, Math.floor(iterations / 2));
+      passes = 1;
+      if (resIdx > 0) resIdx--;
+    } else if (now - lastScaleMs >= 500) {
+      // Closed-loop auto-scale every 500ms toward 25-45 ms/frame
+      if (emaFrameMs < 22) {
+        if (iterations < 4096) {
+          iterations = Math.min(4096, Math.round(iterations * 1.45) + 4);
+        } else if (resIdx < GPU_RES_STEPS.length - 1 && GPU_RES_STEPS[resIdx + 1][0] <= maxRb) {
+          resIdx++;
+        } else if (passes < 16) {
+          passes++;
+        }
+      } else if (emaFrameMs > 48) {
+        if (passes > 1) passes--;
+        else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.75));
+        else if (resIdx > 0) resIdx--;
+      }
+      lastScaleMs = now;
+    }
+
+    secFrames++;
+    secWork += (w * h * iterations * passes) / 1e6;
+
+    const pct = Math.min(100, Math.round((elapsedSec / gpuBenchDurationSec) * 100));
+    if (progBar) progBar.style.width = `${pct}%`;
+
+    if (now - lastSecMs >= 1000) {
+      const workPerSec = secWork;
+      gpuThroughputSamples.push({ sec: Math.floor(elapsedSec), workPerSec, frameMs: emaFrameMs });
+      if (elapsedSec >= 20 && elapsedSec <= 35 && baselineWork === null) {
+        baselineWork = workPerSec;
+      }
+      const curStab = baselineWork && baselineWork > 0
+        ? Math.max(0, Math.min(100, Math.round((workPerSec / baselineWork) * 100)))
+        : 100;
+
+      const phase = elapsedSec < 15 ? 'RAMPING' : (curStab < 85 ? 'THROTTLING' : 'SOAK');
+      if (phaseHud) phaseHud.textContent = `${phase} · ${formatMmSs(elapsedSec)} / ${formatMmSs(gpuBenchDurationSec)}`;
+      if (scaleHud) scaleHud.textContent = `FBO ${w}×${h} · ALU ${iterations}× · ${passes} pass${passes > 1 ? 'es' : ''}`;
+      if (frameTile) {
+        frameTile.textContent = `${emaFrameMs.toFixed(1)} ms`;
+        frameTile.className = 'gpu-tile-val' + (emaFrameMs > 100 ? ' bad' : (emaFrameMs >= 25 && emaFrameMs <= 45) ? ' good' : ' warn');
+      }
+      if (fpsTile) fpsTile.textContent = `${secFrames} FPS · Target 25–45 ms`;
+      if (stabTile) {
+        stabTile.textContent = `${curStab}%`;
+        stabTile.className = 'gpu-tile-val' + (curStab >= 90 ? ' good' : curStab >= 80 ? ' warn' : ' bad');
+      }
+      if (fpsOut) {
+        const tempNote = latestGpuTemp !== null ? ` • GPU ${latestGpuTemp}°C` : '';
+        fpsOut.textContent = `🔥 ${phase} (${pct}%) • ${gpuActiveRenderer} • ${emaFrameMs.toFixed(1)} ms/frame • ALU ${iterations}×${tempNote}`;
+      }
+      secFrames = 0;
+      secWork = 0;
+      lastSecMs = now;
+    }
+
+    // Yield between frames so STOP button & UI remain 100% responsive
+    gpuAnimId = requestAnimationFrame(() => setTimeout(renderFrame, 0));
   }
-  gpuAnimId = requestAnimationFrame(loop);
+
+  gpuAnimId = requestAnimationFrame(renderFrame);
 });
 
 // --- Interactive Tests ---
@@ -1674,13 +1970,80 @@ async function restoreSessionState() {
         if (item && item.status) {
           const ts = item.testedAt || parsed.savedAt || Date.now();
           savedStressResults[type] = { ...item, testedAt: ts };
-          await reportStressResult(type, item.status, item.detail || '', ts);
+          await reportStressResult(type, item.status, item.detail || '', ts, {
+            score: item.score,
+            cap: item.cap,
+            deductions: item.deductions,
+            peakTempC: item.peakTempC,
+            flags: item.flags
+          });
         }
       }
     }
     if (typeof renderLastTested === 'function') renderLastTested();
   } catch (_) {}
+
+  // Auto-reopen CPU & GPU Stress tab after 1-click Dual-GPU relaunch
+  try {
+    const reopen = localStorage.getItem('flamelion_reopen_tab');
+    if (reopen) {
+      localStorage.removeItem('flamelion_reopen_tab');
+      document.querySelector(`.nav-btn[data-tab="${reopen}"]`)?.click();
+    }
+  } catch (_) {}
 }
+
+// Physical & Motherboard Buyer Flags -> Live 8-Category Overall Score Sync
+async function syncPhysicalFlags() {
+  const payload = { flags: {} };
+  document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag]').forEach(cb => {
+    const k = cb.dataset.physFlag;
+    if (k === 'swollenBattery' || k === 'missingBattery') {
+      payload[k] = cb.checked;
+    } else {
+      payload.flags[k] = cb.checked;
+    }
+  });
+  try {
+    const resp = await fetch('/api/physical-result', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const res = await resp.json();
+    if (res?.score) {
+      if (currentScan) currentScan.score = res.score;
+      renderScore(res.score);
+    }
+  } catch (_) {}
+}
+
+document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag]').forEach(cb => {
+  cb.addEventListener('change', syncPhysicalFlags);
+});
+
+async function syncBoardFlags() {
+  const flags = {};
+  document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb => {
+    flags[cb.dataset.boardFlag] = cb.checked;
+  });
+  try {
+    const resp = await fetch('/api/board-result', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ flags })
+    });
+    const res = await resp.json();
+    if (res?.score) {
+      if (currentScan) currentScan.score = res.score;
+      renderScore(res.score);
+    }
+  } catch (_) {}
+}
+
+document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb => {
+  cb.addEventListener('change', syncBoardFlags);
+});
 
 // Socket.IO live telemetry
 socket.on('hardware:live', (t) => {
@@ -1704,7 +2067,30 @@ socket.on('hardware:live', (t) => {
     if (peakGpuTemp === null || t.gpuTemp > peakGpuTemp) peakGpuTemp = t.gpuTemp;
   }
   if (typeof t.gpuLoad === 'number') latestGpuLoad = t.gpuLoad;
+  if (t.gpuLoadSource) latestGpuLoadSource = t.gpuLoadSource;
   if (typeof t.gpuPowerW === 'number') latestGpuPowerW = t.gpuPowerW;
+
+  // Update Adaptive GPU Telemetry Tiles & Thermal Kill-Switch Strip
+  const loadTile = document.getElementById('gpuTileLoad');
+  const loadSrc = document.getElementById('gpuLoadSrc');
+  if (loadTile) {
+    loadTile.textContent = typeof latestGpuLoad === 'number' ? `${latestGpuLoad}%` : '--%';
+    loadTile.className = 'gpu-tile-val' + (
+      typeof latestGpuLoad !== 'number' ? '' : (latestGpuLoad >= 85 && latestGpuLoad <= 99) ? ' good' : ' warn'
+    );
+  }
+  if (loadSrc) loadSrc.textContent = latestGpuLoadSource || '--';
+
+  updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, gpuAutoStoppedReason);
+
+  // Thermal Kill-Switch Auto-Stop (>= 92°C GPU or >= 98°C CPU)
+  if (gpuRunning) {
+    if (typeof latestGpuTemp === 'number' && latestGpuTemp >= 92) {
+      stopGpuBench(false, `GPU ${latestGpuTemp}°C ≥ 92°C`);
+    } else if (typeof cpuHeatLatestTemp === 'number' && cpuHeatLatestTemp >= 98) {
+      stopGpuBench(false, `CPU ${cpuHeatLatestTemp}°C ≥ 98°C`);
+    }
+  }
 });
 
 // Initial Hardware Scan + Restore Persisted Session

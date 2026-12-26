@@ -15,11 +15,26 @@ function startServer(port = process.env.PORT || 3456) {
   let lastScan = null;
   let interactiveResults = {};
   let stressResults = {};
+  let physicalResults = {};
+  let boardResults = {};
+
+  const recomputeScore = () => {
+    if (lastScan) {
+      lastScan.score = hw.calculateOverallScore(
+        lastScan,
+        interactiveResults,
+        stressResults,
+        physicalResults,
+        boardResults
+      );
+    }
+    return lastScan ? lastScan.score : null;
+  };
 
   app.get('/api/scan', async (req, res) => {
     try {
       lastScan = await hw.runFullScan();
-      lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
+      recomputeScore();
       res.json(lastScan);
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -30,9 +45,7 @@ function startServer(port = process.env.PORT || 3456) {
     const { test, status } = req.body || {};
     if (test && ['pass', 'fail', 'skip'].includes(status)) {
       interactiveResults[test] = status;
-      if (lastScan) {
-        lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
-      }
+      recomputeScore();
     }
     res.json({
       interactiveResults,
@@ -41,13 +54,25 @@ function startServer(port = process.env.PORT || 3456) {
   });
 
   app.post('/api/stress-result', (req, res) => {
-    const { type, status, detail } = req.body || {};
+    const body = req.body || {};
+    const { type, status, detail } = body;
     const validTypes = ['cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'ramBench', 'diskBench', 'fanNoise'];
     if (validTypes.includes(type) && ['pass', 'warn', 'fail'].includes(status)) {
-      stressResults[type] = { status, detail: typeof detail === 'string' ? detail : '' };
-      if (lastScan) {
-        lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
-      }
+      stressResults[type] = {
+        status,
+        detail: typeof detail === 'string' ? detail : '',
+        ...(typeof body.score === 'number' ? { score: body.score } : {}),
+        ...(typeof body.cap === 'number' ? { cap: body.cap } : {}),
+        ...(Array.isArray(body.deductions) ? { deductions: body.deductions } : {}),
+        ...(typeof body.peakTempC === 'number' ? { peakTempC: body.peakTempC } : {}),
+        ...(typeof body.sustainedTempC === 'number' ? { sustainedTempC: body.sustainedTempC } : {}),
+        ...(typeof body.clockDropPct === 'number' ? { clockDropPct: body.clockDropPct } : {}),
+        ...(body.thermalShutdown ? { thermalShutdown: true } : {}),
+        ...(body.crash ? { crash: true } : {}),
+        ...(body.wheaError ? { wheaError: true } : {}),
+        ...(body.flags && typeof body.flags === 'object' ? { flags: body.flags } : {})
+      };
+      recomputeScore();
     }
     res.json({
       stressResults,
@@ -63,11 +88,50 @@ function startServer(port = process.env.PORT || 3456) {
         delete stressResults[t];
       }
     }
-    if (lastScan) {
-      lastScan.score = hw.calculateOverallScore(lastScan, interactiveResults, stressResults);
-    }
+    recomputeScore();
     res.json({
       stressResults,
+      score: lastScan ? lastScan.score : null
+    });
+  });
+
+  app.post('/api/physical-result', (req, res) => {
+    const body = req.body || {};
+    if (body.reset) {
+      physicalResults = {};
+    } else {
+      if (['A', 'B', 'C', null, ''].includes(body.cosmeticGrade)) {
+        physicalResults.cosmeticGrade = body.cosmeticGrade || null;
+      }
+      if (typeof body.swollenBattery === 'boolean') {
+        physicalResults.swollenBattery = body.swollenBattery;
+      }
+      if (typeof body.missingBattery === 'boolean') {
+        physicalResults.missingBattery = body.missingBattery;
+      }
+      if (body.flags && typeof body.flags === 'object') {
+        physicalResults.flags = { ...(physicalResults.flags || {}), ...body.flags };
+      }
+    }
+    recomputeScore();
+    res.json({
+      physicalResults,
+      score: lastScan ? lastScan.score : null
+    });
+  });
+
+  app.post('/api/board-result', (req, res) => {
+    const body = req.body || {};
+    if (body.reset) {
+      boardResults = {};
+    } else {
+      if (body.flags && typeof body.flags === 'object') {
+        boardResults.flags = { ...(boardResults.flags || {}), ...body.flags };
+      }
+    }
+    recomputeScore();
+    res.json({
+      boardResults,
       score: lastScan ? lastScan.score : null
     });
   });
