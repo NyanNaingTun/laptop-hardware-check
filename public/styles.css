@@ -818,6 +818,7 @@ body {
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
+.hidden { display: none !important; }
 .gpu-panels-wrap {
   display: flex;
   flex-direction: column;
