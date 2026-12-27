@@ -1170,12 +1170,24 @@ function startCpuThermalStress(durationSec = 30, reserveThreads = 0) {
   const safeDur = Math.min(Math.max(Number(durationSec) || 30, 5), 300);
   const safeReserve = Math.max(0, Math.floor(Number(reserveThreads) || 0));
   const threads = Math.max(1, Math.min(os.cpus().length || 1, 128) - safeReserve);
-  const workerCode = `
-    while (true) {
-      let x = 0;
-      for (let i = 0; i < 500000; i++) x += Math.sqrt(i * 1.234567);
-    }
-  `;
+  const workerCode = safeReserve > 0
+    ? `
+      function burnCycle() {
+        const end = Date.now() + 16;
+        let x = 0;
+        while (Date.now() < end) {
+          for (let i = 0; i < 50000; i++) x += Math.sqrt(i * 1.234567);
+        }
+        setTimeout(burnCycle, 4);
+      }
+      burnCycle();
+    `
+    : `
+      while (true) {
+        let x = 0;
+        for (let i = 0; i < 500000; i++) x += Math.sqrt(i * 1.234567);
+      }
+    `;
   thermalStressState = {
     running: true,
     startedAt: Date.now(),
