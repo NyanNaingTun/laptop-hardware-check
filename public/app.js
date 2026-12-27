@@ -2537,6 +2537,7 @@ function startGpuBenchForSlot(slotKey) {
   let iterations = 8;
   let passes = 1;
   let lastScaleMs = performance.now();
+  let lastStepDownMs = 0;
   let lastSecMs = performance.now();
   let prevFrameNow = 0;
   let secFrames = 0;
@@ -2606,10 +2607,13 @@ function startGpuBenchForSlot(slotKey) {
     } else if (!isLockedSoak) {
       // Phase 1 (0-15s RAMPING): smoothly find GPU sweet spot (25-45 ms/frame) without harsh halving
       if (effectiveFrameMs > 55 || currentFps < 20) {
-        if (passes > 1) passes--;
-        else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.75));
-        else if (resIdx > 0) resIdx--;
-        lastScaleMs = now;
+        if (now - lastStepDownMs >= 200) {
+          if (passes > 1) passes--;
+          else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.75));
+          else if (resIdx > 0) resIdx--;
+          lastStepDownMs = now;
+          lastScaleMs = now;
+        }
       } else if (isTuneTick) {
         // Closed-loop auto-scale every 500ms toward 25-45 ms/frame
         if (emaFrameMs < 22 && currentFps >= 40) {
