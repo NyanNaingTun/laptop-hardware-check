@@ -136,6 +136,22 @@ function startServer(port = process.env.PORT || 3456) {
     });
   });
 
+  app.post('/api/reset-all', (req, res) => {
+    interactiveResults = {};
+    stressResults = {};
+    physicalResults = {};
+    boardResults = {};
+    recomputeScore();
+    res.json({
+      ok: true,
+      interactiveResults,
+      stressResults,
+      physicalResults,
+      boardResults,
+      score: lastScan ? lastScan.score : null
+    });
+  });
+
   app.post('/api/bench/disk', async (req, res) => {
     try {
       const result = await hw.runDiskBenchmark();

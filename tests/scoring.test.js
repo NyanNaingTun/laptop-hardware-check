@@ -326,6 +326,21 @@ function postJson(port, path, body) {
     assert.deepStrictEqual(r4.body.boardResults, {});
   });
 
+  await testAsync('POST /api/reset-all clears interactive, stress, physical, and board results', async () => {
+    await postJson(port, '/api/interactive-result', { test: 'keyboard', status: 'fail' });
+    await postJson(port, '/api/stress-result', { type: 'cpuBench', status: 'warn', detail: 'Scaling 55%' });
+    await postJson(port, '/api/physical-result', { cosmeticGrade: 'C', swollenBattery: true });
+    await postJson(port, '/api/board-result', { flags: { biosOrMdmLock: true } });
+
+    const rReset = await postJson(port, '/api/reset-all', {});
+    assert.strictEqual(rReset.status, 200);
+    assert.strictEqual(rReset.body.ok, true);
+    assert.deepStrictEqual(rReset.body.interactiveResults, {});
+    assert.deepStrictEqual(rReset.body.stressResults, {});
+    assert.deepStrictEqual(rReset.body.physicalResults, {});
+    assert.deepStrictEqual(rReset.body.boardResults, {});
+  });
+
   srv.server.close();
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

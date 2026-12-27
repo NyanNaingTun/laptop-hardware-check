@@ -737,13 +737,13 @@ body {
 .task-badge.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); }
 .task-badge.fail { background: rgba(244, 63, 94, 0.18); color: #fb7185; border-color: rgba(244, 63, 94, 0.45); }
 
-/* v3.1.0 Zero-Lag Inline SVG Graphs */
+/* v3.1.1 Zero-Lag Inline SVG Graphs */
 .svg-graph-wrap {
   margin-top: 10px;
   padding: 10px 12px 8px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: #0f172a;
+  border: 1px solid #1e293b;
 }
 .svg-graph-wrap.hidden {
   display: none;

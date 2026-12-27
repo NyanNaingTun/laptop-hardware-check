@@ -269,7 +269,7 @@ function renderBuyerSuggestions(scan, score) {
 
   const GUIDE_TABLES = {
     cpu: [
-      ['Core Speed & Scaling ≥ 65% of expected cores', '0 (Pass)', 'sc-good', 'Healthy multi-core CPU'],
+      ['Core Speed & Scaling ≥ 65% of expected cores', '-0 (Pass)', 'sc-good', 'Healthy multi-core CPU'],
       ['Multi-Core Scaling 45–64%', '-10', 'sc-warn', 'Mild power-limit or background drag'],
       ['Sustained Temp < 80°C / 80–89°C', '0 / -5', 'sc-good', 'Normal sustained operating temp'],
       ['Sustained Temp 90–94°C / ≥ 95°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot / thermal throttling — Negotiate'],
@@ -278,7 +278,7 @@ function renderBuyerSuggestions(scan, score) {
       ['Missing Cores / Scaling < 45% / Crash', '-70 (Max 20)', 'sc-bad', 'Faulty CPU or severe power defect']
     ],
     storage: [
-      ['Drive Health 90–100% & Normal Temp', '0 (Pass)', 'sc-good', 'Healthy SSD / HDD'],
+      ['Drive Health 90–100% & Normal Temp', '-0 (Pass)', 'sc-good', 'Healthy SSD / HDD'],
       ['Drive Health 70–89% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to moderate wear'],
       ['Drive Health 20–49% / < 20%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Heavy wear — replace drive soon'],
       ['Quick Speed Sluggish / < 50% Class Floor', '-15 (Max 85) / -35 (Max 60)', 'sc-warn', 'Degraded read/write speed'],
@@ -287,7 +287,7 @@ function renderBuyerSuggestions(scan, score) {
       ['SMART FAIL / I/O Error / >10 Bad Sectors', '-80 (Max 15) · Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
     ],
     ram: [
-      ['0 Bit Errors & Full Usable Capacity', '0 (Pass)', 'sc-good', 'Healthy RAM (any GB)'],
+      ['0 Bit Errors & Full Usable Capacity', '-0 (Pass)', 'sc-good', 'Healthy RAM (any GB)'],
       ['Single-Channel Mismatch (1 of 2+ slots)', '-5', 'sc-warn', 'Minor bandwidth loss'],
       ['Degraded Bandwidth / Unrecognized RAM', '-20 (Max 75)', 'sc-warn', 'Slow or missing RAM stick'],
       ['Memory Bit Errors (≥ 1 error)', '-75 (Max 20) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
@@ -302,27 +302,27 @@ function renderBuyerSuggestions(scan, score) {
       ['Hard Freeze / BSOD', '-100 (Max 0) · Overall ≤ 40', 'sc-bad', 'Walk Away — Critical GPU failure']
     ],
     battery: [
-      ['Battery Health ≥ 85%', '0 (Pass)', 'sc-good', 'Strong battery life'],
+      ['Battery Health ≥ 85%', '-0 (Pass)', 'sc-good', 'Strong battery life'],
       ['Battery Health 70–84% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to noticeable aging'],
       ['Battery Health 30–49% / < 30%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Replace battery soon'],
       ['High Cycles (> 600) / AC Power Drain (≥2%)', '-5 / -15 (Max 85)', 'sc-warn', 'Aging cells / undersized charger'],
       ['Swollen Battery (Flagged)', '-95 (Max 5) · Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
     ],
     interactive: [
-      ['All Tested Peripherals Pass', '0 (Pass)', 'sc-good', 'Fully working display, KB & I/O'],
+      ['All Tested Peripherals Pass', '-0 (Pass)', 'sc-good', 'Fully working display, KB & I/O'],
       ['Minor Key / Mic / Webcam Fault', '-15 (Max 85)', 'sc-warn', 'Minor wear — light negotiate'],
       ['Dead Keyboard / Touchpad / Audio', '-30 (Max 65)', 'sc-warn', 'Noticeable defect — negotiate'],
       ['Major Display Defect (Lines / Flicker)', '-40 (Max 55)', 'sc-bad', 'Expensive panel defect']
     ],
     physical: [
-      ['Grade A (Clean / Tight)', '0 (Pass)', 'sc-good', 'Minimal cosmetic wear'],
+      ['Grade A (Clean / Tight)', '-0 (Pass)', 'sc-good', 'Minimal cosmetic wear'],
       ['Grade B / Grade C Cosmetic Wear', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to visible wear'],
       ['Cracked Bezel / Loose Hinge', '-40 (Max 55)', 'sc-warn', 'Structural wear — negotiate'],
       ['Broken Hinge / Bent Chassis', '-65 (Max 30)', 'sc-bad', 'Major physical damage'],
       ['Liquid Residue / Corrosion', '-80 (Max 15) · Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
     ],
     motherboard: [
-      ['Unlocked BIOS/MDM & All Ports OK', '0 (Pass)', 'sc-good', 'Clean, fully working board'],
+      ['Unlocked BIOS/MDM & All Ports OK', '-0 (Pass)', 'sc-good', 'Clean, fully working board'],
       ['1 Dead USB or Bluetooth-Only Fault', '-15 (Max 85)', 'sc-warn', 'Minor port fault'],
       ['Multiple Dead USBs / Dead Wi-Fi or LAN', '-35 (Max 60)', 'sc-warn', 'Board I/O defect — negotiate'],
       ['Charging Port Loose / Intermittent', '-40 (Max 55)', 'sc-warn', 'Power risk — negotiate repair'],
@@ -678,6 +678,7 @@ document.querySelectorAll('.phys-btns').forEach(group => {
       btn.classList.add('selected');
       sessionResults.physical[key] = btn.dataset.val;
       renderPhysicalScore();
+      if (typeof saveSessionState === 'function') saveSessionState();
       if (key === 'fan') {
         const map = { good: 'pass', fair: 'warn', damaged: 'fail' };
         if (map[btn.dataset.val]) {
@@ -688,7 +689,7 @@ document.querySelectorAll('.phys-btns').forEach(group => {
   });
 });
 
-// --- v3.1.0 Zero-Lag Inline SVG Graph Engine ---
+// --- v3.1.1 Zero-Lag Inline SVG Graph Engine ---
 const MAX_GRAPH_POINTS = 300;
 const sessionGraphs = {
   cpuHeat: [],
@@ -984,7 +985,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.1.0): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.1.1): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
@@ -1101,12 +1102,70 @@ function buildPdfReportHtml() {
     `;
   })()}
 
-  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.1.0 • ${dateStr}</div>
+  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.1.1 • ${dateStr}</div>
 </body>
 </html>`;
 }
 
-document.getElementById('btnRescan').addEventListener('click', fetchScan);
+document.getElementById('btnRescan').addEventListener('click', async () => {
+  if (!confirm('Clear all saved test results, graphs & scores and re-scan hardware from scratch?')) return;
+  try {
+    await fetch('/api/reset-all', { method: 'POST' });
+  } catch (_) {}
+  try {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch (_) {}
+
+  // Reset in-memory state
+  sessionResults.cpu = null;
+  sessionResults.gpu = null;
+  sessionResults.ram = null;
+  sessionResults.disk = null;
+  sessionResults.diskBench = 'Not Run';
+  sessionResults.interactive = {};
+  sessionResults.physical = {};
+  gpuSlotStatus.igpu = null;
+  gpuSlotStatus.dgpu = null;
+  Object.keys(savedStressResults).forEach(k => delete savedStressResults[k]);
+  ['cpuHeat', 'gpuIgpu', 'gpuDgpu', 'ramDeep', 'diskSustained'].forEach(k => {
+    sessionGraphs[k] = [];
+  });
+  acStressStartBatPct = null;
+  acDrainReported = false;
+  const batWarn = document.getElementById('acDrainWarningBat');
+  if (batWarn) {
+    batWarn.textContent = '';
+    batWarn.classList.add('hidden');
+  }
+
+  // Clear all 10 task texts, badges, graphs & breakdown strips
+  TASK_RESULT_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '';
+  });
+  TASK_BADGE_IDS.forEach(id => setTaskBadge(id, 'untested', 'Untested'));
+  ['cpuTask2Graph', 'gpuTask1Graph', 'gpuTask3Graph', 'ramTask2Graph', 'diskTask2Graph'].forEach(id => {
+    renderGraphInto(id, '');
+  });
+  ['gpuScoreBreakdown', 'gpuTask3Breakdown'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+
+  // Clear Interactive, Physical & Board highlights/checkboxes
+  document.querySelectorAll('.pf-btns button.selected, .phys-btns button.selected').forEach(b => {
+    b.classList.remove('selected');
+  });
+  document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag], #boardFlagsGrid input[data-board-flag]').forEach(cb => {
+    cb.checked = false;
+  });
+
+  if (typeof renderPhysicalScore === 'function') renderPhysicalScore();
+  if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
+  if (typeof renderLastTested === 'function') renderLastTested();
+
+  await fetchScan();
+});
 document.getElementById('btnExport').addEventListener('click', async () => {
   const btn = document.getElementById('btnExport');
   if (!currentScan) return;
@@ -1188,7 +1247,7 @@ document.getElementById('btnCpuStress').addEventListener('click', async () => {
     } else if (cpuSt === 'warn') {
       setTaskBadge('cpuTask1Badge', 'warn', '⚠ Warn (-10)');
     } else {
-      setTaskBadge('cpuTask1Badge', 'pass', '✅ Pass (0)');
+      setTaskBadge('cpuTask1Badge', 'pass', '✅ Pass (-0)');
     }
     await reportStressResult('cpuBench', cpuSt, `Scaling ${scalingPct}% (${res.threadsUsed}T)`);
   } catch (err) {
@@ -1361,7 +1420,7 @@ document.getElementById('btnDiskSustained')?.addEventListener('click', async () 
       await reportStressResult('diskSustained', 'warn', res.detail);
     } else {
       if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ PASS — Sustained write held steady (speed drop -${res.dropPct}% ≤ 70% limit)</span><br><span class="muted">📊 Data: Wrote ${res.totalMB}MB (8×128MB) • First 128MB: ${res.firstChunkMBs} MB/s → Last 128MB: ${res.lastChunkMBs} MB/s • Avg: ${res.avgMBs} MB/s • Drop: -${res.dropPct}%</span>`;
-      setTaskBadge('diskTask2Badge', 'pass', '✅ Pass (0)');
+      setTaskBadge('diskTask2Badge', 'pass', '✅ Pass (-0)');
       if (Array.isArray(res.chunkSpeeds) && res.chunkSpeeds.length) {
         sessionGraphs.diskSustained = res.chunkSpeeds.map((v, i) => ({ label: `C${i + 1}`, speed: v }));
         renderGraphInto('diskTask2Graph', getDiskTask2GraphHtml('dark'));
@@ -1406,7 +1465,7 @@ document.getElementById('btnRamBench').addEventListener('click', async () => {
     sessionResults.ramBench = `${ramReason} | ${ramData}`;
     if (ramSt === 'fail') setTaskBadge('ramTask1Badge', 'fail', '❌ Fail (-20)');
     else if (ramSt === 'warn') setTaskBadge('ramTask1Badge', 'warn', '⚠ Warn (-15)');
-    else setTaskBadge('ramTask1Badge', 'pass', '✅ Pass (0)');
+    else setTaskBadge('ramTask1Badge', 'pass', '✅ Pass (-0)');
     reportStressResult('ramBench', ramSt, ramDetail);
   } catch (err) {
     out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — RAM test failed: ${err.message}</span>`;
@@ -1455,7 +1514,7 @@ document.getElementById('btnDiskBench').addEventListener('click', async () => {
     sessionResults.diskBench = `${reasonTxt} | ${diskData}`;
     if (st === 'fail') setTaskBadge('diskTask1Badge', 'fail', '❌ Fail (-35)');
     else if (st === 'warn') setTaskBadge('diskTask1Badge', 'warn', '⚠ Warn (-15)');
-    else setTaskBadge('diskTask1Badge', 'pass', '✅ Pass (0)');
+    else setTaskBadge('diskTask1Badge', 'pass', '✅ Pass (-0)');
     reportStressResult('diskBench', st, detail);
   } catch (err) {
     out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — Disk benchmark failed: ${err.message}</span>`;
@@ -1489,7 +1548,7 @@ async function runSurfaceVerify(sizeMB, btnEl) {
     sessionResults.diskBench = `${reasonTxt} | ${surfData}`;
     if (res.status === 'fail') setTaskBadge('diskTask3Badge', 'fail', '❌ Fail (-80)');
     else if (res.status === 'warn') setTaskBadge('diskTask3Badge', 'warn', '⚠ Warn (-35)');
-    else setTaskBadge('diskTask3Badge', 'pass', '✅ Pass (0)');
+    else setTaskBadge('diskTask3Badge', 'pass', '✅ Pass (-0)');
     reportStressResult('diskSurface', res.status, res.label);
   } catch (err) {
     out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — Surface Verify failed: ${err.message}</span>`;
@@ -1533,7 +1592,7 @@ async function runDeepRam(mode, btnEl) {
     sessionResults.ramBench = `${reasonTxt} | ${deepData}`;
     if (ramSt === 'fail') setTaskBadge('ramTask2Badge', 'fail', '❌ Fail (-75)');
     else if (ramSt === 'warn') setTaskBadge('ramTask2Badge', 'warn', '⚠ Warn (-35)');
-    else setTaskBadge('ramTask2Badge', 'pass', '✅ Pass (0)');
+    else setTaskBadge('ramTask2Badge', 'pass', '✅ Pass (-0)');
     if (Array.isArray(res.passSpeeds) && res.passSpeeds.length) {
       sessionGraphs.ramDeep = res.passSpeeds.map((v, i) => ({ label: `Pass ${i + 1}`, speed: v }));
       renderGraphInto('ramTask2Graph', getRamTask2GraphHtml('dark'));
@@ -1583,7 +1642,7 @@ function finishCpuHeatStress(stoppedManually = false) {
   if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span><br><span class="muted">${dataLine}</span>`;
   if (v.status === 'fail') setTaskBadge('cpuTask2Badge', 'fail', '❌ Fail (-35)');
   else if (v.status === 'warn') setTaskBadge('cpuTask2Badge', 'warn', '⚠ Warn (-15)');
-  else setTaskBadge('cpuTask2Badge', 'pass', '✅ Pass (0)');
+  else setTaskBadge('cpuTask2Badge', 'pass', '✅ Pass (-0)');
   reportStressResult('cpuHeat', v.status, cpuHeatPeakTemp !== null ? `Peak ${cpuHeatPeakTemp}°C` : 'Load OK (Temp N/A)');
 }
 
@@ -1908,7 +1967,7 @@ document.getElementById('btnGpuVramCheck')?.addEventListener('click', async () =
       await reportStressResult('gpuVram', 'warn', `Partial VRAM (${allocated * 4}MB verified)`);
     } else {
       if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ PASS — All ${allocated} VRAM buffers allocated and verified with 0 errors</span><br><span class="muted">📊 Data: Verified ${allocated * 4}MB / ${targetBuffers * 4}MB (${allocated}/${targetBuffers} × 4MB WebGL2 textures) • WebGL Errors: 0</span>`;
-      setTaskBadge('gpuTask2Badge', 'pass', '✅ Pass (0)');
+      setTaskBadge('gpuTask2Badge', 'pass', '✅ Pass (-0)');
       await reportStressResult('gpuVram', 'pass', `VRAM OK (${allocated * 4}MB, 0 errors)`);
     }
   } catch (err) {
@@ -2577,16 +2636,67 @@ document.getElementById('btnCamStop').addEventListener('click', stopMediaStreams
 let latestGpuPowerW = null;
 let latestCpuPowerW = null;
 
-// Session Persistence across 1-Click GPU Switch relaunches
+// Session Persistence across App Close/Reopen & 1-Click GPU Switch relaunches
 const SESSION_STORAGE_KEY = 'flamelion_session_v1';
+
+const TASK_RESULT_IDS = [
+  'cpuTask1Result', 'cpuTask2Result',
+  'gpuTask1Result', 'gpuTask2Result', 'gpuTask3Result',
+  'ramTask1Result', 'ramTask2Result',
+  'diskTask1Result', 'diskTask2Result', 'diskTask3Result'
+];
+
+const TASK_BADGE_IDS = [
+  'cpuTask1Badge', 'cpuTask2Badge',
+  'gpuTask1Badge', 'gpuTask2Badge', 'gpuTask3Badge',
+  'ramTask1Badge', 'ramTask2Badge',
+  'diskTask1Badge', 'diskTask2Badge', 'diskTask3Badge'
+];
+
+function collectPhysicalFlags() {
+  const flags = {};
+  document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag]').forEach(cb => {
+    flags[cb.dataset.physFlag] = Boolean(cb.checked);
+  });
+  return flags;
+}
+
+function collectBoardResults() {
+  const flags = {};
+  document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb => {
+    flags[cb.dataset.boardFlag] = Boolean(cb.checked);
+  });
+  return { flags };
+}
 
 function saveSessionState() {
   try {
+    const taskTexts = {};
+    TASK_RESULT_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (el && el.textContent) {
+        taskTexts[id] = el.textContent;
+      }
+    });
+    const taskBadges = {};
+    TASK_BADGE_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        taskBadges[id] = {
+          className: el.className,
+          textContent: el.textContent
+        };
+      }
+    });
     const payload = {
+      taskTexts,
+      taskBadges,
       sessionResults,
       gpuSlotStatus,
       savedStressResults,
       sessionGraphs,
+      physicalFlags: collectPhysicalFlags(),
+      boardResults: collectBoardResults(),
       savedAt: Date.now()
     };
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
@@ -2620,6 +2730,59 @@ async function restoreSessionState() {
       });
     }
     renderAllSavedGraphs();
+
+    // Restore all 10 task result texts
+    if (parsed.taskTexts && typeof parsed.taskTexts === 'object') {
+      TASK_RESULT_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el && typeof parsed.taskTexts[id] === 'string') {
+          el.textContent = parsed.taskTexts[id];
+        }
+      });
+    }
+
+    // Restore all 10 task badges
+    const hasSavedBadges = parsed.taskBadges && typeof parsed.taskBadges === 'object';
+    if (hasSavedBadges) {
+      TASK_BADGE_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        const saved = parsed.taskBadges[id];
+        if (el && saved && typeof saved === 'object') {
+          if (typeof saved.className === 'string') el.className = saved.className;
+          if (typeof saved.textContent === 'string') el.textContent = saved.textContent;
+        }
+      });
+    }
+
+    // Re-apply Interactive button highlights & re-sync to backend
+    document.querySelectorAll('.pf-btns').forEach(group => {
+      const test = group.dataset.test;
+      const status = sessionResults.interactive?.[test];
+      if (status) {
+        group.querySelectorAll('button').forEach(b => b.classList.remove('selected'));
+        const sel = status === 'pass' ? '.btn-pass' : status === 'fail' ? '.btn-fail' : '.btn-na';
+        group.querySelector(sel)?.classList.add('selected');
+      }
+    });
+    if (sessionResults.interactive && typeof sessionResults.interactive === 'object') {
+      for (const [test, status] of Object.entries(sessionResults.interactive)) {
+        if (['pass', 'fail', 'skip'].includes(status)) {
+          try {
+            const resp = await fetch('/api/interactive-result', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ test, status })
+            });
+            const res = await resp.json();
+            if (res?.score) {
+              if (currentScan) currentScan.score = res.score;
+              renderScore(res.score);
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
     // Re-apply Physical Check button highlights & Physical Score
     document.querySelectorAll('.phys-btns').forEach(group => {
       const key = group.dataset.phys;
@@ -2632,6 +2795,37 @@ async function restoreSessionState() {
     });
     if (typeof renderPhysicalScore === 'function') renderPhysicalScore();
     if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
+
+    // Re-apply Physical flag checkboxes & re-sync to backend
+    if (parsed.physicalFlags && typeof parsed.physicalFlags === 'object') {
+      let anyPhysFlag = false;
+      document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag]').forEach(cb => {
+        const k = cb.dataset.physFlag;
+        if (typeof parsed.physicalFlags[k] === 'boolean') {
+          cb.checked = parsed.physicalFlags[k];
+          if (cb.checked) anyPhysFlag = true;
+        }
+      });
+      if (anyPhysFlag) {
+        await syncPhysicalFlags(false);
+      }
+    }
+
+    // Re-apply Board flag checkboxes & re-sync to backend
+    const savedBoardFlags = parsed.boardResults?.flags;
+    if (savedBoardFlags && typeof savedBoardFlags === 'object') {
+      let anyBoardFlag = false;
+      document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb => {
+        const k = cb.dataset.boardFlag;
+        if (typeof savedBoardFlags[k] === 'boolean') {
+          cb.checked = savedBoardFlags[k];
+          if (cb.checked) anyBoardFlag = true;
+        }
+      });
+      if (anyBoardFlag) {
+        await syncBoardFlags(false);
+      }
+    }
 
     // Sync restored stress results back to backend so Overall Score includes both iGPU & dGPU
     if (parsed.savedStressResults && typeof parsed.savedStressResults === 'object') {
@@ -2648,18 +2842,20 @@ async function restoreSessionState() {
           });
         }
       }
-      const restoreBadge = (badgeId, item) => {
-        if (!item?.status) return;
-        setTaskBadge(badgeId, item.status);
-      };
-      restoreBadge('cpuTask1Badge', savedStressResults.cpuBench);
-      restoreBadge('cpuTask2Badge', savedStressResults.cpuHeat);
-      restoreBadge('gpuTask1Badge', savedStressResults.gpuDgpu || savedStressResults.gpuIgpu || savedStressResults.gpuStress);
-      restoreBadge('gpuTask2Badge', savedStressResults.gpuVram);
-      restoreBadge('ramTask1Badge', savedStressResults.ramBench);
-      restoreBadge('diskTask1Badge', savedStressResults.diskBench);
-      restoreBadge('diskTask2Badge', savedStressResults.diskSustained);
-      restoreBadge('diskTask3Badge', savedStressResults.diskSurface);
+      if (!hasSavedBadges) {
+        const restoreBadge = (badgeId, item) => {
+          if (!item?.status) return;
+          setTaskBadge(badgeId, item.status);
+        };
+        restoreBadge('cpuTask1Badge', savedStressResults.cpuBench);
+        restoreBadge('cpuTask2Badge', savedStressResults.cpuHeat);
+        restoreBadge('gpuTask1Badge', savedStressResults.gpuDgpu || savedStressResults.gpuIgpu || savedStressResults.gpuStress);
+        restoreBadge('gpuTask2Badge', savedStressResults.gpuVram);
+        restoreBadge('ramTask1Badge', savedStressResults.ramBench);
+        restoreBadge('diskTask1Badge', savedStressResults.diskBench);
+        restoreBadge('diskTask2Badge', savedStressResults.diskSustained);
+        restoreBadge('diskTask3Badge', savedStressResults.diskSurface);
+      }
     }
     if (typeof renderLastTested === 'function') renderLastTested();
   } catch (_) {}
@@ -2675,7 +2871,7 @@ async function restoreSessionState() {
 }
 
 // Physical & Motherboard Buyer Flags -> Live 8-Category Overall Score Sync
-async function syncPhysicalFlags() {
+async function syncPhysicalFlags(shouldSave = true) {
   const payload = { flags: {} };
   document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag]').forEach(cb => {
     const k = cb.dataset.physFlag;
@@ -2685,6 +2881,7 @@ async function syncPhysicalFlags() {
       payload.flags[k] = cb.checked;
     }
   });
+  if (shouldSave && typeof saveSessionState === 'function') saveSessionState();
   try {
     const resp = await fetch('/api/physical-result', {
       method: 'POST',
@@ -2700,14 +2897,15 @@ async function syncPhysicalFlags() {
 }
 
 document.querySelectorAll('#physicalFlagsGrid input[data-phys-flag]').forEach(cb => {
-  cb.addEventListener('change', syncPhysicalFlags);
+  cb.addEventListener('change', () => syncPhysicalFlags(true));
 });
 
-async function syncBoardFlags() {
+async function syncBoardFlags(shouldSave = true) {
   const flags = {};
   document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb => {
     flags[cb.dataset.boardFlag] = cb.checked;
   });
+  if (shouldSave && typeof saveSessionState === 'function') saveSessionState();
   try {
     const resp = await fetch('/api/board-result', {
       method: 'POST',
@@ -2723,7 +2921,7 @@ async function syncBoardFlags() {
 }
 
 document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb => {
-  cb.addEventListener('change', syncBoardFlags);
+  cb.addEventListener('change', () => syncBoardFlags(true));
 });
 
 // AC Charger Drain Tracker (detects >=2% battery drop while plugged in under CPU/GPU stress)

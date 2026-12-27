@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v3.1.0</div>
+          <div class="brand-sub">Portable Inspector v3.1.1</div>
         </div>
       </div>
 
@@ -132,7 +132,7 @@
                 <button id="btnCpuStress" class="btn btn-primary">⚡ Quick Bench (3s)</button>
               </div>
               <div id="cpuTask1Result" class="bench-out"></div>
-              <div class="task-rules-footer">🟢 Pass: Scaling ≥65% (0) · 🟡 Warn: Scaling 45–64% (-10) · 🔴 Fail: Missing cores / &lt;45% (-70, Max 20)</div>
+              <div class="task-rules-footer">🟢 Pass: Scaling ≥65% (-0) · 🟡 Warn: Scaling 45–64% (-10) · 🔴 Fail: Missing cores / &lt;45% (-70, Max 20)</div>
             </div>
 
             <!-- CPU Task 2: Sustained Heat & Slowdown Stress -->
@@ -152,7 +152,7 @@
               <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
               <div id="cpuTask2Result" class="bench-out"></div>
               <div id="cpuTask2Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: &lt;80°C (0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-30, Max 65) / Shutdown (-50, Overall ≤50)</div>
+              <div class="task-rules-footer">🟢 Pass: &lt;80°C (-0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-30, Max 65) / Shutdown (-50, Overall ≤50)</div>
             </div>
 
             <div id="cpuLastTested" class="last-tested muted"></div>
@@ -234,7 +234,7 @@
               <div id="gpuScoreBreakdown" class="gpu-breakdown-strip hidden"></div>
               <div id="gpuTask1Result" class="bench-out"></div>
               <div id="gpuTask1Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
+              <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (-0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
             </div>
 
             <!-- GPU Task 2: Video Memory (VRAM) Check -->
@@ -248,7 +248,7 @@
                 <button id="btnGpuVramCheck" class="btn btn-secondary">🧩 Run Video Memory Check</button>
               </div>
               <div id="gpuTask2Result" class="bench-out"></div>
-              <div class="task-rules-footer">🟢 Pass: 0 VRAM errors (0) · 🟡 Warn: Partial buffer limit (-15, Max 85) · 🔴 Fail: Readback/allocation error (-70, Max 20, Overall ≤50)</div>
+              <div class="task-rules-footer">🟢 Pass: 0 VRAM errors (-0) · 🟡 Warn: Partial buffer limit (-15, Max 85) · 🔴 Fail: Readback/allocation error (-70, Max 20, Overall ≤50)</div>
             </div>
 
             <!-- GPU Task 3: Full-Laptop Power & Cooling Stress (CPU + GPU) -->
@@ -268,7 +268,7 @@
               <div id="gpuTask3Breakdown" class="gpu-breakdown-strip hidden"></div>
               <div id="gpuTask3Result" class="bench-out"></div>
               <div id="gpuTask3Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
+              <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (-0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
             </div>
 
             <div id="gpuLastTested" class="last-tested muted"></div>
@@ -325,7 +325,7 @@
                 <button id="btnRamBench" class="btn btn-primary">⚡ Quick Speed Check (128MB)</button>
               </div>
               <div id="ramTask1Result" class="bench-out"></div>
-              <div class="task-rules-footer">🟢 Pass: Normal bandwidth &amp; all slots active (0) · 🟡 Warn: Single-channel (-5) / Slow (-15, Max 85) · 🔴 Fail: Unrecognized RAM (-20, Max 75)</div>
+              <div class="task-rules-footer">🟢 Pass: Normal bandwidth &amp; all slots active (-0) · 🟡 Warn: Single-channel (-5) / Slow (-15, Max 85) · 🔴 Fail: Unrecognized RAM (-20, Max 75)</div>
             </div>
 
             <div class="task-card">
@@ -340,7 +340,7 @@
               </div>
               <div id="ramTask2Result" class="bench-out"></div>
               <div id="ramTask2Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: 0 bit errors (0) · 🟡 Warn: Instability (-35, Max 60) · 🔴 Fail: ≥1 bit error (-75, Max 20, Overall ≤45)</div>
+              <div class="task-rules-footer">🟢 Pass: 0 bit errors (-0) · 🟡 Warn: Instability (-35, Max 60) · 🔴 Fail: ≥1 bit error (-75, Max 20, Overall ≤45)</div>
             </div>
 
             <div id="ramLastTested" class="last-tested muted"></div>
@@ -363,7 +363,7 @@
                 <button id="btnDiskBench" class="btn btn-primary">⚡ 64MB Quick Speed</button>
               </div>
               <div id="diskTask1Result" class="bench-out"></div>
-              <div class="task-rules-footer">🟢 Pass: Meets drive class speed (0) · 🟡 Warn: Sluggish (-15, Max 85) · 🔴 Fail: Severely slow &lt;50% (-35, Max 60)</div>
+              <div class="task-rules-footer">🟢 Pass: Meets drive class speed (-0) · 🟡 Warn: Sluggish (-15, Max 85) · 🔴 Fail: Severely slow &lt;50% (-35, Max 60)</div>
             </div>
 
             <div class="task-card">
@@ -377,7 +377,7 @@
               </div>
               <div id="diskTask2Result" class="bench-out"></div>
               <div id="diskTask2Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: Speed drop ≤70% (0) · 🟡 Warn: Drop &gt;70% SLC Collapse (-15) · 🔴 Fail: Write I/O error (-80, Max 15, Overall ≤45)</div>
+              <div class="task-rules-footer">🟢 Pass: Speed drop ≤70% (-0) · 🟡 Warn: Drop &gt;70% SLC Collapse (-15) · 🔴 Fail: Write I/O error (-80, Max 15, Overall ≤45)</div>
             </div>
 
             <div class="task-card">
@@ -391,7 +391,7 @@
                 <button id="btnSurfaceHome" class="btn btn-secondary">🔬 Deep 256MB</button>
               </div>
               <div id="diskTask3Result" class="bench-out"></div>
-              <div class="task-rules-footer">🟢 Pass: 0 bad blocks (0) · 🟡 Warn: Media/latency warnings (-35, Max 55) · 🔴 Fail: I/O error / SMART FAIL (-80, Max 15, Overall ≤45)</div>
+              <div class="task-rules-footer">🟢 Pass: 0 bad blocks (-0) · 🟡 Warn: Media/latency warnings (-35, Max 55) · 🔴 Fail: I/O error / SMART FAIL (-80, Max 15, Overall ≤45)</div>
             </div>
 
             <div id="diskLastTested" class="last-tested muted"></div>
@@ -704,7 +704,7 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.1.0)</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.1.1)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 
