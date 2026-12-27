@@ -1076,7 +1076,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.3.0): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.3.1): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
