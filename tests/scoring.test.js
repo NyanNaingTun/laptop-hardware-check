@@ -318,6 +318,22 @@ function postJson(port, path, body) {
     assert.strictEqual(resCleared.appliedGlobalCap, null);
   });
 
+  test('Pre-Flight Windows Code 43 GPU fault caps GPU <= 25 and triggers Global Cap <= 50', () => {
+    const laptop = makeBaseLaptop({
+      graphics: {
+        controllers: [
+          { vendor: 'Intel', model: 'Intel UHD Graphics', vramMB: 128, errorCode: 0 },
+          { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 3050 Laptop GPU', vramMB: 4096, errorCode: 43 }
+        ]
+      }
+    });
+    const res = calculateOverallScore(laptop, {}, {}, {}, {});
+    assert(res.breakdown.gpu.score <= 25, `Expected GPU <= 25 on Code 43, got ${res.breakdown.gpu.score}`);
+    assert.strictEqual(res.breakdown.gpu.status, 'fail');
+    assert(res.overall <= 50, `Expected overall <= 50 on Code 43, got ${res.overall}`);
+    assert.strictEqual(res.appliedGlobalCap, 50);
+  });
+
   console.log('\n=== 3. Integration Tests: Express API Endpoints, Per-Test Clear & Disk Session ===');
 
   const tmpSessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flamelion-session-test-'));

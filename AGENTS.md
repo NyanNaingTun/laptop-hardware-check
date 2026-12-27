@@ -15,6 +15,11 @@
 6. **`@reviewer` (Reviewer & QA):** Audits code for memory leaks and edge cases, runs `tests/scoring.test.js` across diverse hardware/performance scenarios, and verifies fixes.
 7. **`@auto` (DevOps & Automation):** Handles dependencies, GitHub Actions builds (`.github/workflows/build-portable.yml`), and Windows Portable `.exe` packaging.
 
+## Golden Rule — 100% Dynamic, Zero Hardcoded Spec Limits
+- **This app is used to inspect ANY second-hand laptop before buying.**
+- **NEVER write hardcoded spec limits** (no fixed RAM GB thresholds, no fixed GPU model/FPS tables, no fixed 64MB VRAM cap, no fixed CPU thread cap).
+- Every diagnostic task and score MUST dynamically adapt to the **detected hardware** and evaluate its **real live performance, thermal stability, and health degradation** relative to what that hardware is capable of.
+
 ## Mandatory Pro Team Workflow Rules
 - **PM owns task breakdown and directly delegates to Design, Hardware Expert, GPU Expert, Code, Reviewer, and Auto.**
 - **Before coding major features, PM holds a quick alignment discussion with Design, Hardware Expert, GPU Expert & Reviewer and asks the User for approval.**

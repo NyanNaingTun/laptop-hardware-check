@@ -187,6 +187,31 @@ async function getWindowsBiosInfo() {
   }
 }
 
+async function getWindowsGpuErrorCodes() {
+  if (os.platform() !== 'win32') return [];
+  const ps = [
+    "$gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue);",
+    "if ($gpus.Count -gt 0) {",
+    "  @($gpus | ForEach-Object {",
+    "    $ec = if ($null -ne $_.ConfigManagerErrorCode) { [int]$_.ConfigManagerErrorCode } else { 0 };",
+    "    [PSCustomObject]@{ name = [string]$_.Name; errorCode = $ec }",
+    "  }) | ConvertTo-Json -Compress",
+    "}"
+  ].join(' ');
+  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 5000);
+  if (!out) return [];
+  try {
+    const parsed = JSON.parse(out);
+    const arr = Array.isArray(parsed) ? parsed : [parsed];
+    return arr.map(g => ({
+      name: (g.name || '').trim(),
+      errorCode: Number(g.errorCode) || 0
+    }));
+  } catch (_) {
+    return [];
+  }
+}
+
 async function getWindowsCpuTempFallback() {
   if (os.platform() !== 'win32') return null;
   const ps = [
@@ -684,6 +709,24 @@ function calculateOverallScore(
       gpuDetail = `${gpuDetail} • ${warnVram.label} Partial`;
     }
 
+    // Pre-Flight: Windows ConfigManagerErrorCode (Code 43 = dead/faulty GPU silicon or VBIOS)
+    const code43Gpu = controllers.find(c => Number(c.errorCode) === 43);
+    const otherErrGpu = !code43Gpu && controllers.find(c => Number(c.errorCode) > 0);
+    if (code43Gpu) {
+      gpuDeductions.push({ label: `Windows Code 43 (${code43Gpu.model || 'GPU'})`, points: 75 });
+      gpuScore = Math.min(gpuScore, 25);
+      gpuCap = Math.min(gpuCap ?? 100, 25);
+      gpuStatus = 'fail';
+      gpuDetail = `Windows Code 43 Fault (${code43Gpu.model || 'GPU'})`;
+      addGlobalCap(50, 'GPU Hardware Fault (Windows Code 43)', 'GPU Code 43 Error တွေ့ရှိ');
+    } else if (otherErrGpu) {
+      gpuDeductions.push({ label: `GPU Device Error Code ${otherErrGpu.errorCode}`, points: 15 });
+      gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
+      gpuCap = Math.min(gpuCap ?? 100, 85);
+      if (gpuStatus === 'pass') gpuStatus = 'warn';
+      gpuDetail = `${gpuDetail} • Device Error Code ${otherErrGpu.errorCode}`;
+    }
+
     addCategory('gpu', 15, gpuScore, gpuStatus, gpuDetail, { deductions: gpuDeductions, cap: gpuCap, isDualGpu });
   }
 
@@ -942,7 +985,8 @@ async function runFullScan() {
     nvmeHealth,
     winBios,
     batPower,
-    cpuPowerW
+    cpuPowerW,
+    winGpuErrors
   ] = await Promise.all([
     si.system().catch(() => ({})),
     si.baseboard().catch(() => ({})),
@@ -964,7 +1008,8 @@ async function runFullScan() {
     getWindowsNvmeHealth(),
     getWindowsBiosInfo(),
     getWindowsBatteryPower(),
-    getWindowsCpuPowerW()
+    getWindowsCpuPowerW(),
+    getWindowsGpuErrorCodes()
   ]);
 
   const pdhInit = dgpu.length === 0 ? await getWindowsGpuUtilization() : null;
@@ -986,8 +1031,14 @@ async function runFullScan() {
   const totalMemGB = (mem.total || os.totalmem()) / (1024 ** 3);
   const isDiscreteGpu = (g) => {
     const m = `${g.vendor || ''} ${g.model || ''}`.toLowerCase();
-    if (/nvidia|geforce|rtx|gtx|quadro|tesla|radeon\s+rx|radeon\s+pro|arc\s+a\d/.test(m)) return true;
+    if (/nvidia|geforce|rtx|gtx|quadro|tesla|radeon\s+rx|radeon\s+pro|arc\s+[ab]\d/.test(m)) return true;
     return (g.vram || 0) >= 3072;
+  };
+  const matchGpuErrorCode = (model) => {
+    if (!Array.isArray(winGpuErrors) || !winGpuErrors.length) return 0;
+    const target = (model || '').toLowerCase();
+    const hit = winGpuErrors.find(e => e.name && (e.name.toLowerCase() === target || e.name.toLowerCase().includes(target) || target.includes(e.name.toLowerCase())));
+    return hit ? hit.errorCode : 0;
   };
 
   const scanData = {
@@ -1050,7 +1101,8 @@ async function runFullScan() {
         model: g.model || 'Unknown GPU',
         vendor: g.vendor || '',
         vramMB: g.vram || 0,
-        sharedVramGB: isDiscreteGpu(g) ? null : Math.round((totalMemGB / 2) * 10) / 10
+        sharedVramGB: isDiscreteGpu(g) ? null : Math.round((totalMemGB / 2) * 10) / 10,
+        errorCode: matchGpuErrorCode(g.model)
       })),
       dgpu,
       gpuUtilizationPercent,
