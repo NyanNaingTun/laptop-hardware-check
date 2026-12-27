@@ -802,17 +802,29 @@ function buildSvgGraphHtml(series, opts = {}) {
     ? 'margin:8px 0 12px;padding:10px 12px 8px;border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;break-inside:avoid;'
     : '';
 
-  return `<div style="${wrapStyle}">
-    <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;">
-      <div class="svg-graph-title" style="font-size:11px;font-weight:700;color:${titleColor};">${opts.title || 'Telemetry'}</div>
-      <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:10px;">${legendHtml}</div>
-    </div>
-    <svg class="svg-graph-svg" viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+  const svgBody = `<svg class="svg-graph-svg" viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
       ${gridHtml}
       ${xAxisHtml}
       ${linesHtml}
-    </svg>
-  </div>`;
+    </svg>`;
+
+  if (theme === 'light') {
+    return `<div style="${wrapStyle}">
+      <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;">
+        <div class="svg-graph-title" style="font-size:11px;font-weight:700;color:${titleColor};">${opts.title || 'Telemetry'}</div>
+        <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:10px;">${legendHtml}</div>
+      </div>
+      ${svgBody}
+    </div>`;
+  }
+
+  return `<details class="svg-graph-details" open>
+    <summary class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;cursor:pointer;list-style:none;">
+      <div class="svg-graph-title" style="font-size:11px;font-weight:700;color:${titleColor};">▾ ${opts.title || 'Telemetry'}</div>
+      <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:10px;">${legendHtml}</div>
+    </summary>
+    ${svgBody}
+  </details>`;
 }
 
 function getCpuTask2GraphHtml(theme = 'dark') {
@@ -852,7 +864,7 @@ function getGpuTask3GraphHtml(theme = 'dark', titleOverride = '') {
   if (!pts || !pts.length) return '';
   return buildSvgGraphHtml([
     { name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps) },
-    { name: 'CPU Load', color: '#60a5fa', unit: '%', values: pts.map(p => p.cpuLoad) },
+    { name: 'CPU Load', color: '#facc15', unit: '%', values: pts.map(p => p.cpuLoad) },
     { name: 'GPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load) },
     { name: 'CPU Temp', color: '#f43f5e', unit: '°C', values: pts.map(p => p.cpuTemp) },
     { name: 'GPU Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp) },
