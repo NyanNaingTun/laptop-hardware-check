@@ -64,16 +64,31 @@ async function getNvidiaDgpuTelemetry() {
 
 async function getWindowsGpuUtilization() {
   if (os.platform() !== 'win32') return null;
-  const ps3d = "(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object -Property CookedValue -Sum | Select-Object -ExpandProperty Sum";
-  let out = await runCmd(`powershell -NoProfile -Command "${ps3d}"`, 4000);
-  let val = Number.parseFloat(out);
-  if (!Number.isFinite(val)) {
-    const psAll = "(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object -Property CookedValue -Sum | Select-Object -ExpandProperty Sum";
-    out = await runCmd(`powershell -NoProfile -Command "${psAll}"`, 4000);
-    val = Number.parseFloat(out);
+  const psLuid = "$s=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples; if($s){$g=@{}; foreach($c in $s){$m=[regex]::Match($c.InstanceName,'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+'); $k=if($m.Success){$m.Value}else{'default'}; $g[$k]=($g[$k]+$c.CookedValue)}; $g.GetEnumerator() | ForEach-Object {\"$($_.Key)=$([math]::Round($_.Value,1))\"}}";
+  let out = await runCmd(`powershell -NoProfile -Command "${psLuid}"`, 4000);
+  if (out) {
+    const adapters = [];
+    let total = 0;
+    for (const line of out.split(/\r?\n/)) {
+      const m = line.trim().match(/^([^=]+)=([0-9.]+)$/);
+      if (m) {
+        const v = Math.max(0, Math.min(100, Math.round(Number.parseFloat(m[2]))));
+        if (Number.isFinite(v)) {
+          adapters.push({ luid: m[1], load: v });
+          total += v;
+        }
+      }
+    }
+    if (adapters.length) {
+      return { total: Math.max(0, Math.min(100, total)), adapters };
+    }
   }
+  const psAll = "(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object -Property CookedValue -Sum | Select-Object -ExpandProperty Sum";
+  out = await runCmd(`powershell -NoProfile -Command "${psAll}"`, 4000);
+  const val = Number.parseFloat(out);
   if (!Number.isFinite(val)) return null;
-  return Math.max(0, Math.min(100, Math.round(val)));
+  const clamped = Math.max(0, Math.min(100, Math.round(val)));
+  return { total: clamped, adapters: [{ luid: 'default', load: clamped }] };
 }
 
 let cachedPdhGpuLoad = null;
@@ -648,18 +663,25 @@ function calculateOverallScore(
       checkGpuGlobalCaps(singleRes);
     }
 
-    // Task 2: Video Memory (VRAM) Check
-    if (stressResults.gpuVram?.status === 'fail') {
+    // Task 2: Video Memory (VRAM) Check — independent iGPU / dGPU / legacy keys
+    const vramEntries = [
+      { key: 'gpuVramIgpu', label: 'iGPU VRAM', item: stressResults.gpuVramIgpu },
+      { key: 'gpuVramDgpu', label: 'dGPU VRAM', item: stressResults.gpuVramDgpu },
+      { key: 'gpuVram', label: 'VRAM', item: stressResults.gpuVram }
+    ].filter(e => e.item && e.item.status);
+    const failedVram = vramEntries.find(e => e.item.status === 'fail');
+    const warnVram = vramEntries.find(e => e.item.status === 'warn');
+    if (failedVram) {
       gpuScore = Math.min(Math.max(0, gpuScore - 70), 20);
       gpuCap = Math.min(gpuCap ?? 100, 20);
       gpuStatus = 'fail';
-      gpuDetail = stressResults.gpuVram.detail || 'VRAM Verification Failed';
+      gpuDetail = failedVram.item.detail || `${failedVram.label} Verification Failed`;
       addGlobalCap(50, 'GPU VRAM Failure', 'GPU VRAM Error တွေ့ရှိ');
-    } else if (stressResults.gpuVram?.status === 'warn') {
+    } else if (warnVram) {
       gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
       gpuCap = Math.min(gpuCap ?? 100, 85);
       if (gpuStatus === 'pass') gpuStatus = 'warn';
-      gpuDetail = `${gpuDetail} • VRAM Partial`;
+      gpuDetail = `${gpuDetail} • ${warnVram.label} Partial`;
     }
 
     addCategory('gpu', 15, gpuScore, gpuStatus, gpuDetail, { deductions: gpuDeductions, cap: gpuCap, isDualGpu });
@@ -945,7 +967,8 @@ async function runFullScan() {
     getWindowsCpuPowerW()
   ]);
 
-  const gpuUtilizationPercent = dgpu.length === 0 ? await getWindowsGpuUtilization() : null;
+  const pdhInit = dgpu.length === 0 ? await getWindowsGpuUtilization() : null;
+  const gpuUtilizationPercent = pdhInit ? pdhInit.total : null;
   const resolvedCpuTemp = cpuTemp.main > 0
     ? Math.round(cpuTemp.main)
     : await getWindowsCpuTempFallback();
@@ -1134,13 +1157,33 @@ async function getLiveTelemetry() {
   let gpuLoadSource = gpuLoad !== null ? 'nvidia-smi' : null;
   let igpuLoad = null;
   let igpuLoadSource = null;
-  if (gpuLoad === null || gpuLoad <= 5) {
-    const pdhLoad = await getWindowsGpuUtilizationThrottled().catch(() => null);
-    if (pdhLoad !== null) {
-      igpuLoad = pdhLoad;
+  if (os.platform() === 'win32') {
+    const pdhData = await getWindowsGpuUtilizationThrottled().catch(() => null);
+    if (pdhData !== null) {
+      const adapters = Array.isArray(pdhData.adapters) ? pdhData.adapters : [];
+      let resolvedIgpuLoad = pdhData.total;
+      if (gpuLoad !== null && adapters.length >= 2) {
+        // Match the adapter closest to nvidia-smi dGPU load and pick the highest remaining adapter as iGPU
+        let dgpuIdx = 0;
+        let minDiff = Infinity;
+        adapters.forEach((a, idx) => {
+          const diff = Math.abs(a.load - gpuLoad);
+          if (diff < minDiff) {
+            minDiff = diff;
+            dgpuIdx = idx;
+          }
+        });
+        const otherAdapters = adapters.filter((_, idx) => idx !== dgpuIdx);
+        resolvedIgpuLoad = otherAdapters.length
+          ? Math.max(...otherAdapters.map(a => a.load))
+          : Math.max(0, pdhData.total - gpuLoad);
+      } else if (gpuLoad !== null && gpuLoad > 5 && adapters.length === 1) {
+        resolvedIgpuLoad = Math.max(0, pdhData.total - gpuLoad);
+      }
+      igpuLoad = Math.max(0, Math.min(100, Math.round(resolvedIgpuLoad)));
       igpuLoadSource = 'Win PDH';
       if (gpuLoad === null) {
-        gpuLoad = pdhLoad;
+        gpuLoad = pdhData.total;
         gpuLoadSource = 'Win PDH';
       }
     }

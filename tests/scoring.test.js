@@ -300,6 +300,24 @@ function postJson(port, path, body) {
     assert.strictEqual(res.breakdown.gpu.status, 'fail', `Expected combined GPU status fail, got ${res.breakdown.gpu.status}`);
   });
 
+  test('Dual-GPU VRAM: gpuVramIgpu and gpuVramDgpu are tracked independently', () => {
+    const stress = {
+      gpuIgpu: { status: 'pass', score: 95, detail: 'iGPU OK' },
+      gpuDgpu: { status: 'pass', score: 95, detail: 'dGPU OK' },
+      gpuVramIgpu: { status: 'pass', detail: 'iGPU VRAM OK' },
+      gpuVramDgpu: { status: 'fail', detail: 'dGPU VRAM fault' }
+    };
+    const resFail = calculateOverallScore(makeBaseLaptop(), {}, stress, {}, {});
+    assert.ok(resFail.breakdown.gpu.score <= 20, `Expected GPU <= 20 when gpuVramDgpu fails, got ${resFail.breakdown.gpu.score}`);
+    assert.strictEqual(resFail.appliedGlobalCap, 50);
+
+    // Clearing only gpuVramDgpu leaves gpuVramIgpu intact and restores healthy score
+    delete stress.gpuVramDgpu;
+    const resCleared = calculateOverallScore(makeBaseLaptop(), {}, stress, {}, {});
+    assert.strictEqual(resCleared.breakdown.gpu.score, 95, `Expected GPU 95 after clearing only gpuVramDgpu, got ${resCleared.breakdown.gpu.score}`);
+    assert.strictEqual(resCleared.appliedGlobalCap, null);
+  });
+
   console.log('\n=== 3. Integration Tests: Express API Endpoints, Per-Test Clear & Disk Session ===');
 
   const tmpSessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flamelion-session-test-'));

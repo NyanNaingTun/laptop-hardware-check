@@ -63,7 +63,7 @@ function startServer(port = process.env.PORT || 3456, options = {}) {
   app.post('/api/stress-result', (req, res) => {
     const body = req.body || {};
     const { type, status, detail } = body;
-    const validTypes = ['cpuBench', 'cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'gpuVram', 'ramBench', 'diskBench', 'diskSustained', 'diskSurface', 'acDrain', 'fanNoise'];
+    const validTypes = ['cpuBench', 'cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'gpuVram', 'gpuVramIgpu', 'gpuVramDgpu', 'ramBench', 'diskBench', 'diskSustained', 'diskSurface', 'acDrain', 'fanNoise'];
     if (validTypes.includes(type) && ['pass', 'warn', 'fail'].includes(status)) {
       stressResults[type] = {
         status,
@@ -89,7 +89,7 @@ function startServer(port = process.env.PORT || 3456, options = {}) {
 
   app.post('/api/stress-result/clear', (req, res) => {
     const types = Array.isArray(req.body?.types) ? req.body.types : (req.body?.type ? [req.body.type] : []);
-    const validTypes = ['cpuBench', 'cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'gpuVram', 'ramBench', 'diskBench', 'diskSustained', 'diskSurface', 'acDrain', 'fanNoise'];
+    const validTypes = ['cpuBench', 'cpuHeat', 'gpuStress', 'gpuIgpu', 'gpuDgpu', 'gpuVram', 'gpuVramIgpu', 'gpuVramDgpu', 'ramBench', 'diskBench', 'diskSustained', 'diskSurface', 'acDrain', 'fanNoise'];
     for (const t of types) {
       if (validTypes.includes(t)) {
         delete stressResults[t];
