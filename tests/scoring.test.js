@@ -334,6 +334,21 @@ function postJson(port, path, body) {
     assert.strictEqual(res.appliedGlobalCap, 50);
   });
 
+  test('Pre-Flight non-zero GPU ConfigManagerErrorCode (Code 10) warns with -15 deduction', () => {
+    const laptop = makeBaseLaptop({
+      graphics: {
+        controllers: [
+          { vendor: 'Intel', model: 'Intel UHD Graphics', vramMB: 128, errorCode: 0 },
+          { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 3050 Laptop GPU', vramMB: 4096, errorCode: 10 }
+        ]
+      }
+    });
+    const res = calculateOverallScore(laptop, {}, {}, {}, {});
+    assert.strictEqual(res.breakdown.gpu.score, 85, `Expected GPU 85 on Code 10, got ${res.breakdown.gpu.score}`);
+    assert.strictEqual(res.breakdown.gpu.status, 'warn');
+    assert.strictEqual(res.appliedGlobalCap, null);
+  });
+
   console.log('\n=== 3. Integration Tests: Express API Endpoints, Per-Test Clear & Disk Session ===');
 
   const tmpSessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flamelion-session-test-'));

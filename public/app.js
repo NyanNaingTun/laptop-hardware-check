@@ -34,6 +34,14 @@ function stopMediaStreams() {
   }
 }
 
+function formatGpuMemory(g) {
+  const ded = g.vramMB >= 1024 ? `${(g.vramMB / 1024).toFixed(1)}GB` : g.vramMB ? `${g.vramMB}MB` : '';
+  if (g.sharedVramGB) {
+    return ded ? `${ded} Dedicated · ~${g.sharedVramGB}GB Shared` : `~${g.sharedVramGB}GB Shared`;
+  }
+  return ded || 'Shared';
+}
+
 function kv(label, value) {
   return `<div class="kv"><span>${label}</span><span>${value ?? 'N/A'}</span></div>`;
 }
@@ -370,14 +378,6 @@ function renderScan(data) {
   const storageCardsHtml = data.storage.disks.length
     ? data.storage.disks.map((d, i) => kv(`Drive #${i + 1}`, `${d.name} • ${d.sizeGB}GB ${d.type} (${d.interfaceType}) • SMART: ${d.smartStatus}`)).join('')
     : kv('Drives', 'Detected via OS');
-
-  function formatGpuMemory(g) {
-    const ded = g.vramMB >= 1024 ? `${(g.vramMB / 1024).toFixed(1)}GB` : g.vramMB ? `${g.vramMB}MB` : '';
-    if (g.sharedVramGB) {
-      return ded ? `${ded} Dedicated · ~${g.sharedVramGB}GB Shared` : `~${g.sharedVramGB}GB Shared`;
-    }
-    return ded || 'Shared';
-  }
 
   const gpuCardsHtml = data.graphics.controllers.length
     ? data.graphics.controllers.map((g, i) => {
@@ -1006,13 +1006,8 @@ function buildPdfReportHtml() {
   const disksStr = d.storage.disks?.length
     ? d.storage.disks.map(dk => `${dk.name} (${dk.sizeGB}GB ${dk.type}, SMART: ${dk.smartStatus})`).join('<br>')
     : 'Detected via OS';
-  const fmtPdfGpuMem = (g) => {
-    const ded = g.vramMB >= 1024 ? `${(g.vramMB / 1024).toFixed(1)}GB` : g.vramMB ? `${g.vramMB}MB` : '';
-    if (g.sharedVramGB) return ded ? `${ded} Dedicated · ~${g.sharedVramGB}GB Shared` : `~${g.sharedVramGB}GB Shared`;
-    return ded || 'Shared';
-  };
   const gpusStr = d.graphics.controllers?.length
-    ? d.graphics.controllers.map(g => `${g.model} (${fmtPdfGpuMem(g)})`).join('<br>')
+    ? d.graphics.controllers.map(g => `${g.model} (${formatGpuMemory(g)})`).join('<br>')
     : 'Standard Display Adapter';
   const dispStr = d.graphics.displays?.length
     ? d.graphics.displays.map(dp => `${dp.resolution} @ ${dp.refreshRate}`).join(' | ')
