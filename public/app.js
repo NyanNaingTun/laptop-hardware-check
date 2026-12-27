@@ -1129,7 +1129,8 @@ function buildPdfReportHtml() {
       getCpuTask2GraphHtml('light'),
       getGpuTaskGraphHtml('igpu', 'light', hasDualGpu(d) ? 'GPU Task 1 · Built-in iGPU Telemetry' : 'GPU Task 1 · GPU Telemetry'),
       getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task 1 · Add-on dGPU Telemetry'),
-      getGpuTask3GraphHtml('light', 'GPU Task 3 · Combined CPU + GPU Telemetry'),
+      getGpuTask3GraphHtml('igpu', 'light', hasDualGpu(d) ? 'GPU Task 3 · Built-in iGPU Combined (CPU + GPU)' : 'GPU Task 3 · Combined (CPU + GPU)'),
+      getGpuTask3GraphHtml('dgpu', 'light', 'GPU Task 3 · Add-on dGPU Combined (CPU + GPU)'),
       getRamTask2GraphHtml('light'),
       getDiskTask2GraphHtml('light')
     ].filter(Boolean);
@@ -1213,13 +1214,18 @@ document.getElementById('btnRescan').addEventListener('click', async () => {
   sessionResults.gpu = null;
   sessionResults.ram = null;
   sessionResults.disk = null;
+  sessionResults.cpuBench = 'Not Run';
+  sessionResults.cpuHeat = 'Not Run';
+  sessionResults.ramBench = 'Not Run';
+  sessionResults.gpuIgpu = 'Not Run';
+  sessionResults.gpuDgpu = 'Not Run';
   sessionResults.diskBench = 'Not Run';
   sessionResults.interactive = {};
   sessionResults.physical = {};
   gpuSlotStatus.igpu = null;
   gpuSlotStatus.dgpu = null;
   Object.keys(savedStressResults).forEach(k => delete savedStressResults[k]);
-  ['cpuHeat', 'gpuIgpu', 'gpuDgpu', 'gpuCombined', 'ramDeep', 'diskSustained'].forEach(k => {
+  ['cpuHeat', 'gpuIgpu', 'gpuDgpu', 'gpuCombined', 'gpuCombinedIgpu', 'gpuCombinedDgpu', 'ramDeep', 'diskSustained'].forEach(k => {
     sessionGraphs[k] = [];
   });
   acStressStartBatPct = null;
@@ -1230,16 +1236,16 @@ document.getElementById('btnRescan').addEventListener('click', async () => {
     batWarn.classList.add('hidden');
   }
 
-  // Clear all 10 task texts, badges, graphs & breakdown strips
+  // Clear all task texts, badges, graphs & breakdown strips
   TASK_RESULT_IDS.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = '';
   });
   TASK_BADGE_IDS.forEach(id => setTaskBadge(id, 'untested', 'Untested'));
-  ['cpuTask2Graph', 'gpuTask1Graph', 'gpuTask3Graph', 'ramTask2Graph', 'diskTask2Graph'].forEach(id => {
+  ['cpuTask2Graph', 'igpuTask1Graph', 'igpuTask3Graph', 'dgpuTask1Graph', 'dgpuTask3Graph', 'ramTask2Graph', 'diskTask2Graph'].forEach(id => {
     renderGraphInto(id, '');
   });
-  ['gpuScoreBreakdown', 'gpuTask3Breakdown'].forEach(id => {
+  ['igpuTask1Breakdown', 'igpuTask3Breakdown', 'dgpuTask1Breakdown', 'dgpuTask3Breakdown'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
@@ -1451,7 +1457,7 @@ document.getElementById('btnClearCpu')?.addEventListener('click', () => {
 function clearSingleGpuPanel(slotKey) {
   const isDgpu = slotKey === 'dgpu';
   const prefix = isDgpu ? 'dgpu' : 'igpu';
-  const typesToClear = isDgpu ? ['gpuDgpu'] : ['gpuIgpu', 'gpuStress'];
+  const typesToClear = isDgpu ? ['gpuDgpu', 'gpuVram'] : ['gpuIgpu', 'gpuStress', 'gpuVram'];
   clearStressTest(typesToClear, () => {
     if (isDgpu) {
       sessionResults.gpuDgpu = null;
@@ -2321,7 +2327,7 @@ function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwi
 
   renderGpuBreakdownStrip(scored, isCombinedRun ? `${panelSlot}Task3Breakdown` : `${panelSlot}Task1Breakdown`);
 
-  const slotKey = isDgpu ? 'dgpu' : 'igpu';
+  const slotKey = hasDualGpu(currentScan) ? (isDgpu ? 'dgpu' : 'igpu') : 'igpu';
   const tempStr = (isDgpu && peakGpuTemp !== null) ? ` • Peak ${peakGpuTemp}°C` : '';
   const summaryDetail = `${targetLabel} ${scored.score}/100 • Stability ${stabilityPct}%${tempStr}`;
   gpuSlotStatus[slotKey] = {
@@ -2330,7 +2336,7 @@ function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwi
     renderer: gpuActiveRenderer || targetLabel,
     stabilityPct
   };
-  if (isDgpu) sessionResults.gpuDgpu = summaryDetail;
+  if (slotKey === 'dgpu') sessionResults.gpuDgpu = summaryDetail;
   else sessionResults.gpuIgpu = summaryDetail;
 
   renderGpuSlotStrip();

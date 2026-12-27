@@ -1403,7 +1403,7 @@ async function runDeepRamStress(mode = 'shop') {
   for (const pat of patterns) {
     const t0 = performance.now();
     buf.fill(pat);
-    for (let i = 0; i < buf.length; i += 4096) {
+    for (let i = 0; i < buf.length; i += 64) {
       if (buf[i] !== pat) totalErrors++;
     }
     const sec = Math.max((performance.now() - t0) / 1000, 0.001);
