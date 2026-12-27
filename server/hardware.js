@@ -1383,6 +1383,7 @@ async function runDeepRamStress(mode = 'shop') {
     startBandwidthMBs: startBw,
     endBandwidthMBs: endBw,
     bandwidthMBs: avgBw,
+    passSpeeds: passBandwidths,
     dropPct,
     status: totalErrors === 0 ? `PASS — 0 Errors (${targetMB}MB × 5 Passes)` : `FAIL — ${totalErrors} Memory Errors`
   };
@@ -1440,6 +1441,7 @@ async function runSustainedWriteTest() {
       firstChunkMBs,
       lastChunkMBs,
       avgMBs,
+      chunkSpeeds,
       dropPct,
       slcCacheCollapse,
       status: slcCacheCollapse ? 'warn' : 'pass',

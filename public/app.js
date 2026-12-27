@@ -688,6 +688,212 @@ document.querySelectorAll('.phys-btns').forEach(group => {
   });
 });
 
+// --- v3.1.0 Zero-Lag Inline SVG Graph Engine ---
+const MAX_GRAPH_POINTS = 300;
+const sessionGraphs = {
+  cpuHeat: [],
+  gpuIgpu: [],
+  gpuDgpu: [],
+  ramDeep: [],
+  diskSustained: []
+};
+
+function pushGraphPoint(arr, pt) {
+  if (!Array.isArray(arr)) return;
+  arr.push(pt);
+  if (arr.length > MAX_GRAPH_POINTS) {
+    arr.splice(0, arr.length - MAX_GRAPH_POINTS);
+  }
+}
+
+function buildSvgGraphHtml(series, opts = {}) {
+  const validSeries = (series || []).filter(s => Array.isArray(s.values) && s.values.some(v => typeof v === 'number' && Number.isFinite(v)));
+  if (!validSeries.length) return '';
+
+  const theme = opts.theme === 'light' ? 'light' : 'dark';
+  const width = opts.width || 560;
+  const height = opts.height || 136;
+  const padL = 44;
+  const padR = 12;
+  const padT = 10;
+  const padB = 22;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const allVals = [];
+  let maxLen = 0;
+  for (const s of validSeries) {
+    if (s.values.length > maxLen) maxLen = s.values.length;
+    for (const v of s.values) {
+      if (typeof v === 'number' && Number.isFinite(v)) allVals.push(v);
+    }
+  }
+  let minY = typeof opts.minY === 'number' ? opts.minY : Math.min(...allVals);
+  let maxY = typeof opts.maxY === 'number' ? opts.maxY : Math.max(...allVals);
+  if (minY === maxY) {
+    minY = Math.max(0, minY - 5);
+    maxY = maxY + 5;
+  } else {
+    const span = maxY - minY;
+    if (typeof opts.minY !== 'number') minY = Math.max(0, Math.floor(minY - span * 0.08));
+    if (typeof opts.maxY !== 'number') maxY = Math.ceil(maxY + span * 0.08);
+  }
+  const rangeY = Math.max(maxY - minY, 1);
+
+  const gridColor = theme === 'light' ? '#e2e8f0' : 'rgba(148,163,184,0.18)';
+  const axisColor = theme === 'light' ? '#64748b' : '#94a3b8';
+  const titleColor = theme === 'light' ? '#0f172a' : '#cbd5e1';
+  const legendColor = theme === 'light' ? '#334155' : '#cbd5e1';
+
+  const yTicks = [maxY, Math.round((maxY + minY) / 2), minY];
+  const gridHtml = yTicks.map((val, idx) => {
+    const y = padT + (idx / (yTicks.length - 1)) * plotH;
+    return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${width - padR}" y2="${y.toFixed(1)}" stroke="${gridColor}" stroke-width="1" stroke-dasharray="${idx === yTicks.length - 1 ? '' : '3,3'}" />`
+      + `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${axisColor}" font-family="system-ui,sans-serif">${val}</text>`;
+  }).join('');
+
+  const xLabels = Array.isArray(opts.xLabels) && opts.xLabels.length ? opts.xLabels : [];
+  let xAxisHtml = '';
+  if (xLabels.length >= 2) {
+    const midIdx = Math.floor((xLabels.length - 1) / 2);
+    const idxs = xLabels.length === 2 ? [0, 1] : [0, midIdx, xLabels.length - 1];
+    xAxisHtml = idxs.map((i, pos) => {
+      const x = padL + (i / Math.max(xLabels.length - 1, 1)) * plotW;
+      const anchor = pos === 0 ? 'start' : pos === idxs.length - 1 ? 'end' : 'middle';
+      return `<text x="${x.toFixed(1)}" y="${height - 5}" text-anchor="${anchor}" font-size="9.5" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[i]}</text>`;
+    }).join('');
+  } else if (xLabels.length === 1) {
+    xAxisHtml = `<text x="${padL}" y="${height - 5}" text-anchor="start" font-size="9.5" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[0]}</text>`;
+  }
+
+  const linesHtml = validSeries.map(s => {
+    const pts = [];
+    const n = Math.max(maxLen - 1, 1);
+    s.values.forEach((v, i) => {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return;
+      const x = padL + (maxLen === 1 ? plotW / 2 : (i / n) * plotW);
+      const y = padT + (1 - (v - minY) / rangeY) * plotH;
+      pts.push({ x, y });
+    });
+    if (!pts.length) return '';
+    if (pts.length === 1) {
+      return `<circle cx="${pts[0].x.toFixed(1)}" cy="${pts[0].y.toFixed(1)}" r="3.5" fill="${s.color}" />`;
+    }
+    const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const dots = pts.length <= 12
+      ? pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.8" fill="${s.color}" />`).join('')
+      : '';
+    return `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />${dots}`;
+  }).join('');
+
+  const legendHtml = validSeries.map(s => {
+    const nums = s.values.filter(v => typeof v === 'number' && Number.isFinite(v));
+    const latest = nums[nums.length - 1];
+    const peak = Math.max(...nums);
+    const unit = s.unit || '';
+    const statText = nums.length > 1 ? `${latest}${unit} (Peak ${peak}${unit})` : `${latest}${unit}`;
+    return `<span class="svg-graph-legend-item" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px;color:${legendColor};">`
+      + `<span class="svg-graph-dot" style="width:8px;height:8px;border-radius:50%;display:inline-block;background:${s.color};"></span>`
+      + `<span><strong>${s.name}:</strong> ${statText}</span>`
+      + `</span>`;
+  }).join('');
+
+  const wrapStyle = theme === 'light'
+    ? 'margin:8px 0 12px;padding:10px 12px 8px;border:1px solid #e2e8f0;border-radius:8px;background:#ffffff;break-inside:avoid;'
+    : '';
+
+  return `<div style="${wrapStyle}">
+    <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;">
+      <div class="svg-graph-title" style="font-size:11px;font-weight:700;color:${titleColor};">${opts.title || 'Telemetry'}</div>
+      <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:10px;">${legendHtml}</div>
+    </div>
+    <svg class="svg-graph-svg" viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+      ${gridHtml}
+      ${xAxisHtml}
+      ${linesHtml}
+    </svg>
+  </div>`;
+}
+
+function getCpuTask2GraphHtml(theme = 'dark') {
+  const pts = sessionGraphs.cpuHeat;
+  if (!pts || !pts.length) return '';
+  return buildSvgGraphHtml([
+    { name: 'Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp) },
+    { name: 'CPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load) }
+  ], {
+    title: 'CPU Sustained Heat & Load',
+    xLabels: pts.map(p => `${p.t}s`),
+    minY: 0,
+    maxY: 110,
+    theme
+  });
+}
+
+function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
+  const pts = slotKey === 'dgpu' ? sessionGraphs.gpuDgpu : sessionGraphs.gpuIgpu;
+  if (!pts || !pts.length) return '';
+  const label = titleOverride || (slotKey === 'dgpu' ? 'Add-on dGPU Telemetry' : 'Built-in iGPU Telemetry');
+  return buildSvgGraphHtml([
+    { name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps) },
+    { name: 'GPU Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp) },
+    { name: 'GPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load) }
+  ], {
+    title: label,
+    xLabels: pts.map(p => `${p.t}s`),
+    minY: 0,
+    theme
+  });
+}
+
+function getRamTask2GraphHtml(theme = 'dark') {
+  const pts = sessionGraphs.ramDeep;
+  if (!pts || !pts.length) return '';
+  return buildSvgGraphHtml([
+    { name: 'Bandwidth', color: '#a855f7', unit: ' MB/s', values: pts.map(p => p.speed) }
+  ], {
+    title: 'Deep RAM 5-Pass Bandwidth (MB/s)',
+    xLabels: pts.map(p => p.label),
+    minY: 0,
+    theme
+  });
+}
+
+function getDiskTask2GraphHtml(theme = 'dark') {
+  const pts = sessionGraphs.diskSustained;
+  if (!pts || !pts.length) return '';
+  return buildSvgGraphHtml([
+    { name: 'Write Speed', color: '#f59e0b', unit: ' MB/s', values: pts.map(p => p.speed) }
+  ], {
+    title: 'Sustained Write Speed (128MB Chunks · SLC Cache Curve)',
+    xLabels: pts.map(p => p.label),
+    minY: 0,
+    theme
+  });
+}
+
+function renderGraphInto(elId, html) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!html) {
+    el.innerHTML = '';
+    el.classList.add('hidden');
+  } else {
+    el.innerHTML = html;
+    el.classList.remove('hidden');
+  }
+}
+
+function renderAllSavedGraphs() {
+  renderGraphInto('cpuTask2Graph', getCpuTask2GraphHtml('dark'));
+  const gpuHtml = sessionGraphs.gpuDgpu.length
+    ? getGpuTaskGraphHtml('dgpu', 'dark')
+    : getGpuTaskGraphHtml('igpu', 'dark');
+  renderGraphInto('gpuTask1Graph', gpuHtml);
+  renderGraphInto('ramTask2Graph', getRamTask2GraphHtml('dark'));
+  renderGraphInto('diskTask2Graph', getDiskTask2GraphHtml('dark'));
+}
+
 function buildPdfReportHtml() {
   const d = currentScan;
   if (!d) return '<h1>No scan data available</h1>';
@@ -778,7 +984,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.0.1): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.1.0): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
@@ -825,6 +1031,18 @@ function buildPdfReportHtml() {
     <tr><th>Storage Task 2 · Fake SSD / Speed-Drop (1GB)</th><td>${savedStressResults.diskSustained?.detail || 'Not Run'}</td></tr>
     <tr><th>Storage Task 3 · Bad Sector / Surface Scan</th><td>${savedStressResults.diskSurface?.detail || 'Not Run'}</td></tr>
   </table>
+
+  ${(() => {
+    const pdfGraphs = [
+      getCpuTask2GraphHtml('light'),
+      getGpuTaskGraphHtml('igpu', 'light', hasDualGpu(d) ? 'GPU Task 1 · Built-in iGPU Telemetry' : 'GPU Task 1 · GPU Telemetry'),
+      getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task 1 · Add-on dGPU Telemetry'),
+      getRamTask2GraphHtml('light'),
+      getDiskTask2GraphHtml('light')
+    ].filter(Boolean);
+    if (!pdfGraphs.length) return '';
+    return `<h2>2B. Recorded Telemetry &amp; Benchmark Graphs</h2>${pdfGraphs.join('')}`;
+  })()}
 
   <div class="grid2">
     <div>
@@ -883,7 +1101,7 @@ function buildPdfReportHtml() {
     `;
   })()}
 
-  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v2.1.0 • ${dateStr}</div>
+  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.1.0 • ${dateStr}</div>
 </body>
 </html>`;
 }
@@ -1071,6 +1289,8 @@ function setTaskBadge(id, state, text) {
 document.getElementById('btnClearCpu')?.addEventListener('click', () => {
   clearStressTest(['cpuBench', 'cpuHeat'], () => {
     sessionResults.cpu = null;
+    sessionGraphs.cpuHeat = [];
+    renderGraphInto('cpuTask2Graph', '');
     ['cpuTask1Result', 'cpuTask2Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
     setTaskBadge('cpuTask1Badge', 'untested', 'Untested');
     setTaskBadge('cpuTask2Badge', 'untested', 'Untested');
@@ -1082,6 +1302,10 @@ document.getElementById('btnClearGpu')?.addEventListener('click', () => {
     sessionResults.gpu = null;
     gpuSlotStatus.igpu = null;
     gpuSlotStatus.dgpu = null;
+    sessionGraphs.gpuIgpu = [];
+    sessionGraphs.gpuDgpu = [];
+    renderGraphInto('gpuTask1Graph', '');
+    renderGraphInto('gpuTask3Graph', '');
     if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
     ['gpuTask1Result', 'gpuTask2Result', 'gpuTask3Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
     ['gpuScoreBreakdown', 'gpuTask3Breakdown'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
@@ -1094,6 +1318,8 @@ document.getElementById('btnClearGpu')?.addEventListener('click', () => {
 document.getElementById('btnClearRam')?.addEventListener('click', () => {
   clearStressTest(['ramBench'], () => {
     sessionResults.ram = null;
+    sessionGraphs.ramDeep = [];
+    renderGraphInto('ramTask2Graph', '');
     ['ramTask1Result', 'ramTask2Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
     setTaskBadge('ramTask1Badge', 'untested', 'Untested');
     setTaskBadge('ramTask2Badge', 'untested', 'Untested');
@@ -1103,6 +1329,8 @@ document.getElementById('btnClearRam')?.addEventListener('click', () => {
 document.getElementById('btnClearDisk')?.addEventListener('click', () => {
   clearStressTest(['diskBench', 'diskSustained', 'diskSurface'], () => {
     sessionResults.disk = null;
+    sessionGraphs.diskSustained = [];
+    renderGraphInto('diskTask2Graph', '');
     ['diskTask1Result', 'diskTask2Result', 'diskTask3Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
     setTaskBadge('diskTask1Badge', 'untested', 'Untested');
     setTaskBadge('diskTask2Badge', 'untested', 'Untested');
@@ -1126,10 +1354,18 @@ document.getElementById('btnDiskSustained')?.addEventListener('click', async () 
     } else if (res.slcCacheCollapse) {
       if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ WARN — SLC Cache Collapse: speed dropped -${res.dropPct}% (&gt;70% limit)</span><br><span class="muted">📊 Data: Wrote ${res.totalMB}MB (8×128MB) • First 128MB: ${res.firstChunkMBs} MB/s → Last 128MB: ${res.lastChunkMBs} MB/s • Avg: ${res.avgMBs} MB/s • Drop: -${res.dropPct}%</span>`;
       setTaskBadge('diskTask2Badge', 'warn', '⚠ Warn (-15)');
+      if (Array.isArray(res.chunkSpeeds) && res.chunkSpeeds.length) {
+        sessionGraphs.diskSustained = res.chunkSpeeds.map((v, i) => ({ label: `C${i + 1}`, speed: v }));
+        renderGraphInto('diskTask2Graph', getDiskTask2GraphHtml('dark'));
+      }
       await reportStressResult('diskSustained', 'warn', res.detail);
     } else {
       if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ PASS — Sustained write held steady (speed drop -${res.dropPct}% ≤ 70% limit)</span><br><span class="muted">📊 Data: Wrote ${res.totalMB}MB (8×128MB) • First 128MB: ${res.firstChunkMBs} MB/s → Last 128MB: ${res.lastChunkMBs} MB/s • Avg: ${res.avgMBs} MB/s • Drop: -${res.dropPct}%</span>`;
       setTaskBadge('diskTask2Badge', 'pass', '✅ Pass (0)');
+      if (Array.isArray(res.chunkSpeeds) && res.chunkSpeeds.length) {
+        sessionGraphs.diskSustained = res.chunkSpeeds.map((v, i) => ({ label: `C${i + 1}`, speed: v }));
+        renderGraphInto('diskTask2Graph', getDiskTask2GraphHtml('dark'));
+      }
       await reportStressResult('diskSustained', 'pass', res.detail);
     }
   } catch (err) {
@@ -1298,6 +1534,10 @@ async function runDeepRam(mode, btnEl) {
     if (ramSt === 'fail') setTaskBadge('ramTask2Badge', 'fail', '❌ Fail (-75)');
     else if (ramSt === 'warn') setTaskBadge('ramTask2Badge', 'warn', '⚠ Warn (-35)');
     else setTaskBadge('ramTask2Badge', 'pass', '✅ Pass (0)');
+    if (Array.isArray(res.passSpeeds) && res.passSpeeds.length) {
+      sessionGraphs.ramDeep = res.passSpeeds.map((v, i) => ({ label: `Pass ${i + 1}`, speed: v }));
+      renderGraphInto('ramTask2Graph', getRamTask2GraphHtml('dark'));
+    }
     reportStressResult('ramBench', ramSt, `${res.testedMB}MB×5: ${res.errors} err, ${res.bandwidthMBs} MB/s`);
   } catch (err) {
     out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — Deep RAM Stress failed: ${err.message}</span>`;
@@ -1357,6 +1597,8 @@ async function startHeatStress(durationSec) {
   cpuHeatPeakTemp = cpuHeatLatestTemp;
   cpuHeatDurSec = durationSec;
   cpuHeatStartMs = Date.now();
+  sessionGraphs.cpuHeat = [];
+  renderGraphInto('cpuTask2Graph', '');
   out.textContent = `🔥 Starting ${durationSec}s Multi-Core Heat Stress...`;
   try {
     const resp = await fetch('/api/stress/cpu/start', {
@@ -1382,6 +1624,12 @@ async function startHeatStress(durationSec) {
         ? `Temp: ${cpuHeatLatestTemp}°C (Peak: ${cpuHeatPeakTemp ?? cpuHeatLatestTemp}°C)`
         : 'Reading Temp...';
       out.innerHTML = `<span style="color:#10b981;font-weight:700">${spin[tick % spin.length]} ACTIVE</span> • ${elapsed}/${durationSec}s (${pct}%) • Load: ${cpuHeatLatestLoad || 100}% (${threads}T) • ${tempStr}`;
+      pushGraphPoint(sessionGraphs.cpuHeat, {
+        t: elapsed,
+        temp: typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null,
+        load: typeof cpuHeatLatestLoad === 'number' && cpuHeatLatestLoad > 0 ? cpuHeatLatestLoad : 100
+      });
+      renderGraphInto('cpuTask2Graph', getCpuTask2GraphHtml('dark'));
       if (elapsed >= durationSec) {
         finishCpuHeatStress(false);
       }
@@ -1945,6 +2193,10 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
 
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   gpuActiveRenderer = (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'WebGL GPU';
+  const gpuGraphSlot = isDiscreteGpuName(gpuActiveRenderer) ? 'dgpu' : 'igpu';
+  const gpuGraphElId = isCombined ? 'gpuTask3Graph' : 'gpuTask1Graph';
+  sessionGraphs[gpuGraphSlot === 'dgpu' ? 'gpuDgpu' : 'gpuIgpu'] = [];
+  renderGraphInto(gpuGraphElId, '');
   renderGpuSlotStrip();
 
   // Unbounded ALU fragment shader (no recompile needed as uIterations scales 8 -> 4096+)
@@ -2131,6 +2383,14 @@ document.getElementById('btnGpuBench')?.addEventListener('click', () => {
         const tempNote = latestGpuTemp !== null ? ` • GPU ${latestGpuTemp}°C` : '';
         fpsOut.textContent = `🔥 ${phase} (${pct}%) • ${gpuActiveRenderer} • ${emaFrameMs.toFixed(1)} ms/frame • ALU ${iterations}×${tempNote}`;
       }
+      const gpuArr = gpuGraphSlot === 'dgpu' ? sessionGraphs.gpuDgpu : sessionGraphs.gpuIgpu;
+      pushGraphPoint(gpuArr, {
+        t: Math.floor(elapsedSec),
+        fps: secFrames,
+        temp: typeof latestGpuTemp === 'number' ? latestGpuTemp : null,
+        load: typeof latestGpuLoad === 'number' ? latestGpuLoad : null
+      });
+      renderGraphInto(gpuGraphElId, getGpuTaskGraphHtml(gpuGraphSlot, 'dark'));
       secFrames = 0;
       secWork = 0;
       lastSecMs = now;
@@ -2326,6 +2586,7 @@ function saveSessionState() {
       sessionResults,
       gpuSlotStatus,
       savedStressResults,
+      sessionGraphs,
       savedAt: Date.now()
     };
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
@@ -2351,6 +2612,14 @@ async function restoreSessionState() {
       gpuSlotStatus.igpu = parsed.gpuSlotStatus.igpu || null;
       gpuSlotStatus.dgpu = parsed.gpuSlotStatus.dgpu || null;
     }
+    if (parsed.sessionGraphs && typeof parsed.sessionGraphs === 'object') {
+      ['cpuHeat', 'gpuIgpu', 'gpuDgpu', 'ramDeep', 'diskSustained'].forEach(k => {
+        if (Array.isArray(parsed.sessionGraphs[k])) {
+          sessionGraphs[k] = parsed.sessionGraphs[k].slice(-MAX_GRAPH_POINTS);
+        }
+      });
+    }
+    renderAllSavedGraphs();
     // Re-apply Physical Check button highlights & Physical Score
     document.querySelectorAll('.phys-btns').forEach(group => {
       const key = group.dataset.phys;

@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v3.0.1</div>
+          <div class="brand-sub">Portable Inspector v3.1.0</div>
         </div>
       </div>
 
@@ -151,6 +151,7 @@
               </div>
               <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
               <div id="cpuTask2Result" class="bench-out"></div>
+              <div id="cpuTask2Graph" class="svg-graph-wrap hidden"></div>
               <div class="task-rules-footer">🟢 Pass: &lt;80°C (0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-30, Max 65) / Shutdown (-50, Overall ≤50)</div>
             </div>
 
@@ -232,6 +233,7 @@
               <div id="gpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="gpuProgBar" class="mic-bar"></div></div>
               <div id="gpuScoreBreakdown" class="gpu-breakdown-strip hidden"></div>
               <div id="gpuTask1Result" class="bench-out"></div>
+              <div id="gpuTask1Graph" class="svg-graph-wrap hidden"></div>
               <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
             </div>
 
@@ -265,6 +267,7 @@
               </div>
               <div id="gpuTask3Breakdown" class="gpu-breakdown-strip hidden"></div>
               <div id="gpuTask3Result" class="bench-out"></div>
+              <div id="gpuTask3Graph" class="svg-graph-wrap hidden"></div>
               <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
             </div>
 
@@ -336,6 +339,7 @@
                 <button id="btnRamDeepHome" class="btn btn-secondary">🔬 Heavy 5-Pass (55% Free)</button>
               </div>
               <div id="ramTask2Result" class="bench-out"></div>
+              <div id="ramTask2Graph" class="svg-graph-wrap hidden"></div>
               <div class="task-rules-footer">🟢 Pass: 0 bit errors (0) · 🟡 Warn: Instability (-35, Max 60) · 🔴 Fail: ≥1 bit error (-75, Max 20, Overall ≤45)</div>
             </div>
 
@@ -372,6 +376,7 @@
                 <button id="btnDiskSustained" class="btn btn-secondary">🧪 Fake SSD / Speed-Drop Check (1GB)</button>
               </div>
               <div id="diskTask2Result" class="bench-out"></div>
+              <div id="diskTask2Graph" class="svg-graph-wrap hidden"></div>
               <div class="task-rules-footer">🟢 Pass: Speed drop ≤70% (0) · 🟡 Warn: Drop &gt;70% SLC Collapse (-15) · 🔴 Fail: Write I/O error (-80, Max 15, Overall ≤45)</div>
             </div>
 
@@ -699,7 +704,7 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.0.1)</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.1.0)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 
