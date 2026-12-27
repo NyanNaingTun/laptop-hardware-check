@@ -689,7 +689,7 @@ document.querySelectorAll('.phys-btns').forEach(group => {
   });
 });
 
-// --- v3.1.2 Zero-Lag Inline SVG Graph Engine ---
+// --- v3.1.3 Zero-Lag Inline SVG Graph Engine ---
 const MAX_GRAPH_POINTS = 300;
 const sessionGraphs = {
   cpuHeat: [],
@@ -808,6 +808,19 @@ function buildSvgGraphHtml(series, opts = {}) {
       ${linesHtml}
     </svg>`;
 
+  if (opts.mini) {
+    const miniStyle = theme === 'light'
+      ? 'padding:6px 8px 5px;border:1px solid #e2e8f0;border-radius:7px;background:#ffffff;break-inside:avoid;'
+      : '';
+    return `<div class="svg-mini-card" style="${miniStyle}">
+      <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:4px;">
+        <div class="svg-graph-title" style="font-size:10.5px;font-weight:700;color:${titleColor};">${opts.title || 'Telemetry'}</div>
+        <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:6px;">${legendHtml}</div>
+      </div>
+      ${svgBody}
+    </div>`;
+  }
+
   if (theme === 'light') {
     return `<div style="${wrapStyle}">
       <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;">
@@ -827,17 +840,49 @@ function buildSvgGraphHtml(series, opts = {}) {
   </details>`;
 }
 
+function buildMiniGraphGridHtml(title, panels, opts = {}) {
+  const theme = opts.theme === 'light' ? 'light' : 'dark';
+  const fullWidth = Boolean(opts.fullWidth);
+  const cards = (panels || []).map(p => buildSvgGraphHtml([p], {
+    title: p.title || p.name,
+    xLabels: opts.xLabels,
+    minY: typeof p.minY === 'number' ? p.minY : 0,
+    maxY: typeof p.maxY === 'number' ? p.maxY : undefined,
+    width: fullWidth ? 560 : 280,
+    height: fullWidth ? 120 : 108,
+    theme,
+    mini: true
+  })).filter(Boolean);
+  if (!cards.length) return '';
+
+  const gridStyle = fullWidth
+    ? 'display:grid;grid-template-columns:1fr;gap:8px;'
+    : 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
+  const gridCls = fullWidth ? 'svg-graph-grid single-col' : 'svg-graph-grid';
+
+  if (theme === 'light') {
+    return `<div style="margin:8px 0 12px;break-inside:avoid;">
+      <div style="font-size:11.5px;font-weight:700;color:#0f172a;margin-bottom:6px;">${title}</div>
+      <div class="${gridCls}" style="${gridStyle}">${cards.join('')}</div>
+    </div>`;
+  }
+
+  return `<details class="svg-graph-details" open>
+    <summary class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;cursor:pointer;list-style:none;">
+      <div class="svg-graph-title" style="font-size:11px;font-weight:700;color:#cbd5e1;">▾ ${title}</div>
+    </summary>
+    <div class="${gridCls}" style="${gridStyle}">${cards.join('')}</div>
+  </details>`;
+}
+
 function getCpuTask2GraphHtml(theme = 'dark') {
   const pts = sessionGraphs.cpuHeat;
   if (!pts || !pts.length) return '';
-  return buildSvgGraphHtml([
-    { name: 'Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp) },
-    { name: 'CPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load) }
+  return buildMiniGraphGridHtml('CPU Task 2 · Sustained Heat & Load', [
+    { title: 'CPU Temp (°C)', name: 'Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp), minY: 0, maxY: 110 },
+    { title: 'CPU Load (%)', name: 'Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
   ], {
-    title: 'CPU Sustained Heat & Load',
     xLabels: pts.map(p => `${p.t}s`),
-    minY: 0,
-    maxY: 110,
     theme
   });
 }
@@ -845,16 +890,14 @@ function getCpuTask2GraphHtml(theme = 'dark') {
 function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
   const pts = slotKey === 'dgpu' ? sessionGraphs.gpuDgpu : sessionGraphs.gpuIgpu;
   if (!pts || !pts.length) return '';
-  const label = titleOverride || (slotKey === 'dgpu' ? 'Add-on dGPU Telemetry' : 'Built-in iGPU Telemetry');
-  return buildSvgGraphHtml([
-    { name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps) },
-    { name: 'GPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load) },
-    { name: 'GPU Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp) },
-    { name: 'Frame Time', color: '#c084fc', unit: ' ms', values: pts.map(p => p.frameMs) }
+  const label = titleOverride || (slotKey === 'dgpu' ? 'GPU Task 1 · Add-on dGPU Telemetry' : 'GPU Task 1 · Built-in iGPU Telemetry');
+  return buildMiniGraphGridHtml(label, [
+    { title: 'FPS', name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps), minY: 0 },
+    { title: 'Frame Time (ms)', name: 'Frame', color: '#c084fc', unit: ' ms', values: pts.map(p => p.frameMs), minY: 0 },
+    { title: 'GPU Temp (°C)', name: 'Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp), minY: 0, maxY: 110 },
+    { title: 'GPU Load (%)', name: 'Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
   ], {
-    title: label,
     xLabels: pts.map(p => `${p.t}s`),
-    minY: 0,
     theme
   });
 }
@@ -862,17 +905,15 @@ function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
 function getGpuTask3GraphHtml(theme = 'dark', titleOverride = '') {
   const pts = sessionGraphs.gpuCombined;
   if (!pts || !pts.length) return '';
-  return buildSvgGraphHtml([
-    { name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps) },
-    { name: 'CPU Load', color: '#facc15', unit: '%', values: pts.map(p => p.cpuLoad) },
-    { name: 'GPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load) },
-    { name: 'CPU Temp', color: '#f43f5e', unit: '°C', values: pts.map(p => p.cpuTemp) },
-    { name: 'GPU Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp) },
-    { name: 'Frame Time', color: '#c084fc', unit: ' ms', values: pts.map(p => p.frameMs) }
+  return buildMiniGraphGridHtml(titleOverride || 'GPU Task 3 · Combined CPU + GPU Telemetry', [
+    { title: 'FPS', name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps), minY: 0 },
+    { title: 'Frame Time (ms)', name: 'Frame', color: '#c084fc', unit: ' ms', values: pts.map(p => p.frameMs), minY: 0 },
+    { title: 'GPU Temp (°C)', name: 'GPU Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp), minY: 0, maxY: 110 },
+    { title: 'GPU Load (%)', name: 'GPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 },
+    { title: 'CPU Temp (°C)', name: 'CPU Temp', color: '#f43f5e', unit: '°C', values: pts.map(p => p.cpuTemp), minY: 0, maxY: 110 },
+    { title: 'CPU Load (%)', name: 'CPU Load', color: '#facc15', unit: '%', values: pts.map(p => p.cpuLoad), minY: 0, maxY: 100 }
   ], {
-    title: titleOverride || 'GPU Task 3 · Combined CPU + GPU Telemetry',
     xLabels: pts.map(p => `${p.t}s`),
-    minY: 0,
     theme
   });
 }
@@ -880,12 +921,11 @@ function getGpuTask3GraphHtml(theme = 'dark', titleOverride = '') {
 function getRamTask2GraphHtml(theme = 'dark') {
   const pts = sessionGraphs.ramDeep;
   if (!pts || !pts.length) return '';
-  return buildSvgGraphHtml([
-    { name: 'Bandwidth', color: '#a855f7', unit: ' MB/s', values: pts.map(p => p.speed) }
+  return buildMiniGraphGridHtml('RAM Task 2 · Deep 5-Pass Bandwidth', [
+    { title: 'RAM Bandwidth (MB/s)', name: 'Bandwidth', color: '#a855f7', unit: ' MB/s', values: pts.map(p => p.speed), minY: 0 }
   ], {
-    title: 'Deep RAM 5-Pass Bandwidth (MB/s)',
     xLabels: pts.map(p => p.label),
-    minY: 0,
+    fullWidth: true,
     theme
   });
 }
@@ -893,12 +933,11 @@ function getRamTask2GraphHtml(theme = 'dark') {
 function getDiskTask2GraphHtml(theme = 'dark') {
   const pts = sessionGraphs.diskSustained;
   if (!pts || !pts.length) return '';
-  return buildSvgGraphHtml([
-    { name: 'Write Speed', color: '#f59e0b', unit: ' MB/s', values: pts.map(p => p.speed) }
+  return buildMiniGraphGridHtml('Storage Task 2 · Sustained Write (128MB Chunks)', [
+    { title: 'Sustained Write (MB/s)', name: 'Write', color: '#f59e0b', unit: ' MB/s', values: pts.map(p => p.speed), minY: 0 }
   ], {
-    title: 'Sustained Write Speed (128MB Chunks · SLC Cache Curve)',
     xLabels: pts.map(p => p.label),
-    minY: 0,
+    fullWidth: true,
     theme
   });
 }
@@ -1016,7 +1055,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.1.2): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.1.3): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
@@ -1134,7 +1173,7 @@ function buildPdfReportHtml() {
     `;
   })()}
 
-  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.1.2 • ${dateStr}</div>
+  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.1.3 • ${dateStr}</div>
 </body>
 </html>`;
 }
@@ -1853,18 +1892,24 @@ function renderGpuSlotStrip() {
   if (combinedBadge) {
     const iScore = typeof gpuSlotStatus.igpu?.score === 'number' ? gpuSlotStatus.igpu.score : null;
     const dScore = typeof gpuSlotStatus.dgpu?.score === 'number' ? gpuSlotStatus.dgpu.score : null;
+    const iFailed = gpuSlotStatus.igpu?.status === 'fail' || iScore === 0;
+    const dFailed = gpuSlotStatus.dgpu?.status === 'fail' || dScore === 0;
     if (dual && iScore !== null && dScore !== null) {
-      const comb = Math.min(iScore, dScore);
+      const comb = (iFailed || dFailed) && (iScore === 0 || dScore === 0) ? 0 : Math.min(iScore, dScore);
+      const cls = (iFailed || dFailed) ? 'fail' : (comb >= 80 ? 'pass' : comb >= 55 ? 'warn' : 'fail');
       combinedBadge.textContent = `GPU Health: ${comb}/100`;
-      combinedBadge.className = `gpu-score-pill ${comb >= 80 ? 'pass' : comb >= 55 ? 'warn' : 'fail'}`;
+      combinedBadge.className = `gpu-score-pill ${cls}`;
     } else if (dual && iScore !== null && dScore === null) {
-      const comb = Math.min(iScore, 80);
+      const comb = iFailed && iScore === 0 ? 0 : Math.min(iScore, 80);
+      const cls = iFailed ? 'fail' : (comb >= 55 ? 'warn' : 'fail');
       combinedBadge.textContent = `Cap 80 · dGPU Untested (${comb}/100)`;
-      combinedBadge.className = 'gpu-score-pill warn';
+      combinedBadge.className = `gpu-score-pill ${cls}`;
     } else if (dScore !== null || iScore !== null) {
       const sc = dScore ?? iScore;
+      const anyFail = iFailed || dFailed;
+      const cls = anyFail ? 'fail' : (sc >= 80 ? 'pass' : sc >= 55 ? 'warn' : 'fail');
       combinedBadge.textContent = `GPU Health: ${sc}/100`;
-      combinedBadge.className = `gpu-score-pill ${sc >= 80 ? 'pass' : sc >= 55 ? 'warn' : 'fail'}`;
+      combinedBadge.className = `gpu-score-pill ${cls}`;
     } else {
       combinedBadge.textContent = 'GPU Health: Pending';
       combinedBadge.className = 'gpu-score-pill';
@@ -1884,7 +1929,7 @@ function renderGpuSlotStrip() {
             ? 'Active Now'
             : 'Pending';
         const pillCls = tested
-          ? (slot.score >= 80 ? 'pass' : slot.score >= 55 ? 'warn' : 'fail')
+          ? (slot.status === 'fail' ? 'fail' : (slot.score >= 80 ? 'pass' : slot.score >= 55 ? 'warn' : 'fail'))
           : '';
         return `
           <div class="gpu-step-card ${isActive ? 'active' : ''}">
@@ -1909,9 +1954,11 @@ function renderGpuSlotStrip() {
       relaunchActions.innerHTML = `
         <button id="btnRelaunchOtherGpu" class="btn btn-secondary" style="padding:5px 10px;font-size:12px;">↻ Relaunch on ${targetName}</button>
       `;
-      document.getElementById('btnRelaunchOtherGpu')?.addEventListener('click', () => {
+      document.getElementById('btnRelaunchOtherGpu')?.addEventListener('click', async () => {
         try { localStorage.setItem('flamelion_reopen_tab', 'cpugpu'); } catch (_) {}
-        if (typeof saveSessionState === 'function') saveSessionState();
+        if (typeof saveSessionState === 'function') {
+          await saveSessionState(true);
+        }
         window.flameLionAPI.switchGpu(targetMode);
       });
     } else if (dual) {
@@ -2715,45 +2762,94 @@ function collectBoardResults() {
   return { flags };
 }
 
-function saveSessionState() {
-  try {
-    const taskTexts = {};
-    TASK_RESULT_IDS.forEach(id => {
-      const el = document.getElementById(id);
-      if (el && el.textContent) {
-        taskTexts[id] = el.textContent;
-      }
-    });
-    const taskBadges = {};
-    TASK_BADGE_IDS.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) {
-        taskBadges[id] = {
-          className: el.className,
-          textContent: el.textContent
-        };
-      }
-    });
-    const payload = {
-      taskTexts,
-      taskBadges,
-      sessionResults,
-      gpuSlotStatus,
-      savedStressResults,
-      sessionGraphs,
-      physicalFlags: collectPhysicalFlags(),
-      boardResults: collectBoardResults(),
-      savedAt: Date.now()
-    };
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
-  } catch (_) {}
+let _sessionSaveTimer = null;
+
+function buildSessionPayload() {
+  const taskTexts = {};
+  TASK_RESULT_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.textContent) {
+      taskTexts[id] = el.textContent;
+    }
+  });
+  const taskBadges = {};
+  TASK_BADGE_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      taskBadges[id] = {
+        className: el.className,
+        textContent: el.textContent
+      };
+    }
+  });
+  return {
+    taskTexts,
+    taskBadges,
+    sessionResults,
+    gpuSlotStatus,
+    savedStressResults,
+    sessionGraphs,
+    physicalFlags: collectPhysicalFlags(),
+    boardResults: collectBoardResults(),
+    savedAt: Date.now()
+  };
 }
+
+function postSessionToDisk(payload, keepalive = false) {
+  return fetch('/api/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    keepalive: Boolean(keepalive)
+  }).catch(() => {});
+}
+
+function saveSessionState(immediate = false) {
+  try {
+    const payload = buildSessionPayload();
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+    if (immediate) {
+      if (_sessionSaveTimer) {
+        clearTimeout(_sessionSaveTimer);
+        _sessionSaveTimer = null;
+      }
+      return postSessionToDisk(payload, true);
+    }
+    if (_sessionSaveTimer) clearTimeout(_sessionSaveTimer);
+    _sessionSaveTimer = setTimeout(() => {
+      _sessionSaveTimer = null;
+      postSessionToDisk(buildSessionPayload(), false);
+    }, 250);
+  } catch (_) {}
+  return Promise.resolve();
+}
+
+window.addEventListener('beforeunload', () => {
+  saveSessionState(true);
+});
 
 async function restoreSessionState() {
   try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
+    let parsed = null;
+    try {
+      const resp = await fetch('/api/session');
+      if (resp.ok) {
+        const diskData = await resp.json();
+        if (diskData && typeof diskData === 'object' && Object.keys(diskData).length > 0) {
+          parsed = diskData;
+          try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(parsed)); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    if (!parsed) {
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (raw) {
+        parsed = JSON.parse(raw);
+      }
+    }
     if (!parsed || typeof parsed !== 'object') return;
     if (parsed.sessionResults && typeof parsed.sessionResults === 'object') {
       Object.assign(sessionResults, parsed.sessionResults);
@@ -2765,8 +2861,24 @@ async function restoreSessionState() {
       }
     }
     if (parsed.gpuSlotStatus && typeof parsed.gpuSlotStatus === 'object') {
-      gpuSlotStatus.igpu = parsed.gpuSlotStatus.igpu || null;
-      gpuSlotStatus.dgpu = parsed.gpuSlotStatus.dgpu || null;
+      gpuSlotStatus.igpu = parsed.gpuSlotStatus.igpu ? { ...parsed.gpuSlotStatus.igpu } : null;
+      gpuSlotStatus.dgpu = parsed.gpuSlotStatus.dgpu ? { ...parsed.gpuSlotStatus.dgpu } : null;
+    }
+    if (parsed.savedStressResults && typeof parsed.savedStressResults === 'object') {
+      if (!gpuSlotStatus.igpu && parsed.savedStressResults.gpuIgpu && typeof parsed.savedStressResults.gpuIgpu.score === 'number') {
+        gpuSlotStatus.igpu = {
+          status: parsed.savedStressResults.gpuIgpu.status,
+          score: parsed.savedStressResults.gpuIgpu.score,
+          renderer: parsed.savedStressResults.gpuIgpu.detail || 'Built-in iGPU'
+        };
+      }
+      if (!gpuSlotStatus.dgpu && parsed.savedStressResults.gpuDgpu && typeof parsed.savedStressResults.gpuDgpu.score === 'number') {
+        gpuSlotStatus.dgpu = {
+          status: parsed.savedStressResults.gpuDgpu.status,
+          score: parsed.savedStressResults.gpuDgpu.score,
+          renderer: parsed.savedStressResults.gpuDgpu.detail || 'Add-on dGPU'
+        };
+      }
     }
     if (parsed.sessionGraphs && typeof parsed.sessionGraphs === 'object') {
       ['cpuHeat', 'gpuIgpu', 'gpuDgpu', 'gpuCombined', 'ramDeep', 'diskSustained'].forEach(k => {

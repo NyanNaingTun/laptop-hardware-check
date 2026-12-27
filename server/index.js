@@ -1,15 +1,22 @@
 const express = require('express');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
 const { Server } = require('socket.io');
 const hw = require('./hardware');
 
-function startServer(port = process.env.PORT || 3456) {
+function getDefaultSessionFile() {
+  return path.join(process.env.APPDATA || os.homedir(), 'FlameLion DeskCheck', 'session.json');
+}
+
+function startServer(port = process.env.PORT || 3456, options = {}) {
   const app = express();
   const server = http.createServer(app);
   const io = new Server(server);
+  const sessionFile = options.sessionFile || getDefaultSessionFile();
 
-  app.use(express.json());
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
 
   let lastScan = null;
@@ -136,11 +143,42 @@ function startServer(port = process.env.PORT || 3456) {
     });
   });
 
+  app.get('/api/session', (req, res) => {
+    try {
+      if (!fs.existsSync(sessionFile)) {
+        return res.json({});
+      }
+      const raw = fs.readFileSync(sessionFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      return res.json(parsed && typeof parsed === 'object' ? parsed : {});
+    } catch (_) {
+      return res.json({});
+    }
+  });
+
+  app.post('/api/session', (req, res) => {
+    try {
+      const payload = req.body && typeof req.body === 'object' ? req.body : {};
+      fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+      const tmpFile = `${sessionFile}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf8');
+      fs.renameSync(tmpFile, sessionFile);
+      return res.json({ ok: true });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   app.post('/api/reset-all', (req, res) => {
     interactiveResults = {};
     stressResults = {};
     physicalResults = {};
     boardResults = {};
+    try {
+      if (fs.existsSync(sessionFile)) {
+        fs.unlinkSync(sessionFile);
+      }
+    } catch (_) {}
     recomputeScore();
     res.json({
       ok: true,

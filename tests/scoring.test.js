@@ -2,6 +2,9 @@
 
 const assert = require('assert');
 const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { calculateOverallScore } = require('../server/hardware');
 const { startServer } = require('../server/index');
 
@@ -288,10 +291,66 @@ function postJson(port, path, body) {
     assert.ok(rDisk.overall <= 45, `Expected overall <= 45, got ${rDisk.overall}`);
   });
 
-  console.log('\n=== 3. Integration Tests: Express API Endpoints & Per-Test Clear ===');
+  test('Dual-GPU: gpuIgpu fail (0) + gpuDgpu pass (95) MUST keep combined GPU at 0 (fail)', () => {
+    const res = calculateOverallScore(makeBaseLaptop(), {}, {
+      gpuIgpu: { status: 'fail', score: 0, detail: 'Built-in iGPU 0/100 • Stability 0%' },
+      gpuDgpu: { status: 'pass', score: 95, detail: 'Add-on dGPU 95/100 • Stability 96%' }
+    }, {}, {});
+    assert.strictEqual(res.breakdown.gpu.score, 0, `Expected combined GPU score 0, got ${res.breakdown.gpu.score}`);
+    assert.strictEqual(res.breakdown.gpu.status, 'fail', `Expected combined GPU status fail, got ${res.breakdown.gpu.status}`);
+  });
 
-  const srv = await startServer(0);
+  console.log('\n=== 3. Integration Tests: Express API Endpoints, Per-Test Clear & Disk Session ===');
+
+  const tmpSessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flamelion-session-test-'));
+  const tmpSessionFile = path.join(tmpSessionDir, 'session.json');
+  const getJson = (portNum, reqPath) => new Promise((resolve, reject) => {
+    http.get({ hostname: '127.0.0.1', port: portNum, path: reqPath }, (res) => {
+      let raw = '';
+      res.on('data', chunk => { raw += chunk; });
+      res.on('end', () => {
+        try { resolve({ status: res.statusCode, body: JSON.parse(raw) }); }
+        catch (e) { reject(e); }
+      });
+    }).on('error', reject);
+  });
+
+  const srv = await startServer(0, { sessionFile: tmpSessionFile });
   const port = srv.server.address().port;
+
+  await testAsync('GET/POST /api/session persists to disk and /api/reset-all deletes session.json', async () => {
+    const rEmpty = await getJson(port, '/api/session');
+    assert.strictEqual(rEmpty.status, 200);
+    assert.deepStrictEqual(rEmpty.body, {});
+
+    const sampleSession = {
+      gpuSlotStatus: {
+        igpu: { status: 'fail', score: 0, renderer: 'Intel Iris Xe' },
+        dgpu: { status: 'pass', score: 95, renderer: 'NVIDIA RTX 4060' }
+      },
+      savedStressResults: {
+        gpuIgpu: { status: 'fail', score: 0, detail: 'iGPU 0/100' },
+        gpuDgpu: { status: 'pass', score: 95, detail: 'dGPU 95/100' }
+      },
+      savedAt: 1700000000000
+    };
+    const rSave = await postJson(port, '/api/session', sampleSession);
+    assert.strictEqual(rSave.status, 200);
+    assert.strictEqual(rSave.body.ok, true);
+    assert.strictEqual(fs.existsSync(tmpSessionFile), true, 'Expected session.json to exist on disk');
+
+    const rLoad = await getJson(port, '/api/session');
+    assert.strictEqual(rLoad.status, 200);
+    assert.deepStrictEqual(rLoad.body, sampleSession);
+
+    const rReset = await postJson(port, '/api/reset-all', {});
+    assert.strictEqual(rReset.status, 200);
+    assert.strictEqual(fs.existsSync(tmpSessionFile), false, 'Expected /api/reset-all to delete session.json');
+
+    const rAfterReset = await getJson(port, '/api/session');
+    assert.strictEqual(rAfterReset.status, 200);
+    assert.deepStrictEqual(rAfterReset.body, {});
+  });
 
   await testAsync('POST /api/stress-result saves metadata and /api/stress-result/clear removes it', async () => {
     const r1 = await postJson(port, '/api/stress-result', {
@@ -342,6 +401,7 @@ function postJson(port, path, body) {
   });
 
   srv.server.close();
+  try { fs.rmSync(tmpSessionDir, { recursive: true, force: true }); } catch (_) {}
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

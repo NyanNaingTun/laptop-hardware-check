@@ -576,10 +576,20 @@ function calculateOverallScore(
     };
 
     if (igpuRes && dgpuRes) {
+      const anyFail = igpuRes.status === 'fail' || dgpuRes.status === 'fail' || igpuRes.score === 0 || dgpuRes.score === 0;
       gpuScore = Math.min(igpuRes.score, dgpuRes.score);
-      gpuStatus = (igpuRes.status === 'fail' || dgpuRes.status === 'fail')
-        ? 'fail'
-        : (igpuRes.status === 'warn' || dgpuRes.status === 'warn') ? 'warn' : 'pass';
+      if (anyFail) {
+        gpuStatus = 'fail';
+        if (igpuRes.score === 0 || dgpuRes.score === 0) {
+          gpuScore = 0;
+        }
+      } else {
+        gpuStatus = (igpuRes.status === 'warn' || dgpuRes.status === 'warn') ? 'warn' : 'pass';
+      }
+      gpuDeductions = [...igpuRes.deductions, ...dgpuRes.deductions];
+      gpuCap = (typeof igpuRes.cap === 'number' && typeof dgpuRes.cap === 'number')
+        ? Math.min(igpuRes.cap, dgpuRes.cap)
+        : (typeof igpuRes.cap === 'number' ? igpuRes.cap : dgpuRes.cap);
       gpuDetail = `iGPU ${igpuRes.score}/100 • dGPU ${dgpuRes.score}/100`;
       checkGpuGlobalCaps(igpuRes);
       checkGpuGlobalCaps(dgpuRes);
