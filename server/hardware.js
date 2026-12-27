@@ -76,6 +76,31 @@ async function getWindowsGpuUtilization() {
   return Math.max(0, Math.min(100, Math.round(val)));
 }
 
+let cachedPdhGpuLoad = null;
+let lastPdhGpuPollAt = 0;
+let pdhGpuPollInFlight = null;
+
+async function getWindowsGpuUtilizationThrottled(minIntervalMs = 2500) {
+  if (os.platform() !== 'win32') return null;
+  const now = Date.now();
+  if (now - lastPdhGpuPollAt < minIntervalMs) {
+    return cachedPdhGpuLoad;
+  }
+  if (!pdhGpuPollInFlight) {
+    pdhGpuPollInFlight = getWindowsGpuUtilization()
+      .then((val) => {
+        if (val !== null) cachedPdhGpuLoad = val;
+        lastPdhGpuPollAt = Date.now();
+        return cachedPdhGpuLoad;
+      })
+      .catch(() => cachedPdhGpuLoad)
+      .finally(() => {
+        pdhGpuPollInFlight = null;
+      });
+  }
+  return pdhGpuPollInFlight;
+}
+
 async function getWindowsNvmeHealth() {
   if (os.platform() !== 'win32') return [];
   const ps = [
@@ -1107,11 +1132,17 @@ async function getLiveTelemetry() {
   const primaryDgpu = dgpu && dgpu.length ? dgpu[0] : null;
   let gpuLoad = primaryDgpu?.utilizationPercent ?? null;
   let gpuLoadSource = gpuLoad !== null ? 'nvidia-smi' : null;
-  if (gpuLoad === null) {
-    const pdhLoad = await getWindowsGpuUtilization().catch(() => null);
+  let igpuLoad = null;
+  let igpuLoadSource = null;
+  if (gpuLoad === null || gpuLoad <= 5) {
+    const pdhLoad = await getWindowsGpuUtilizationThrottled().catch(() => null);
     if (pdhLoad !== null) {
-      gpuLoad = pdhLoad;
-      gpuLoadSource = 'Win PDH';
+      igpuLoad = pdhLoad;
+      igpuLoadSource = 'Win PDH';
+      if (gpuLoad === null) {
+        gpuLoad = pdhLoad;
+        gpuLoadSource = 'Win PDH';
+      }
     }
   }
   return {
@@ -1121,6 +1152,8 @@ async function getLiveTelemetry() {
     gpuTemp: primaryDgpu?.tempC ?? null,
     gpuLoad,
     gpuLoadSource,
+    igpuLoad,
+    igpuLoadSource,
     gpuPowerW: primaryDgpu?.powerDrawW ?? null,
     gpuPowerLimitW: primaryDgpu?.powerLimitW ?? null,
     memUsedPercent: mem.total ? Math.round((mem.active / mem.total) * 100) : 0,
