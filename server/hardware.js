@@ -983,6 +983,13 @@ async function runFullScan() {
   const resolvedBiosSerial = cleanStr(winBios?.serial) || cleanStr(bios.serial) || cleanStr(system.serial) || 'N/A';
   const resolvedSystemSerial = cleanStr(system.serial) || cleanStr(winBios?.serial) || 'N/A';
 
+  const totalMemGB = (mem.total || os.totalmem()) / (1024 ** 3);
+  const isDiscreteGpu = (g) => {
+    const m = `${g.vendor || ''} ${g.model || ''}`.toLowerCase();
+    if (/nvidia|geforce|rtx|gtx|quadro|tesla|radeon\s+rx|radeon\s+pro|arc\s+a\d/.test(m)) return true;
+    return (g.vram || 0) >= 3072;
+  };
+
   const scanData = {
     timestamp: new Date().toISOString(),
     system: {
@@ -1012,7 +1019,7 @@ async function runFullScan() {
       powerW: cpuPowerW
     },
     memory: {
-      totalGB: (mem.total || os.totalmem()) / (1024 ** 3),
+      totalGB: totalMemGB,
       usedGB: (mem.active || (os.totalmem() - os.freemem())) / (1024 ** 3),
       freeGB: (mem.available || os.freemem()) / (1024 ** 3),
       slots: (memLayout || []).map(m => ({
@@ -1042,7 +1049,8 @@ async function runFullScan() {
       controllers: (graphics.controllers || []).map(g => ({
         model: g.model || 'Unknown GPU',
         vendor: g.vendor || '',
-        vramMB: g.vram || 0
+        vramMB: g.vram || 0,
+        sharedVramGB: isDiscreteGpu(g) ? null : Math.round((totalMemGB / 2) * 10) / 10
       })),
       dgpu,
       gpuUtilizationPercent,
@@ -1105,10 +1113,11 @@ function stopCpuThermalStress() {
   return { ...thermalStressState };
 }
 
-function startCpuThermalStress(durationSec = 30) {
+function startCpuThermalStress(durationSec = 30, reserveThreads = 0) {
   stopCpuThermalStress();
   const safeDur = Math.min(Math.max(Number(durationSec) || 30, 5), 300);
-  const threads = Math.min(os.cpus().length || 1, 128);
+  const safeReserve = Math.max(0, Math.floor(Number(reserveThreads) || 0));
+  const threads = Math.max(1, Math.min(os.cpus().length || 1, 128) - safeReserve);
   const workerCode = `
     while (true) {
       let x = 0;

@@ -248,7 +248,8 @@ function startServer(port = process.env.PORT || 3456, options = {}) {
 
   app.post('/api/stress/cpu/start', (req, res) => {
     const durationSec = req.body?.durationSec || 30;
-    const state = hw.startCpuThermalStress(durationSec);
+    const reserveThreads = req.body?.reserveThreads ?? 0;
+    const state = hw.startCpuThermalStress(durationSec, reserveThreads);
     res.json({ ok: true, state });
   });
 
