@@ -285,60 +285,106 @@ function renderBuyerSuggestions(scan, score) {
 
   const GUIDE_TABLES = {
     cpu: [
-      ['Core Speed & Scaling ≥ 65% of expected cores', '−0 (PASS)', 'sc-good', 'Healthy multi-core CPU'],
-      ['Multi-Core Scaling < 65%', '−20', 'sc-warn', 'Power-limit, missing cores, or background drag'],
-      ['Sustained Temp < 85°C', '−0 (PASS)', 'sc-good', 'Normal sustained operating temp'],
-      ['Sustained Temp 85–94°C<br>Sustained Temp 95–97°C', '85–94°C: −10<br>95–97°C: −25', 'sc-warn', 'Warm / thermal throttling — Negotiate'],
-      ['Thermal Auto-Stop ≥ 98°C (2 ticks / ≥102°C inst)', '−60 (FAIL)', 'sc-bad', 'Overheating — auto-stopped for safety'],
-      ['Hardware Thermal Shutdown', '−60 (FAIL)<br>Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure']
+      ['Core Speed & Scaling ≥ 65% of expected cores', [['', '−0 PASS', 'good']], 'Healthy multi-core CPU'],
+      ['Multi-Core Scaling < 65%', [['', '−20', 'warn']], 'Power-limit, missing cores, or background drag'],
+      ['Sustained Temp < 85°C', [['', '−0 PASS', 'good']], 'Normal sustained operating temp'],
+      ['Sustained Temp 85–97°C', [
+        ['85–94°C', '−10', 'warn'],
+        ['95–97°C', '−25', 'warn']
+      ], 'Warm / thermal throttling — Negotiate'],
+      ['Thermal Auto-Stop ≥ 98°C (2 ticks / ≥102°C inst)', [['', '−60 FAIL', 'bad']], 'Overheating — auto-stopped for safety'],
+      ['Hardware Thermal Shutdown', [['', '−60 FAIL · ≤50', 'bad']], 'Walk Away — Severe cooling failure']
     ],
     storage: [
-      ['Drive Health Healthy & Normal Speed', '−0 (PASS)', 'sc-good', 'Healthy SSD / HDD'],
-      ['SSD Wear ≥ 70%<br>SSD Wear ≥ 90%', '≥70%: −15<br>≥90%: −30', 'sc-warn', 'Moderate to heavy wear — Negotiate / replace soon'],
-      ['Fake SSD / 1GB fsync Cache Collapse (>70% drop)', '−15', 'sc-warn', 'Severe sustained write collapse'],
-      ['Bad Sector / SMART FAIL / I/O Error', '−80 (FAIL)<br>Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
+      ['Drive Health Healthy & Normal Speed', [['', '−0 PASS', 'good']], 'Healthy SSD / HDD'],
+      ['SSD Wear ≥ 70%', [
+        ['≥ 70% wear', '−15', 'warn'],
+        ['≥ 90% wear', '−30', 'warn']
+      ], 'Moderate to heavy wear — Negotiate / replace soon'],
+      ['Fake SSD / 1GB fsync Cache Collapse (>70% drop)', [['', '−15', 'warn']], 'Severe sustained write collapse'],
+      ['Bad Sector / SMART FAIL / I/O Error', [['', '−80 FAIL · ≤45', 'bad']], 'Walk Away — Failing storage']
     ],
     ram: [
-      ['0 Bit Errors & Full Usable Capacity', '−0 (PASS)', 'sc-good', 'Healthy RAM (any GB)'],
-      ['Speed / Single-Channel / Unrecognized RAM', '−10 to −15', 'sc-warn', 'Minor bandwidth or slot issue'],
-      ['Memory Bit Errors (≥ 1 error)', '−80 (FAIL)<br>Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
+      ['0 Bit Errors & Full Usable Capacity', [['', '−0 PASS', 'good']], 'Healthy RAM (any GB)'],
+      ['Speed / Single-Channel / Unrecognized RAM', [['', '−10 to −15', 'warn']], 'Minor bandwidth or slot issue'],
+      ['Memory Bit Errors (≥ 1 error)', [['', '−80 FAIL · ≤45', 'bad']], 'Walk Away — Faulty unstable RAM']
     ],
     gpu: [
-      ['Task 1 · GPU Compute', '0 mismatches = 100 (PASS)<br>≥1 mismatch or SW = −60 (FAIL, ≤50)', 'sc-good', 'Deterministic shader math & hardware GPU check'],
-      ['Task 2 · Memory Transfer', 'Completed = 100 (PASS)<br>API/buffer error = −60 (FAIL)', 'sc-good', 'Observational Host↔GPU transfer (no MB/s cutoff)'],
-      ['Task 3 · VRAM Capacity & Integrity', 'Clean / Deferred OOM = 100 (PASS)<br>Partial allocation = −15<br>Bit error ≥1 = −80 (FAIL, ≤50)', 'sc-good', 'Deferred OOM = boundary PASS; ≥1 bit mismatch = FAIL'],
-      ['Task 4 · Graphics Render', '0–2 spikes = 100 (PASS)<br>≥3 spikes = −10 to −20<br>Auto-Stop = −60 (FAIL)', 'sc-warn', 'Frame pacing smoothness & stutter detection'],
-      ['Task 5 · GPU Sustained Stress', 'GPU 85–88°C stable = −5 (PASS)<br>Throttle or 89–91°C = −15<br>Stutter / FPS drop = −10 to −20<br>Auto-Stop (dGPU ≥92°C / iGPU ≥98°C) = −60 (FAIL)<br>TDR / Artifacts = −60 to −80 (≤40 / ≤50)', 'sc-warn', 'Sustained FPS (<5% drop) & thermal/stability check'],
-      ['Task 6 · Repeated Correctness', '100% clean = 100 (PASS)<br>≥1 mismatch / Auto-Stop = −60 (FAIL, ≤50)', 'sc-bad', 'Multi-seed thermal compute integrity (zero tolerance)'],
-      ['Task 7 · CPU + GPU Combined Stress', 'Same thresholds as Task 5<br>AC Charger Drain (≥2% / ≥5W) = −15 on Battery', 'sc-warn', 'Shared cooling & AC charger capacity under full load']
+      ['Task 1 · GPU Compute', [
+        ['0 mismatches', '100 PASS', 'good'],
+        ['≥1 mismatch / SW', '−60 FAIL · ≤50', 'bad']
+      ], 'Deterministic shader math & hardware GPU check'],
+      ['Task 2 · Memory Transfer', [
+        ['Completed', '100 PASS', 'good'],
+        ['API / buffer error', '−60 FAIL', 'bad']
+      ], 'Observational Host↔GPU transfer (no MB/s cutoff)'],
+      ['Task 3 · VRAM Capacity & Integrity', [
+        ['Clean / Deferred OOM', '100 PASS', 'good'],
+        ['Partial allocation', '−15', 'warn'],
+        ['Bit error ≥1', '−80 FAIL · ≤50', 'bad']
+      ], 'Deferred OOM = boundary PASS; ≥1 bit mismatch = FAIL'],
+      ['Task 4 · Graphics Render', [
+        ['0–2 spikes', '100 PASS', 'good'],
+        ['≥3 spikes', '−10 to −20', 'warn'],
+        ['Auto-Stop', '−60 FAIL', 'bad']
+      ], 'Frame pacing smoothness & stutter detection'],
+      ['Task 5 · GPU Sustained Stress', [
+        ['GPU 85–88°C stable', '−5 PASS', 'good'],
+        ['Throttle / 89–91°C', '−15', 'warn'],
+        ['Stutter / FPS drop', '−10 to −20', 'warn'],
+        ['Auto-Stop (dGPU ≥92°C / iGPU ≥98°C)', '−60 FAIL', 'bad'],
+        ['TDR / Artifacts', '−60 to −80 · ≤40/50', 'bad']
+      ], 'Sustained FPS (<5% drop) & thermal/stability check'],
+      ['Task 6 · Repeated Correctness', [
+        ['100% clean', '100 PASS', 'good'],
+        ['≥1 mismatch / Auto-Stop', '−60 FAIL · ≤50', 'bad']
+      ], 'Multi-seed thermal compute integrity (zero tolerance)'],
+      ['Task 7 · CPU + GPU Combined Stress', [
+        ['Thermal / stability', 'Same as Task 5', 'muted'],
+        ['AC Drain (≥2% / ≥5W)', '−15 Battery', 'warn']
+      ], 'Shared cooling & AC charger capacity under full load']
     ],
     battery: [
-      ['Battery Health ≥ 85%', '−0 (PASS)', 'sc-good', 'Strong battery life'],
-      ['Battery Wear % Deduction (< 85%)', 'Wear % deduction', 'sc-warn', 'Normal to heavy aging based on remaining capacity'],
-      ['AC Power Drain Under Stress (≥ 2% or ≥ 5W)', '−15', 'sc-warn', 'Undersized or weak AC charger'],
-      ['Swollen Battery (Flagged)', '−95 (FAIL)<br>Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
+      ['Battery Health ≥ 85%', [['', '−0 PASS', 'good']], 'Strong battery life'],
+      ['Battery Wear % Deduction (< 85%)', [['', 'Wear %', 'muted']], 'Normal to heavy aging based on remaining capacity'],
+      ['AC Power Drain Under Stress (≥ 2% or ≥ 5W)', [['', '−15', 'warn']], 'Undersized or weak AC charger'],
+      ['Swollen Battery (Flagged)', [['', '−95 FAIL · ≤35', 'bad']], 'Walk Away — Fire/safety hazard']
     ],
     interactive: [
-      ['All Tested Peripherals Pass', '−0 (PASS)', 'sc-good', 'Fully working display, KB & I/O'],
-      ['Minor Key / Mic / Webcam Fault', '−15', 'sc-warn', 'Minor wear — light negotiate'],
-      ['Dead Keyboard / Touchpad / Audio', '−30', 'sc-warn', 'Noticeable defect — negotiate'],
-      ['Major Display Defect (Lines / Flicker)', '−40', 'sc-bad', 'Expensive panel defect']
+      ['All Tested Peripherals Pass', [['', '−0 PASS', 'good']], 'Fully working display, KB & I/O'],
+      ['Minor Key / Mic / Webcam Fault', [['', '−15', 'warn']], 'Minor wear — light negotiate'],
+      ['Dead Keyboard / Touchpad / Audio', [['', '−30', 'warn']], 'Noticeable defect — negotiate'],
+      ['Major Display Defect (Lines / Flicker)', [['', '−40', 'bad']], 'Expensive panel defect']
     ],
     physical: [
-      ['Grade A (Clean / Tight)', '−0 (PASS)', 'sc-good', 'Minimal cosmetic wear'],
-      ['Grade B Cosmetic Wear<br>Grade C Cosmetic Wear', 'Grade B: −10<br>Grade C: −25', 'sc-warn', 'Normal to visible wear'],
-      ['Cracked Bezel / Loose Hinge', '−40', 'sc-warn', 'Structural wear — negotiate'],
-      ['Broken Hinge / Bent Chassis', '−65 (FAIL)', 'sc-bad', 'Major physical damage'],
-      ['Liquid Residue / Corrosion', '−80 (FAIL)<br>Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
+      ['Grade A (Clean / Tight)', [['', '−0 PASS', 'good']], 'Minimal cosmetic wear'],
+      ['Grade B / C Cosmetic Wear', [
+        ['Grade B', '−10', 'warn'],
+        ['Grade C', '−25', 'warn']
+      ], 'Normal to visible wear'],
+      ['Cracked Bezel / Loose Hinge', [['', '−40', 'warn']], 'Structural wear — negotiate'],
+      ['Broken Hinge / Bent Chassis', [['', '−65 FAIL', 'bad']], 'Major physical damage'],
+      ['Liquid Residue / Corrosion', [['', '−80 FAIL · ≤45', 'bad']], 'Walk Away — Delayed board failure']
     ],
     motherboard: [
-      ['Unlocked BIOS/MDM & All Ports OK', '−0 (PASS)', 'sc-good', 'Clean, fully working board'],
-      ['1 Dead USB or Bluetooth-Only Fault', '−15', 'sc-warn', 'Minor port fault'],
-      ['Multiple Dead USBs / Dead Wi-Fi or LAN', '−35', 'sc-warn', 'Board I/O defect — negotiate'],
-      ['Charging Port Loose / Intermittent', '−40', 'sc-warn', 'Power risk — negotiate repair'],
-      ['BIOS / Computrace / MDM / Activation Lock', '−85 (FAIL)<br>Overall ≤ 40', 'sc-bad', 'Walk Away — Locked laptop']
+      ['Unlocked BIOS/MDM & All Ports OK', [['', '−0 PASS', 'good']], 'Clean, fully working board'],
+      ['1 Dead USB or Bluetooth-Only Fault', [['', '−15', 'warn']], 'Minor port fault'],
+      ['Multiple Dead USBs / Dead Wi-Fi or LAN', [['', '−35', 'warn']], 'Board I/O defect — negotiate'],
+      ['Charging Port Loose / Intermittent', [['', '−40', 'warn']], 'Power risk — negotiate repair'],
+      ['BIOS / Computrace / MDM / Activation Lock', [['', '−85 FAIL · ≤40', 'bad']], 'Walk Away — Locked laptop']
     ]
   };
+
+  function escGuideHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const VALID_TONES = new Set(['good', 'warn', 'bad', 'muted']);
 
   function renderGuideTab(cat) {
     const wrap = document.getElementById('guideTabTableWrap');
@@ -346,9 +392,15 @@ function renderBuyerSuggestions(scan, score) {
     const rows = GUIDE_TABLES[cat] || [];
     wrap.innerHTML = `
       <table class="guide-table row-guide">
-        <thead><tr><th>Condition / Finding</th><th>Deduction &amp; Max Score</th><th>Buyer Meaning</th></tr></thead>
+        <thead><tr><th>Condition / Finding</th><th>Deduction &amp; Max Score</th><th>What It Checks</th></tr></thead>
         <tbody>
-          ${rows.map(([cond, ded, cls, meaning]) => `<tr><td>${cond}</td><td class="${cls}">${ded}</td><td>${meaning}</td></tr>`).join('')}
+          ${rows.map(([cond, rules, meaning]) => {
+            const rulesHtml = (Array.isArray(rules) ? rules : []).map(([label, badge, tone]) => {
+              const safeTone = VALID_TONES.has(tone) ? tone : 'muted';
+              return `<div class="guide-rule"><span class="gr-cond">${escGuideHtml(label)}</span><span class="g-pill ${safeTone}">${escGuideHtml(badge)}</span></div>`;
+            }).join('');
+            return `<tr><td>${escGuideHtml(cond)}</td><td class="guide-rules">${rulesHtml}</td><td>${escGuideHtml(meaning)}</td></tr>`;
+          }).join('')}
         </tbody>
       </table>
     `;
