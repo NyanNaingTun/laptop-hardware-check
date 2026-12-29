@@ -1,6 +1,6 @@
 # TODO.md — 🦁 FlameLion DeskCheck v3.5.0 (USB Second-Hand Laptop Hardware Inspector)
 
-Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, `@gpu-expert`
+Managed by **`@pm`** | 8-Agent Pro Swarm: `@pm`, `@sse`, `@design`, `@code`, `@reviewer`, `@gpu-expert`, `@hardware-expert`, `@auto`
 
 ## Milestone 1–8: v1.0 Foundation & Core Hardware Suite (`@pm`, `@design`, `@code`, `@reviewer`, `@auto`)
 - [x] USB-portable Windows 10/11 Electron `.exe` + embedded Express/Socket.IO backend
@@ -30,16 +30,17 @@ Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@
 - [x] Redesigned all Core Detail Tasks into `.task-card` UI with dedicated Result Bar, Live Badge, and Per-Task Auto-Scoring Rules Footer
 - [x] Added Overview Weighted Points, Smart Buyer Suggestions, Dual-GPU 2-Step Stepper, and Tabbed Rating Guide Modal
 
-## Milestone 13: v3.0.1–v3.4.2 — Adaptive GPU Stress, Dual-GPU Split Panels & Live Graphs (`@code`, `@design`, `@gpu-expert`, `@reviewer`)
+## Milestone 13: Pre-v3.5.0 — Adaptive GPU Stress, Dual-GPU Split Panels & Live Graphs (`@code`, `@design`, `@gpu-expert`, `@reviewer`)
 - [x] Dual-GPU Split Panels, live FPS/Temp/Load/Clock charts, and `localStorage` + disk `/api/session` persistence
 - [x] Pre-Flight Windows GPU error-code detection (Code 43 / Code 22 / Code 10 / Microsoft Basic Display Adapter)
 
-## Milestone 14: v3.5.0 — Tasks A–G Deterministic Post-Run GPU Suite, Offline Analyzer & Zero-Bug QA (`@pm`, `@design`, `@code`, `@gpu-expert`, `@hardware-expert`, `@reviewer`, `@auto`)
+## Milestone 14: v3.5.0 — Tasks A–G Deterministic Post-Run GPU Suite, Non-Blocking Runtime & Zero-Bug QA (`@pm`, `@sse`, `@design`, `@code`, `@gpu-expert`, `@hardware-expert`, `@reviewer`, `@auto`)
 - [x] Recorded full architecture in `GPU_SYSTEM_DESIGN.md` (`v3.5.0-rev2`)
 - [x] Implemented 7 clean single-concern GPU tasks (`public/gpu-tasks.js`, `public/app.js`, `public/gpu-logic.js`):
-  - **A Compute** (bit-exact IEEE-754 `mod256` shader vs CPU reference), **B Memory Transfer** (4/16/64 MB Host↔GPU), **C VRAM Capacity & Integrity** (Allocate vs Verify deferred-OOM separation), **D Graphics Render** (1280×720 FBO + fence/timer query, 3s warm-up excluded), **E GPU Sustained Stress** (5/15/30 min full load, zero realtime throttling), **F Repeated Correctness** (zero averaging), **G CPU+GPU Combined Stress** (5/15/30 min + AC drain)
+  - **A Compute** (bit-exact IEEE-754 `mod256` shader vs CPU reference), **B Memory Transfer** (4/16/64 MB Host↔GPU), **C VRAM Capacity & Integrity** (Allocate vs Verify deferred-OOM separation), **D Graphics Render** (1280×720 FBO + fence/timer query, 3s warm-up excluded, 30s danger-temp auto-stop), **E GPU Sustained Stress** (5/15/30 min full load, zero realtime throttling), **F Repeated Correctness** (75s repeated validation + danger-temp auto-stop, zero averaging), **G CPU+GPU Combined Stress** (5/15/30 min + AC drain)
 - [x] 100% offline deterministic post-run analyzer + Unified Result Cards (`Status`, `Score`, `Data summary`, `Reason`) + relative-to-median spike classification
+- [x] Non-Blocking Runtime Architecture (`@sse1`): async `fs.promises` Disk/Sustained Write/Surface benchmarks, `setImmediate`-yielding RAM stress, `worker_threads` CPU single-core, async `POST /api/session`, per-texture Task C VRAM yielding with abort rollback, and `rAF`/4ms `yieldToUi()` in Tasks A/B/F
+- [x] Safety & Packaging Hardening: Task D (30s) & Task F (75s) danger-temp auto-stop, Unplugged / Low-Battery (<20%) stress confirmation guard, `app.asar.unpacked` worker path resolution, 6s Socket.IO disconnect grace, Electron anti-throttling & `powerSaveBlocker`
 - [x] Persistent Windows PowerShell telemetry worker (UTF-8, CIM-first GPU perf counters, LHM Core/Edge temp + GPU/CPU power W, `Stopwatch` pacing, monotonic `seq`/`batSeq` with 10s staleness expiry, multi-battery `DischargeRate` gating)
-- [x] `server/cpu-stress-worker.js` (`PRIORITY_BELOW_NORMAL` child process + `worker_threads` fallback + `asarUnpack`), 6s Socket.IO disconnect grace, Electron anti-throttling & `powerSaveBlocker`
-- [x] Automated QA suite `npm test` (**73/73 PASS**) + independent **ZERO P0 / ZERO P1** sign-off from `@reviewer`, `@gpu-expert`, and `@hardware-expert`
-- [x] Synced all project documentation files to **v3.5.0**
+- [x] Automated QA suite `npm test` (**76/76 PASS**, 10 test suites including Suite 10: Low-End to Ultra-High-End & iGPU/dGPU matrix, `shouldThermalStop` early-exit, `onProgress` normalization) + independent **ZERO P0 / ZERO P1** sign-off from `@reviewer`, `@gpu-expert`, and `@hardware-expert`
+- [x] Synced all project documentation files (`README.md`, `USER_MANUAL_MM.md`, `ARCHITECTURE.md`, `DESIGN.md`, `TODO.md`) to **v3.5.0**

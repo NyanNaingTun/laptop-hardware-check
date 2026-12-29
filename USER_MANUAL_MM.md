@@ -45,13 +45,13 @@ Category တစ်ခုချင်းစီသည် **100 မှတ်မှ 
 2. **Sustained Heat & Slowdown Stress (`30s / 60s / 120s / 5m`):** CPU ကို ဝန်အပြည့်တင်ပြီး အပူချိန်နှင့် Thermal Throttling ရှိ/မရှိ စစ်ဆေးပါသည်။ *(≥ 98°C ရောက်ပါက စက်မပျက်စီးစေရန် Auto-Stop ဖြင့် အလိုအလျောက် ရပ်ပေးပါသည်။)*
 
 ### 🎮 GPU (7 Single-Concern Tasks — Tasks A–G + Offline Post-Run Analyzer)
-Intel UHD, AMD Radeon RX/780M/890M, Intel Arc A/B-series မှ NVIDIA RTX 20/30/40/50-series အထိ GPU Model ကန့်သတ်မှုမရှိဘဲ တစ်ပိုင်းချင်း သန့်သန့်လေး စစ်ဆေးပေးပါသည်။ Stress run နေစဉ် Program ဘက်မှ ဝန်လျှော့ထိန်းခြင်းမပြုဘဲ ဝန်အပြည့်လွှတ်၍ 1s တိုင်း Data မှတ်တမ်းတင်ကာ ပြီးမှ **100% Offline Post-Run Analyzer** ဖြင့် သုံးသပ်အမှတ်ပေးပါသည်။ *(Dangerous Temp dGPU ≥ 92°C / iGPU & CPU ≥ 98°C တွင်သာ Safety Auto-Stop ရပ်ပေးပါသည်။)*
+Intel UHD, AMD Radeon RX/780M/890M, Intel Arc A/B-series မှ NVIDIA RTX 20/30/40/50-series အထိ GPU Model ကန့်သတ်မှုမရှိဘဲ တစ်ပိုင်းချင်း သန့်သန့်လေး စစ်ဆေးပေးပါသည်။ Stress run နေစဉ် Program ဘက်မှ ဝန်လျှော့ထိန်းခြင်းမပြုဘဲ ဝန်အပြည့်လွှတ်၍ 1s တိုင်း Data မှတ်တမ်းတင်ကာ ပြီးမှ **100% Offline Post-Run Analyzer** ဖြင့် သုံးသပ်အမှတ်ပေးပါသည်။ *(Tasks D (30s), E, F (75s) နှင့် G တို့တွင် Dangerous Temp dGPU ≥ 92°C / iGPU & CPU ≥ 98°C ရောက်ပါက Safety Auto-Stop ဖြင့် အလိုအလျောက် ရပ်ပေးပြီး၊ အားသွင်းကြိုးဖြုတ်ထားချိန် သို့မဟုတ် Battery < 20% ဖြစ်နေပါက Stress မစမီ Confirmation Guard ဖြင့် သတိပေးပါသည်။)*
 - **Task A — GPU Compute (`~20s`):** Shader သင်္ချာတွက်ချက်မှုကို CPU အဖြေနှင့် တိုက်စစ်ပြီး မှန်/မှား နှင့် GFLOP/s ခန့်မှန်းချက် ပြပါသည်။
 - **Task B — Memory Transfer (`~15s`):** 4 / 16 / 64 MB Host↔GPU Upload နှင့် Readback အမြန်နှုန်း (MB/s) ကို တိုင်းပါသည်။
 - **Task C — VRAM Capacity & Integrity (`~1–3m`):** Allocate နှင့် Verify အဆင့်ခွဲစစ်ပြီး OOM (memory ပြည့်ခြင်း) နှင့် Bit Mismatch (VRAM ပျက်ခြင်း) ကို တိကျစွာ ခွဲခြားပြပါသည်။
-- **Task D — Graphics Render (`~30s`):** Fixed `1280×720` Offscreen Render ဖြင့် Warm-up 3s ဖယ်ပြီး Median FPS, 1% Low နှင့် Frame-Time ကို တိုင်းပါသည်။
+- **Task D — Graphics Render (`~30s`):** Fixed `1280×720` Offscreen Render ဖြင့် Warm-up 3s ဖယ်ပြီး Median FPS, 1% Low နှင့် Frame-Time ကို တိုင်းပါသည် (Danger-temp auto-stop ပါဝင်သည်)။
 - **Task E — GPU Sustained Stress (`5m / 15m / 30m`):** ဆိုင်တွင် အမြန်စစ်ရန် `5m`၊ အိမ်တွင် အေးအေးဆေးဆေးစစ်ရန် `15m / 30m` ရွေးနိုင်ပြီး FPS/Temp/Power Graph နှင့် Early vs Late Degradation, Spike ခွဲခြားချက်များ ထုတ်ပေးပါသည်။ မျက်နှာပြင်လိုင်းထပါက **`⚠ Screen Glitches / Lines`** ဖြင့် မှတ်တမ်းတင်နိုင်ပါသည်။
-- **Task F — Repeated Correctness (`~1–2m`):** Task A ကို ထပ်ခါထပ်ခါ run ပြီး တစ်ခါတလေ မှားတတ်သော GPU ချို့ယွင်းချက်ကို ဖမ်းပါသည်။
+- **Task F — Repeated Correctness (`~75s`):** Task A ကို ထပ်ခါထပ်ခါ run ပြီး တစ်ခါတလေ မှားတတ်သော GPU ချို့ယွင်းချက်ကို ဖမ်းပါသည် (Danger-temp auto-stop ပါဝင်သည်)။
 - **Task G — CPU + GPU Combined Stress (`5m / 15m / 30m`):** CPU နှင့် GPU ကို တစ်ပြိုင်နက်တည်း ဝန်အပြည့်တင်ပြီး Shared Cooling စနစ်နှင့် **AC Charger Drain** (အားသွင်းကြိုး ဝန်နိုင်/မနိုင်) ကို စစ်ဆေးပါသည်။
 - **Dual-GPU စက်များအတွက် (2-Step Stepper):** Step 1 (iGPU) နှင့် Step 2 (dGPU) ကို ခလုတ်တစ်ချက်နှိပ်ရုံဖြင့် App Restart လုပ်ကာ သီးခြားစီ စစ်ဆေးနိုင်ပါသည်။
 

@@ -59,7 +59,8 @@ Every hardware diagnostic uses a `.task-card` with **Status**, **Score**, **Data
 - **Zero Model Hardcoding & 100% Offline:** Works on Intel UHD, AMD Radeon RX / 780M / 890M, Intel Arc A/B-series, and NVIDIA RTX 20/30/40/50-series with zero internet or AI dependency.
 - **Post-Run Spike & Degradation Analysis:** Classifies frame spikes relative to each machine's own median (warm-up ≤10s, isolated, repeated stutter, thermal/power correlated, error correlated) and compares early vs late performance windows.
 - **Persistent Windows Telemetry & Power:** UTF-8 PowerShell worker using CIM-first GPU counters (`GPUEngine` / `GPUAdapterMemory`), `nvidia-smi`, and LibreHardwareMonitor Core/Edge temps + GPU/CPU/Battery power (W); unavailable sensors report `N/A` (never guessed).
-- **Safety Auto-Stop:** Auto-stops only on 2 consecutive fresh readings at dangerous temperature (≥92°C dGPU / ≥98°C iGPU & CPU).
+- **Safety & Packaging Hardening:** Auto-stops only on 2 consecutive fresh readings at dangerous temperature (≥92°C dGPU / ≥98°C iGPU & CPU) across Tasks D (30s), E, F (75s), and G; includes an **Unplugged / Low-Battery (<20%) stress confirmation guard** and `app.asar.unpacked` worker path resolution for portable `.exe` builds.
+- **Non-Blocking Runtime Architecture:** Disk/Sustained Write/Surface benchmarks use async `fs.promises`, RAM stress yields via `setImmediate`, CPU single-core runs in `worker_threads`, `POST /api/session` is async, Task C VRAM yields per texture with abort rollback, and Tasks A/B/F use `rAF`/4ms `yieldToUi()` to keep the UI and Electron IPC responsive.
 - **Dual-GPU 2-Step Stepper:** Cleanly tests Step 1 (iGPU) and Step 2 (dGPU) with 1-click Electron GPU switching (`--force_high_performance_gpu`) and atomic disk + `localStorage` session persistence.
 
 ### 4. Interactive Suite, Physical Check & Direct A4 PDF Report
@@ -77,7 +78,7 @@ npm install --omit=dev
 npm run dev
 # Opens at http://localhost:3456
 
-# Run full unit & integration test suite (73/73 PASS)
+# Run full unit & integration test suite (76/76 PASS — 10 suites)
 npm test
 ```
 

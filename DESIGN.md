@@ -33,10 +33,11 @@ Every hardware diagnostic uses a standardized `.task-card` layout:
   - **A. Compute (~20s):** Bit-exact deterministic shader math vs CPU reference + GFLOP/s estimate.
   - **B. Memory Transfer (~15s):** 4 / 16 / 64 MB Host↔GPU upload & readback bandwidth (explicitly labeled transfer, not internal VRAM).
   - **C. VRAM Capacity & Integrity (~1–3m):** Separate Allocate vs Verify phases (deferred OOM = boundary reached, bit mismatch = FAIL).
-  - **D. Graphics Render (~30s):** Fixed 1280×720 offscreen FBO + fence/timer query (3s warm-up excluded) → median FPS, 1% low, frame-time percentiles.
+  - **D. Graphics Render (~30s):** Fixed 1280×720 offscreen FBO + fence/timer query (3s warm-up excluded, 30s danger-temp auto-stop) → median FPS, 1% low, frame-time percentiles.
   - **E. GPU Sustained Stress (`5m` / `15m` / `30m`):** Full load (zero realtime load-throttling), 1s telemetry & power recording, danger-temp-only auto-stop, post-run offline analysis + `⚠ Screen Glitches / Lines` flag.
-  - **F. Repeated Correctness (~1–2m):** Repeated Task A validation; any mismatch = FAIL (never hidden by averaging).
+  - **F. Repeated Correctness (~75s):** Repeated Task A validation with 75s danger-temp auto-stop; any mismatch = FAIL (never hidden by averaging).
   - **G. CPU + GPU Combined Stress (`5m` / `15m` / `30m`):** Simultaneous full CPU + GPU load, GPU-only vs combined FPS comparison, and AC charger drain detection.
+  - **Stress Safety Guard:** Unplugged / Low-Battery (`<20%`) confirmation guard prompts before starting heavy stress tasks.
 - **RAM (2):** Memory Speed & Bandwidth Check (`128MB`); Memory Error & Stability Check (`Deep 35%` / `Heavy 55%` 5-Pass).
 - **Storage (3):** Quick Speed Check (`64MB`); Fake SSD / Speed-Drop Check (`1GB fsync` + OEM NVMe Brand Check); Bad Sector / Surface Scan (`Quick 32MB` / `Deep 256MB`).
 
