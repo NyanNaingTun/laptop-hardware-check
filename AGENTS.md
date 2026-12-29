@@ -1,19 +1,19 @@
-# AGENTS.md — 🦁 FlameLion DeskCheck (v3.3.2)
+# AGENTS.md — 🦁 FlameLion DeskCheck (v3.5.0)
 
 ## Team Roles (7-Agent Pro Swarm)
+- **Model Assignment:** `@pm` (Team Lead) runs on `gemini-4-neon-high`; all other workers (`@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, `@gpu-expert`) run on `gemini-4-neon-low` with small, single-file / single-concern briefs.
 1. **`@pm` (Project Manager — Team Lead):** Owns task breakdown, `TODO.md`, release coordination, and directly delegates to `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, and `@gpu-expert`.
-2. **`@hardware-expert` (Hardware Repair Expert):** Advises on real-world second-hand laptop diagnostics, thermal limits (≥85°C warn / ≥92°C GPU / ≥98°C CPU kill-switch), Fake SSD `1GB fsync` detection, and Global Deal-Breaker Cap thresholds.
+2. **`@hardware-expert` (Hardware Repair Expert):** Advises on real-world second-hand laptop diagnostics, thermal limits (≥85°C warn / ≥92°C dGPU / ≥98°C iGPU & CPU danger auto-stop), Fake SSD `1GB fsync` detection, and Global Deal-Breaker Cap thresholds.
 3. **`@gpu-expert` (Graphics Card Analysis Expert):** Specializes exclusively in GPU diagnostics & analysis:
-   - **GPU Architecture & Dual-GPU Routing:** NVIDIA (RTX 20/30/40/50-series, GTX, Quadro), AMD Radeon (RX, Vega, 680M/780M/890M), Intel (UHD, Iris Xe, Arc A/B-series), Optimus/MUX routing, and Windows Code 43 / iGPU fallback detection.
-   - **Thermal, Power & Throttling:** GPU core temp, thermal vs. power-limit throttling (TGP/wattage drop), shared-heatpipe CPU+GPU combined stress, and AC charger drain.
-   - **3DMark / OCCT Stress & Frame-Pacing:** `0–3s` shader warmup → `0–15s` ramp-up → `15s+` locked constant-load soak; FPS, Frame Time (ms), stutter spikes, and locked-soak stability drop % (`tailAvg / baseAvg`).
-   - **VRAM & Silicon Faults:** Dedicated VRAM vs. WDDM 50% shared GPU memory, VRAM buffer allocation/readback errors, visual artifacts, and Windows 2s TDR (`webglcontextlost`).
-   - **OS Telemetry:** `nvidia-smi`, Windows PDH per-adapter LUID (`\GPU Engine(*engtype_3D)`), and WebGL2 `UNMASKED_RENDERER_WEBGL` verification.
+   - **GPU Architecture & Dual-GPU Routing:** NVIDIA (RTX 20/30/40/50-series, GTX, Quadro), AMD Radeon (RX, Vega, 680M/780M/890M), Intel (UHD, Iris Xe, Arc A/B-series), Optimus/MUX routing, and Windows Code 43 / Basic Display Adapter / iGPU fallback detection.
+   - **7 Clean Single-Concern GPU Tasks (Tasks A–G):** A Compute (bit-exact shader vs CPU reference), B Host↔GPU Memory Transfer, C VRAM Capacity & Integrity (Allocate vs Verify deferred-OOM separation), D Graphics Render (fixed 1280×720 FBO + fence/timer query, 3s warm-up excluded), E GPU Sustained Stress (full load, 5/15/30 min, zero realtime load-throttling), F Repeated Correctness (zero averaging), G CPU+GPU Combined Stress (5/15/30 min).
+   - **Record-Then-Judge Offline Analyzer:** 1s live sample recording (FPS/frame-time, temp, clock, load, power, AC/battery, errors) + danger-temp-only auto-stop (2 consecutive fresh samples) → deterministic offline post-run Result Card (`Status`, `Score`, `Data summary`, `Reason`) & relative-to-median spike classification.
+   - **OS Telemetry:** Persistent PowerShell worker (UTF-8, CIM-first GPU counters before `Get-Counter`, LHM Core/Edge temp + GPU/CPU power W, `nvidia-smi`, monotonic `seq`/`batSeq` with 10s staleness expiry).
    - **Unbiased Health-Based Scoring:** Spec-relative buyer scoring (healthy Intel UHD and RTX 5090 both score 95–100) focused on real degradation.
-4. **`@design` (Architect & UI/UX):** Designs UI/UX (`.task-card` system, Dual-GPU Split Panels, Tabbed Rating Guide, Overview Weighted Points), architecture, and visual polish.
-5. **`@code` (Developer):** Implements backend (`server/index.js`, `server/hardware.js`), frontend (`public/`), Universal Adaptive GPU Stress Engine, Electron packaging, and bug fixes.
-6. **`@reviewer` (Reviewer & QA):** Audits code for memory leaks and edge cases, runs `tests/scoring.test.js` across diverse hardware/performance scenarios, and verifies fixes.
-7. **`@auto` (DevOps & Automation):** Handles dependencies, GitHub Actions builds (`.github/workflows/build-portable.yml`), and Windows Portable `.exe` packaging.
+4. **`@design` (Architect & UI/UX):** Designs UI/UX (`.task-card` system, Unified Result Cards, Dual-GPU Split Panels, Tabbed Rating Guide, Overview Weighted Points), `GPU_SYSTEM_DESIGN.md`, and visual polish.
+5. **`@code` (Developer):** Implements backend (`server/index.js`, `server/hardware.js`, `server/cpu-stress-worker.js`), shared logic (`public/gpu-logic.js`), frontend (`public/gpu-tasks.js`, `public/app.js`, `public/index.html`, `public/styles.css`), Electron packaging, and bug fixes.
+6. **`@reviewer` (Reviewer & QA):** Audits code for memory leaks, XSS, and edge cases, runs `npm test` (`tests/scoring.test.js`) across diverse hardware/performance scenarios, and verifies fixes.
+7. **`@auto` (DevOps & Automation):** Handles dependencies, Electron anti-throttling/packaging, GitHub Actions builds (`.github/workflows/build-portable.yml`), and Windows Portable `.exe` packaging.
 
 ## Golden Rule — 100% Dynamic, Zero Hardcoded Spec Limits
 - **This app is used to inspect ANY second-hand laptop before buying.**
@@ -24,5 +24,5 @@
 - **PM owns task breakdown and directly delegates to Design, Hardware Expert, GPU Expert, Code, Reviewer, and Auto.**
 - **Before coding major features, PM holds a quick alignment discussion with Design, Hardware Expert, GPU Expert & Reviewer and asks the User for approval.**
 - **Mandatory Post-Implementation Review:** After EVERY implementation, `@reviewer` and `@hw-expert` (plus `@gpu-expert` for GPU changes) MUST run unit/integration tests, audit for potential bugs/edge cases, and report review scores + suggestions before shipping.
-- **Reviewer sends bugs directly back to Code until all unit tests (`tests/scoring.test.js`) pass.**
+- **Reviewer sends bugs directly back to Code until all unit tests (`npm test`) pass.**
 - **Manual `.exe` builds only:** Only trigger Windows Portable `.exe` builds when the user explicitly asks.

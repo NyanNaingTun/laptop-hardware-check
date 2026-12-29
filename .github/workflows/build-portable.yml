@@ -3,26 +3,47 @@ name: Build Windows Portable EXE
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-win:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
+          cache: 'npm'
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Test & Syntax Check
+        shell: pwsh
+        run: |
+          $jsFiles = Get-ChildItem -Path electron, server, public, tests -Filter *.js -Recurse
+          if (-not $jsFiles) {
+            throw "No JavaScript files found to syntax-check."
+          }
+          foreach ($file in $jsFiles) {
+            Write-Host "Syntax-checking $($file.FullName)"
+            node --check $file.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Windows Portable EXE
         run: npm run build:win
 
       - name: Upload Portable EXE Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: FlameLion-DeskCheck-Windows
           path: dist/*.exe
+          if-no-files-found: error

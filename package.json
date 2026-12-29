@@ -1,12 +1,13 @@
 {
   "name": "laptop-hardware-check",
-  "version": "3.4.2",
-  "description": "Portable USB Second-Hand Laptop Hardware Check & 5-Agent Dashboard",
+  "version": "3.5.0",
+  "description": "Portable USB Second-Hand Laptop Hardware Check & 7-Agent Dashboard",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
     "server": "node server/index.js",
     "dev": "node server/index.js",
+    "test": "node tests/scoring.test.js",
     "build:win": "electron-builder --win portable",
     "build:linux": "electron-builder --linux AppImage",
     "build:mac": "electron-builder --mac dmg"
@@ -31,9 +32,14 @@
       "electron/**/*",
       "server/**/*",
       "public/**/*",
-      "TODO.md",
       "package.json"
     ],
+    "asarUnpack": [
+      "server/cpu-stress-worker.js"
+    ],
+    "portable": {
+      "unpackDirName": false
+    },
     "win": {
       "icon": "assets/icon.ico",
       "target": [

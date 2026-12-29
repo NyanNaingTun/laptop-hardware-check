@@ -1,6 +1,6 @@
-# TODO.md — 🦁 FlameLion DeskCheck v3.0.1 (USB Second-Hand Laptop Hardware Inspector)
+# TODO.md — 🦁 FlameLion DeskCheck v3.5.0 (USB Second-Hand Laptop Hardware Inspector)
 
-Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`
+Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, `@gpu-expert`
 
 ## Milestone 1–8: v1.0 Foundation & Core Hardware Suite (`@pm`, `@design`, `@code`, `@reviewer`, `@auto`)
 - [x] USB-portable Windows 10/11 Electron `.exe` + embedded Express/Socket.IO backend
@@ -27,12 +27,19 @@ Managed by **`@pm`** | Team: `@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@
 - [x] Replaced legacy scoring with **8-Category Weighted Start-at-100 Deduction Engine** (80% Core: CPU 18%, Storage 17%, RAM 15%, GPU 15%, Battery 15% / 20% Secondary: Interactive 8%, Physical 7%, Motherboard 5%; N/A auto-normalization)
 - [x] Implemented **Buyer Verdicts** (85–100 Strong Buy, 70–84 Buy / Light Negotiate, 55–69 Negotiate Price Down, <55 or Cap → Walk Away / Avoid)
 - [x] Implemented **Global Deal-Breaker Caps** (Swollen Battery ≤35, BIOS/MDM Lock ≤40, GPU Crash ≤40, Failing SMART / RAM Bit Errors / Liquid Corrosion ≤45, Dead dGPU / VRAM Fail / Artifacts / CPU Thermal Shutdown ≤50)
-- [x] Redesigned all 10 Core Detail Tasks into `.task-card` UI with dedicated Result Bar, Live Badge, and Per-Task Auto-Scoring Rules Footer
+- [x] Redesigned all Core Detail Tasks into `.task-card` UI with dedicated Result Bar, Live Badge, and Per-Task Auto-Scoring Rules Footer
 - [x] Added Overview Weighted Points, Smart Buyer Suggestions, Dual-GPU 2-Step Stepper, and Tabbed Rating Guide Modal
 
-## Milestone 13: v3.0.1 — Universal Adaptive GPU Stress Engine & QA Verification (`@code`, `@reviewer`, `@docs`)
-- [x] Universal Adaptive GPU Stress Engine with zero GPU model hardcoding (Intel UHD, AMD Radeon RX/780M/890M, Intel Arc B580, NVIDIA RTX 30/40/5090)
-- [x] Real `rAF` frame delta + `1×1 gl.readPixels` ANGLE sync probe
-- [x] Thermal Kill-Switch (≥85°C warn, ≥92°C GPU / ≥98°C CPU auto-stop) & Windows PDH `*engtype_3D` GPU load fallback
-- [x] Automated QA suite `tests/scoring.test.js` (**21/21 PASS**)
-- [x] Updated all 6 project documentation files (`README.md`, `USER_MANUAL_MM.md`, `ARCHITECTURE.md`, `DESIGN.md`, `TODO.md`, `AGENTS.md`) to **v3.0.1**
+## Milestone 13: v3.0.1–v3.4.2 — Adaptive GPU Stress, Dual-GPU Split Panels & Live Graphs (`@code`, `@design`, `@gpu-expert`, `@reviewer`)
+- [x] Dual-GPU Split Panels, live FPS/Temp/Load/Clock charts, and `localStorage` + disk `/api/session` persistence
+- [x] Pre-Flight Windows GPU error-code detection (Code 43 / Code 22 / Code 10 / Microsoft Basic Display Adapter)
+
+## Milestone 14: v3.5.0 — Tasks A–G Deterministic Post-Run GPU Suite, Offline Analyzer & Zero-Bug QA (`@pm`, `@design`, `@code`, `@gpu-expert`, `@hardware-expert`, `@reviewer`, `@auto`)
+- [x] Recorded full architecture in `GPU_SYSTEM_DESIGN.md` (`v3.5.0-rev2`)
+- [x] Implemented 7 clean single-concern GPU tasks (`public/gpu-tasks.js`, `public/app.js`, `public/gpu-logic.js`):
+  - **A Compute** (bit-exact IEEE-754 `mod256` shader vs CPU reference), **B Memory Transfer** (4/16/64 MB Host↔GPU), **C VRAM Capacity & Integrity** (Allocate vs Verify deferred-OOM separation), **D Graphics Render** (1280×720 FBO + fence/timer query, 3s warm-up excluded), **E GPU Sustained Stress** (5/15/30 min full load, zero realtime throttling), **F Repeated Correctness** (zero averaging), **G CPU+GPU Combined Stress** (5/15/30 min + AC drain)
+- [x] 100% offline deterministic post-run analyzer + Unified Result Cards (`Status`, `Score`, `Data summary`, `Reason`) + relative-to-median spike classification
+- [x] Persistent Windows PowerShell telemetry worker (UTF-8, CIM-first GPU perf counters, LHM Core/Edge temp + GPU/CPU power W, `Stopwatch` pacing, monotonic `seq`/`batSeq` with 10s staleness expiry, multi-battery `DischargeRate` gating)
+- [x] `server/cpu-stress-worker.js` (`PRIORITY_BELOW_NORMAL` child process + `worker_threads` fallback + `asarUnpack`), 6s Socket.IO disconnect grace, Electron anti-throttling & `powerSaveBlocker`
+- [x] Automated QA suite `npm test` (**73/73 PASS**) + independent **ZERO P0 / ZERO P1** sign-off from `@reviewer`, `@gpu-expert`, and `@hardware-expert`
+- [x] Synced all project documentation files to **v3.5.0**

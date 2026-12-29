@@ -2,16 +2,102 @@ const si = require('systeminformation');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { exec } = require('child_process');
+const { exec, execFile, fork, spawn } = require('child_process');
 const { Worker } = require('worker_threads');
+const gpuLogic = require('../public/gpu-logic');
 
 function runCmd(cmd, timeoutMs = 4000) {
   return new Promise((resolve) => {
-    exec(cmd, { timeout: timeoutMs }, (err, stdout) => {
+    exec(cmd, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
       if (err) return resolve('');
       resolve((stdout || '').trim());
     });
   });
+}
+
+function runExecFile(file, args = [], timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    try {
+      execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+        if (err) return resolve('');
+        resolve((stdout || '').trim());
+      });
+    } catch (_) {
+      resolve('');
+    }
+  });
+}
+
+function runPs(psScript, timeoutMs = 5000) {
+  if (os.platform() !== 'win32') return Promise.resolve('');
+  return runExecFile(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+    timeoutMs
+  );
+}
+
+// =========================================================================
+// GPU Stress State (Optimus D3cold nvidia-smi Pause & PDH Slot Attribution)
+// =========================================================================
+let gpuStressState = { active: false, slot: null, isDiscrete: false };
+let lastScanTopology = { hasDgpu: false, hasIgpu: false, isDualGpu: false };
+
+function setGpuStressState(next = {}) {
+  if (!next || typeof next !== 'object') {
+    gpuStressState = { active: false, slot: null, isDiscrete: false };
+  } else {
+    const active = Boolean(next.active);
+    const slot = active && (next.slot === 'igpu' || next.slot === 'dgpu') ? next.slot : null;
+    const isDiscrete = active ? Boolean(next.isDiscrete) : false;
+    gpuStressState = { active, slot, isDiscrete };
+  }
+  return { ...gpuStressState };
+}
+
+function getGpuStressState() {
+  return { ...gpuStressState };
+}
+
+// =========================================================================
+// Probe-Once Capability Cache: nvidia-smi
+// =========================================================================
+let nvidiaSmiProbed = false;
+let cachedNvidiaSmiPath = null;
+let nvidiaSmiProbePromise = null;
+
+async function resolveNvidiaSmiPath() {
+  if (nvidiaSmiProbed) return cachedNvidiaSmiPath;
+  if (nvidiaSmiProbePromise) return nvidiaSmiProbePromise;
+
+  nvidiaSmiProbePromise = (async () => {
+    const candidates = os.platform() === 'win32'
+      ? [
+          path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'nvidia-smi.exe'),
+          path.join(process.env.ProgramFiles || 'C:\\Program Files', 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe')
+        ]
+      : ['/usr/bin/nvidia-smi', '/usr/local/bin/nvidia-smi'];
+
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          cachedNvidiaSmiPath = candidate;
+          nvidiaSmiProbed = true;
+          return cachedNvidiaSmiPath;
+        }
+      } catch (_) {}
+    }
+
+    const fallbackBin = os.platform() === 'win32' ? 'nvidia-smi.exe' : 'nvidia-smi';
+    const probeOut = await runExecFile(fallbackBin, ['--version'], 1500);
+    cachedNvidiaSmiPath = probeOut ? fallbackBin : null;
+    nvidiaSmiProbed = true;
+    return cachedNvidiaSmiPath;
+  })().finally(() => {
+    nvidiaSmiProbePromise = null;
+  });
+
+  return nvidiaSmiProbePromise;
 }
 
 async function checkWindowsBiosLock() {
@@ -30,7 +116,7 @@ async function checkWindowsBiosLock() {
     "Write-Output $status"
   ].join(' ');
 
-  const raw = (await runCmd(`powershell -NoProfile -Command "${psScript}"`, 5000)).toUpperCase();
+  const raw = (await runPs(psScript, 5000)).toUpperCase();
   if (raw.includes('LOCKED') && !raw.includes('UNLOCKED')) {
     return 'LOCKED (BIOS Password Set!)';
   }
@@ -40,8 +126,19 @@ async function checkWindowsBiosLock() {
   return 'Unknown — Verify in BIOS (F2/F10/Del) or Run as Admin';
 }
 
-async function getNvidiaDgpuTelemetry() {
-  const out = await runCmd('nvidia-smi --query-gpu=name,temperature.gpu,memory.total,utilization.gpu,power.draw,power.limit --format=csv,noheader,nounits', 3000);
+async function getNvidiaDgpuTelemetry(options = {}) {
+  // Pause nvidia-smi during active iGPU stress to prevent Optimus D3cold wake stutters
+  if (!options.ignoreStressPause && gpuStressState.active && !gpuStressState.isDiscrete) {
+    return [];
+  }
+  const smiPath = await resolveNvidiaSmiPath();
+  if (!smiPath) return [];
+
+  const out = await runExecFile(
+    smiPath,
+    ['--query-gpu=name,temperature.gpu,memory.total,utilization.gpu,power.draw,power.limit', '--format=csv,noheader,nounits'],
+    2500
+  );
   if (!out) return [];
   return out.split(/\r?\n/).map(line => {
     const parts = line.split(',').map(s => s.trim());
@@ -62,58 +159,682 @@ async function getNvidiaDgpuTelemetry() {
   }).filter(Boolean);
 }
 
-async function getWindowsGpuUtilization() {
-  if (os.platform() !== 'win32') return null;
-  const psLuid = "$s=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples; if($s){$g=@{}; foreach($c in $s){$m=[regex]::Match($c.InstanceName,'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+'); $k=if($m.Success){$m.Value}else{'default'}; $g[$k]=($g[$k]+$c.CookedValue)}; $g.GetEnumerator() | ForEach-Object {\"$($_.Key)=$([math]::Round($_.Value,1))\"}}";
-  let out = await runCmd(`powershell -NoProfile -Command "${psLuid}"`, 4000);
-  if (out) {
-    const adapters = [];
-    let total = 0;
-    for (const line of out.split(/\r?\n/)) {
-      const m = line.trim().match(/^([^=]+)=([0-9.]+)$/);
-      if (m) {
-        const v = Math.max(0, Math.min(100, Math.round(Number.parseFloat(m[2]))));
-        if (Number.isFinite(v)) {
-          adapters.push({ luid: m[1], load: v });
-          total += v;
-        }
-      }
-    }
-    if (adapters.length) {
-      return { total: Math.max(0, Math.min(100, total)), adapters };
-    }
-  }
-  const psAll = "(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object -Property CookedValue -Sum | Select-Object -ExpandProperty Sum";
-  out = await runCmd(`powershell -NoProfile -Command "${psAll}"`, 4000);
-  const val = Number.parseFloat(out);
-  if (!Number.isFinite(val)) return null;
-  const clamped = Math.max(0, Math.min(100, Math.round(val)));
-  return { total: clamped, adapters: [{ luid: 'default', load: clamped }] };
+// =========================================================================
+// Persistent Single PowerShell Telemetry Worker (win32)
+// Eliminates 2s CLR cold-starts & si.cpuTemperature/si.battery/si.mem storms
+// =========================================================================
+let psTelemetryProc = null;
+let psTelemetrySnapshot = null;
+let psTelemetryStdoutBuf = '';
+let psTelemetryManuallyStopped = false;
+let psTelemetryRestartTimestamps = [];
+let psTelemetryRestartTimer = null;
+let cachedDxgiMap = {}; // { luidLower: { name, isDiscrete, software } }
+let knownDgpuLuid = null;
+
+function buildPersistentWinTelemetryScript() {
+  return [
+    '& {',
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)',
+    '',
+    '# 1. Boot-cached static DXGI AdapterLuid -> Description map (zero D3cold wake during stress)',
+    '$dxgiAdapters = @{}',
+    'try {',
+    "  $dxgiCs = @'",
+    'using System;',
+    'using System.Collections.Generic;',
+    'using System.Runtime.InteropServices;',
+    'public static class FlameLionDxgiEnum {',
+    '  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]',
+    '  public struct DXGI_ADAPTER_DESC1 {',
+    '    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]',
+    '    public string Description;',
+    '    public uint VendorId;',
+    '    public uint DeviceId;',
+    '    public uint SubSysId;',
+    '    public uint Revision;',
+    '    public UIntPtr DedicatedVideoMemory;',
+    '    public UIntPtr DedicatedSystemMemory;',
+    '    public UIntPtr SharedSystemMemory;',
+    '    public uint AdapterLuidLow;',
+    '    public int AdapterLuidHigh;',
+    '    public uint Flags;',
+    '  }',
+    '  [DllImport("dxgi.dll")]',
+    '  private static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr ppFactory);',
+    '  [UnmanagedFunctionPointer(CallingConvention.StdCall)]',
+    '  private delegate uint ReleaseDelegate(IntPtr self);',
+    '  [UnmanagedFunctionPointer(CallingConvention.StdCall)]',
+    '  private delegate int EnumAdapters1Delegate(IntPtr self, uint index, out IntPtr ppAdapter);',
+    '  [UnmanagedFunctionPointer(CallingConvention.StdCall)]',
+    '  private delegate int GetDesc1Delegate(IntPtr self, out DXGI_ADAPTER_DESC1 desc);',
+    '  public static List<string[]> Enumerate() {',
+    '    var list = new List<string[]>();',
+    '    Guid iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");',
+    '    IntPtr factory = IntPtr.Zero;',
+    '    if (CreateDXGIFactory1(ref iid, out factory) != 0 || factory == IntPtr.Zero) return list;',
+    '    try {',
+    '      IntPtr vtbl = Marshal.ReadIntPtr(factory);',
+    '      var enumFn = (EnumAdapters1Delegate)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, 12 * IntPtr.Size), typeof(EnumAdapters1Delegate));',
+    '      for (uint i = 0; i < 16; i++) {',
+    '        IntPtr adapter = IntPtr.Zero;',
+    '        int hr = enumFn(factory, i, out adapter);',
+    '        if (hr != 0 || adapter == IntPtr.Zero) break;',
+    '        try {',
+    '          IntPtr avtbl = Marshal.ReadIntPtr(adapter);',
+    '          var descFn = (GetDesc1Delegate)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(avtbl, 10 * IntPtr.Size), typeof(GetDesc1Delegate));',
+    '          DXGI_ADAPTER_DESC1 desc;',
+    '          if (descFn(adapter, out desc) == 0) {',
+    '            string luid = string.Format("luid_0x{0:x8}_0x{1:x8}", unchecked((uint)desc.AdapterLuidHigh), desc.AdapterLuidLow);',
+    '            string sw = ((desc.Flags & 2u) != 0u) ? "1" : "0";',
+    '            list.Add(new string[] { luid, desc.Description ?? "", sw });',
+    '          }',
+    '        } finally {',
+    '          IntPtr avtbl = Marshal.ReadIntPtr(adapter);',
+    '          var relA = (ReleaseDelegate)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(avtbl, 2 * IntPtr.Size), typeof(ReleaseDelegate));',
+    '          relA(adapter);',
+    '        }',
+    '      }',
+    '    } finally {',
+    '      IntPtr vtbl = Marshal.ReadIntPtr(factory);',
+    '      var relF = (ReleaseDelegate)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, 2 * IntPtr.Size), typeof(ReleaseDelegate));',
+    '      relF(factory);',
+    '    }',
+    '    return list;',
+    '  }',
+    '}',
+    "'@",
+    '  if (-not ([System.Management.Automation.PSTypeName]"FlameLionDxgiEnum").Type) {',
+    '    Add-Type -TypeDefinition $dxgiCs -ErrorAction Stop',
+    '  }',
+    '  foreach ($entry in [FlameLionDxgiEnum]::Enumerate()) {',
+    '    if ($entry -and $entry.Length -ge 3 -and $entry[0]) {',
+    '      $dxgiAdapters[$entry[0].ToLowerInvariant()] = @{ name = [string]$entry[1]; software = ($entry[2] -eq "1") }',
+    '    }',
+    '  }',
+    '} catch {}',
+    '',
+    '# 2. Probe-once capability cache (absent WMI/PDH providers are never re-queried)',
+    '$lhmNs = $null',
+    '$lhmHwMap = @{}',
+    "foreach ($ns in @('root\\LibreHardwareMonitor', 'root\\OpenHardwareMonitor')) {",
+    '  try {',
+    '    $hws = @(Get-CimInstance -Namespace $ns -ClassName Hardware -ErrorAction Stop)',
+    '    if ($hws.Count -gt 0) {',
+    '      $lhmNs = $ns',
+    '      foreach ($h in $hws) {',
+    '        if ($h.Identifier) {',
+    '          $lhmHwMap[[string]$h.Identifier] = @{ name = [string]$h.Name; type = [string]$h.HardwareType }',
+    '        }',
+    '      }',
+    '      break',
+    '    }',
+    '  } catch {}',
+    '}',
+    '',
+    '$acpiOk = $false',
+    'try {',
+    "  $acTest = Get-CimInstance -Namespace 'root\\wmi' -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1",
+    '  if ($null -ne $acTest) { $acpiOk = $true }',
+    '} catch {}',
+    '',
+    '$cimEngOk = $false',
+    'try {',
+    '  $ceTest = Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue | Select-Object -First 1',
+    '  if ($null -ne $ceTest) { $cimEngOk = $true }',
+    '} catch {}',
+    '',
+    '$cimMemOk = $false',
+    'try {',
+    '  $cmTest = Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -ErrorAction SilentlyContinue | Select-Object -First 1',
+    '  if ($null -ne $cmTest) { $cimMemOk = $true }',
+    '} catch {}',
+    '',
+    '$pdhOk = $false',
+    'if (-not $cimEngOk) {',
+    '  try {',
+    "    $pTest = Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue",
+    '    if ($null -ne $pTest -and $pTest.CounterSamples -and $pTest.CounterSamples.Count -gt 0) { $pdhOk = $true }',
+    '  } catch {}',
+    '}',
+    '',
+    '$pdhMemOk = $false',
+    'if (-not $cimMemOk) {',
+    '  try {',
+    "    $mTest = Get-Counter '\\GPU Adapter Memory(*)\\Dedicated Usage' -ErrorAction SilentlyContinue",
+    '    if ($null -ne $mTest -and $mTest.CounterSamples -and $mTest.CounterSamples.Count -gt 0) { $pdhMemOk = $true }',
+    '  } catch {}',
+    '}',
+    '',
+    '$batWmiOk = $false',
+    'try {',
+    "  $bwTest = Get-CimInstance -Namespace 'root\\wmi' -ClassName BatteryStatus -ErrorAction Stop | Select-Object -First 1",
+    '  if ($null -ne $bwTest) { $batWmiOk = $true }',
+    '} catch {}',
+    '',
+    '$win32BatOk = $false',
+    'try {',
+    '  $wbTest = Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop | Select-Object -First 1',
+    '  if ($null -ne $wbTest) { $win32BatOk = $true }',
+    '} catch {}',
+    '',
+    '$tick = 0',
+    '$batSeq = 0',
+    '$batSnap = @{ hasBattery = $false; batteryPercent = $null; acConnected = $null; isCharging = $null; isDischarging = $null; chargeRateW = $null; dischargeRateW = $null; powerDrawW = $null; voltageV = $null }',
+    '',
+    'while ($true) {',
+    '  $sw = [System.Diagnostics.Stopwatch]::StartNew()',
+    '  $cpuTemp = $null',
+    '  $cpuPowerW = $null',
+    '  $lhmGpuTemps = @()',
+    '  $lhmGpuPowers = @()',
+    '',
+    '  if ($lhmNs) {',
+    '    try {',
+    '      $sensors = @(Get-CimInstance -Namespace $lhmNs -ClassName Sensor -ErrorAction SilentlyContinue)',
+    '      $gpuBestByParent = @{}',
+    '      $gpuPowerBestByParent = @{}',
+    '      $cpuTempPrimary = $null',
+    '      $cpuTempFallback = $null',
+    '      $cpuPowerPrimary = $null',
+    '      $cpuPowerFallback = $null',
+    '      foreach ($s in $sensors) {',
+    '        $parentId = [string]$s.Parent',
+    '        $hw = if ($parentId -and $lhmHwMap.ContainsKey($parentId)) { $lhmHwMap[$parentId] } else { $null }',
+    '        $isGpuHw = ($null -ne $hw) -and ($hw.type -match "Gpu")',
+    '        $isCpuHw = ($null -ne $hw) -and ($hw.type -match "Cpu")',
+    '        $sName = [string]$s.Name',
+    '        if ($s.SensorType -eq "Temperature" -and $null -ne $s.Value) {',
+    '          $tv = [math]::Round([double]$s.Value)',
+    '          if ($tv -ge 15 -and $tv -le 115) {',
+    '            if ($isGpuHw) {',
+    '              if ($sName -notmatch "Hot\\s*Spot|Hotspot|Junction|Memory|VRAM|\\bVR\\b|SoC|Board") {',
+    '                $isCore = $sName -match "Core|Edge"',
+    '                if (-not $gpuBestByParent.ContainsKey($parentId) -or ($isCore -and -not $gpuBestByParent[$parentId].isCore)) {',
+    '                  $gpuBestByParent[$parentId] = @{ name = $hw.name; tempC = $tv; isCore = $isCore }',
+    '                }',
+    '              }',
+    '            } elseif ($isCpuHw -and $sName -notmatch "Distance|TjMax|DRAM|Graphics|Core #") {',
+    '              if ($sName -match "Package|Tctl|Tdie") {',
+    '                if ($null -eq $cpuTempPrimary) { $cpuTempPrimary = $tv }',
+    '              } elseif ($sName -match "CPU|Core") {',
+    '                if ($null -eq $cpuTempFallback) { $cpuTempFallback = $tv }',
+    '              }',
+    '            }',
+    '          }',
+    '        } elseif ($s.SensorType -eq "Power" -and $null -ne $s.Value) {',
+    '          $pv = [double]$s.Value',
+    '          if ($isGpuHw) {',
+    '            if ($pv -gt 0 -and $pv -lt 1000 -and ($sName -match "Package|Core|Total|GPU|Board|Power") -and ($sName -notmatch "Memory|VRAM")) {',
+    '              $isPrimaryGpuPwr = $sName -match "Package|Total|Board|GPU|Core"',
+    '              if (-not $gpuPowerBestByParent.ContainsKey($parentId) -or ($isPrimaryGpuPwr -and -not $gpuPowerBestByParent[$parentId].isPrimary)) {',
+    '                $gpuPowerBestByParent[$parentId] = @{ name = $hw.name; powerW = [math]::Round($pv, 1); isPrimary = $isPrimaryGpuPwr }',
+    '              }',
+    '            }',
+    '          } elseif ($isCpuHw -and $pv -gt 0 -and $pv -lt 500 -and $sName -notmatch "Distance|TjMax|DRAM|Graphics|Core #") {',
+    '            if ($sName -match "Package") {',
+    '              if ($null -eq $cpuPowerPrimary) { $cpuPowerPrimary = [math]::Round($pv, 1) }',
+    '            } elseif ($sName -match "CPU") {',
+    '              if ($null -eq $cpuPowerFallback) { $cpuPowerFallback = [math]::Round($pv, 1) }',
+    '            }',
+    '          }',
+    '        }',
+    '      }',
+    '      $cpuTemp = if ($null -ne $cpuTempPrimary) { $cpuTempPrimary } else { $cpuTempFallback }',
+    '      $cpuPowerW = if ($null -ne $cpuPowerPrimary) { $cpuPowerPrimary } else { $cpuPowerFallback }',
+    '      foreach ($kv in $gpuBestByParent.GetEnumerator()) {',
+    '        $lhmGpuTemps += @{ name = $kv.Value.name; tempC = $kv.Value.tempC }',
+    '      }',
+    '      foreach ($kv in $gpuPowerBestByParent.GetEnumerator()) {',
+    '        $lhmGpuPowers += @{ name = $kv.Value.name; powerW = $kv.Value.powerW }',
+    '      }',
+    '    } catch {}',
+    '  }',
+    '',
+    '  if ($null -eq $cpuTemp -and $acpiOk) {',
+    '    try {',
+    "      $zones = @(Get-CimInstance -Namespace 'root\\wmi' -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue)",
+    '      $bestAcpi = $null',
+    '      foreach ($z in $zones) {',
+    '        if ($z -and $z.CurrentTemperature -gt 2732) {',
+    '          $tv = [math]::Round(($z.CurrentTemperature - 2732) / 10.0)',
+    '          if ($tv -ge 15 -and $tv -le 115 -and ($null -eq $bestAcpi -or $tv -gt $bestAcpi)) { $bestAcpi = $tv }',
+    '        }',
+    '      }',
+    '      if ($null -ne $bestAcpi) { $cpuTemp = $bestAcpi }',
+    '    } catch {}',
+    '  }',
+    '',
+    '  # Task Manager per-LUID max-engine formula: max(sum per engtype) per LUID',
+    '  $pdhAdapters = @()',
+    '  if ($cimEngOk -or $pdhOk) {',
+    '    try {',
+    '      $byLuidEng = @{}',
+    '      $memByLuid = @{}',
+    '      if ($cimEngOk) {',
+    '        $engRows = @(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue)',
+    '        foreach ($c in $engRows) {',
+    '          $inst = [string]$c.Name',
+    "          $lm = [regex]::Match($inst, 'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+')",
+    "          $luid = if ($lm.Success) { $lm.Value.ToLowerInvariant() } else { 'default' }",
+    "          $em = [regex]::Match($inst, 'engtype_(.+)$')",
+    '          if ($em.Success) { $engKey = $em.Groups[1].Value.ToLowerInvariant() }',
+    '          else {',
+    "            $em2 = [regex]::Match($inst, 'eng_(\\d+)')",
+    "            $engKey = if ($em2.Success) { 'eng_' + $em2.Groups[1].Value } else { 'default' }",
+    '          }',
+    '          if (-not $byLuidEng.ContainsKey($luid)) { $byLuidEng[$luid] = @{} }',
+    '          $val = [double]$c.UtilizationPercentage',
+    '          if ($val -gt 0) {',
+    '            $byLuidEng[$luid][$engKey] = ([double]$byLuidEng[$luid][$engKey]) + $val',
+    '          } elseif (-not $byLuidEng[$luid].ContainsKey($engKey)) {',
+    '            $byLuidEng[$luid][$engKey] = 0.0',
+    '          }',
+    '        }',
+    '      } elseif ($pdhOk) {',
+    "        $engSamples = (Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples",
+    '        if ($engSamples) {',
+    '          foreach ($c in $engSamples) {',
+    '            $inst = [string]$c.InstanceName',
+    "            $lm = [regex]::Match($inst, 'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+')",
+    "            $luid = if ($lm.Success) { $lm.Value.ToLowerInvariant() } else { 'default' }",
+    "            $em = [regex]::Match($inst, 'engtype_(.+)$')",
+    '            if ($em.Success) { $engKey = $em.Groups[1].Value.ToLowerInvariant() }',
+    '            else {',
+    "              $em2 = [regex]::Match($inst, 'eng_(\\d+)')",
+    "              $engKey = if ($em2.Success) { 'eng_' + $em2.Groups[1].Value } else { 'default' }",
+    '            }',
+    '            if (-not $byLuidEng.ContainsKey($luid)) { $byLuidEng[$luid] = @{} }',
+    '            $val = [double]$c.CookedValue',
+    '            if ($val -gt 0) {',
+    '              $byLuidEng[$luid][$engKey] = ([double]$byLuidEng[$luid][$engKey]) + $val',
+    '            } elseif (-not $byLuidEng[$luid].ContainsKey($engKey)) {',
+    '              $byLuidEng[$luid][$engKey] = 0.0',
+    '            }',
+    '          }',
+    '        }',
+    '      }',
+    '      if ($cimMemOk) {',
+    '        $memRows = @(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -ErrorAction SilentlyContinue)',
+    '        foreach ($m in $memRows) {',
+    "          $lm = [regex]::Match([string]$m.Name, 'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+')",
+    '          if ($lm.Success) {',
+    '            $lk = $lm.Value.ToLowerInvariant()',
+    '            $mb = [math]::Round(([double]$m.DedicatedUsage) / 1048576.0, 1)',
+    '            if (-not $memByLuid.ContainsKey($lk) -or $mb -gt $memByLuid[$lk]) { $memByLuid[$lk] = $mb }',
+    '          }',
+    '        }',
+    '      } elseif ($pdhMemOk) {',
+    "        $memSamples = (Get-Counter '\\GPU Adapter Memory(*)\\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples",
+    '        if ($memSamples) {',
+    '          foreach ($m in $memSamples) {',
+    "            $lm = [regex]::Match([string]$m.InstanceName, 'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+')",
+    '            if ($lm.Success) {',
+    '              $lk = $lm.Value.ToLowerInvariant()',
+    '              $mb = [math]::Round(([double]$m.CookedValue) / 1048576.0, 1)',
+    '              if (-not $memByLuid.ContainsKey($lk) -or $mb -gt $memByLuid[$lk]) { $memByLuid[$lk] = $mb }',
+    '            }',
+    '          }',
+    '        }',
+    '      }',
+    '      $allLuids = @{}',
+    '      foreach ($k in $byLuidEng.Keys) { $allLuids[$k] = $true }',
+    '      foreach ($k in $memByLuid.Keys) { $allLuids[$k] = $true }',
+    '      foreach ($lk in $allLuids.Keys) {',
+    '        $maxLoad = 0.0',
+    '        if ($byLuidEng.ContainsKey($lk)) {',
+    '          foreach ($ev in $byLuidEng[$lk].Values) {',
+    '            if ($ev -gt $maxLoad) { $maxLoad = $ev }',
+    '          }',
+    '        }',
+    '        $clampedLoad = [math]::Max(0, [math]::Min(100, [math]::Round($maxLoad)))',
+    '        $dedMb = if ($memByLuid.ContainsKey($lk)) { $memByLuid[$lk] } else { $null }',
+    '        $pdhAdapters += @{ luid = $lk; load = $clampedLoad; dedicatedMB = $dedMb }',
+    '      }',
+    '    } catch {}',
+    '  }',
+    '',
+    '  # Battery & ACPI _PSR PowerOnline hardware pin (every 4s = 2 ticks, multi-battery aggregated)',
+    '  if (($tick % 2) -eq 0) {',
+    '    $batSeq++',
+    '    try {',
+    "      $bsList = if ($batWmiOk) { @(Get-CimInstance -Namespace 'root\\wmi' -ClassName BatteryStatus -ErrorAction SilentlyContinue) } else { @() }",
+    '      $wbList = if ($win32BatOk) { @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue) } else { @() }',
+    '      $hasBat = ($bsList.Count -gt 0) -or ($wbList.Count -gt 0)',
+    '      $pct = $null',
+    '      $pctVals = @()',
+    '      foreach ($wb in $wbList) {',
+    '        if ($null -ne $wb -and $null -ne $wb.EstimatedChargeRemaining) {',
+    '          $pInt = [int]$wb.EstimatedChargeRemaining',
+    '          if ($pInt -ge 0 -and $pInt -le 100) { $pctVals += $pInt }',
+    '        }',
+    '      }',
+    '      if ($pctVals.Count -gt 0) {',
+    '        $pctSum = 0',
+    '        foreach ($pv in $pctVals) { $pctSum += $pv }',
+    '        $pct = [math]::Round($pctSum / $pctVals.Count)',
+    '      }',
+    '      $acConn = $null',
+    '      $isChg = $null',
+    '      $isDischg = $null',
+    '      $crSum = 0.0',
+    '      $hasCr = $false',
+    '      $drSum = 0.0',
+    '      $hasDr = $false',
+    '      $voltV = $null',
+    '      foreach ($bs in $bsList) {',
+    '        if ($null -eq $bs) { continue }',
+    '        if ($null -ne $bs.PowerOnline) {',
+    '          if ($null -eq $acConn) { $acConn = [bool]$bs.PowerOnline }',
+    '          elseif ([bool]$bs.PowerOnline) { $acConn = $true }',
+    '        }',
+    '        if ($null -ne $bs.Charging) {',
+    '          if ($null -eq $isChg) { $isChg = [bool]$bs.Charging }',
+    '          elseif ([bool]$bs.Charging) { $isChg = $true }',
+    '        }',
+    '        if ($null -ne $bs.Discharging) {',
+    '          if ($null -eq $isDischg) { $isDischg = [bool]$bs.Discharging }',
+    '          elseif ([bool]$bs.Discharging) { $isDischg = $true }',
+    '        }',
+    '        if ($bs.Charging -ne $false -and $null -ne $bs.ChargeRate) {',
+    '          $cr = [double]$bs.ChargeRate',
+    '          if ($cr -gt 0 -and $cr -lt 500000) { $crSum += $cr; $hasCr = $true }',
+    '        }',
+    '        if ($bs.Discharging -ne $false -and $null -ne $bs.DischargeRate) {',
+    '          $dr = [double]$bs.DischargeRate',
+    '          if ($dr -gt 0 -and $dr -lt 500000) { $drSum += $dr; $hasDr = $true }',
+    '        }',
+    '        if ($null -eq $voltV -and $null -ne $bs.Voltage) {',
+    '          $mv = [double]$bs.Voltage',
+    '          if ($mv -gt 0 -and $mv -lt 100000) { $voltV = [math]::Round($mv / 1000.0, 2) }',
+    '        }',
+    '      }',
+    '      $crW = if ($hasCr) { [math]::Round($crSum / 1000.0, 1) } else { $null }',
+    '      $drW = if ($hasDr) { [math]::Round($drSum / 1000.0, 1) } else { $null }',
+    '      if ($null -eq $acConn -and $wbList.Count -gt 0) {',
+    '        foreach ($wb in $wbList) {',
+    '          if ($null -ne $wb -and $null -ne $wb.BatteryStatus) {',
+    '            $st = [int]$wb.BatteryStatus',
+    '            $wbAc = (@(2, 6, 7, 8, 9) -contains $st)',
+    '            if ($null -eq $acConn -or $wbAc) { $acConn = $wbAc }',
+    '            $wbChg = (@(6, 7, 8, 9) -contains $st)',
+    '            if ($null -eq $isChg -or $wbChg) { $isChg = $wbChg }',
+    '          }',
+    '        }',
+    '      }',
+    '      $pDraw = if ($null -ne $crW) { $crW } elseif ($null -ne $drW) { $drW } else { $null }',
+    '      $batSnap = @{',
+    '        hasBattery = $hasBat;',
+    '        batteryPercent = $pct;',
+    '        acConnected = if ($null -ne $acConn) { $acConn } else { -not $hasBat };',
+    '        isCharging = if ($null -ne $isChg) { $isChg } else { $false };',
+    '        isDischarging = if ($null -ne $isDischg) { $isDischg } else { $false };',
+    '        chargeRateW = $crW;',
+    '        dischargeRateW = $drW;',
+    '        powerDrawW = $pDraw;',
+    '        voltageV = $voltV',
+    '      }',
+    '    } catch {}',
+    '  }',
+    '',
+    '  $payload = @{',
+    '    seq = ($tick + 1);',
+    '    batSeq = $batSeq;',
+    '    cpuTemp = $cpuTemp;',
+    '    cpuPowerW = $cpuPowerW;',
+    '    lhmGpuTemps = $lhmGpuTemps;',
+    '    lhmGpuPowers = $lhmGpuPowers;',
+    '    pdhAdapters = $pdhAdapters;',
+    '    battery = $batSnap',
+    '  }',
+    '  if ($tick -eq 0) { $payload.dxgiAdapters = $dxgiAdapters }',
+    '  [Console]::Out.WriteLine(($payload | ConvertTo-Json -Depth 4 -Compress))',
+    '  [Console]::Out.Flush()',
+    '  $tick++',
+    '  $sleepMs = [math]::Max(200, 1950 - [int]$sw.ElapsedMilliseconds)',
+    '  Start-Sleep -Milliseconds $sleepMs',
+    '}',
+    '}'
+  ].join('\r\n');
 }
 
-let cachedPdhGpuLoad = null;
-let lastPdhGpuPollAt = 0;
-let pdhGpuPollInFlight = null;
+function handleTelemetryWorkerLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed[0] !== '{') return;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object') return;
+    if (parsed.dxgiAdapters && typeof parsed.dxgiAdapters === 'object') {
+      const nextMap = {};
+      for (const [luid, info] of Object.entries(parsed.dxgiAdapters)) {
+        if (!info || typeof info !== 'object') continue;
+        const name = String(info.name || '');
+        const software = Boolean(info.software) || gpuLogic.isSoftwareRenderer(name);
+        nextMap[luid.toLowerCase()] = {
+          name,
+          software,
+          isDiscrete: !software && gpuLogic.isDiscreteGpu(name)
+        };
+      }
+      if (Object.keys(nextMap).length > 0) {
+        cachedDxgiMap = nextMap;
+      }
+    }
+    const rawAdapters = Array.isArray(parsed.pdhAdapters)
+      ? parsed.pdhAdapters
+      : (parsed.pdhAdapters && typeof parsed.pdhAdapters === 'object' ? [parsed.pdhAdapters] : []);
+    const pdhAdapters = rawAdapters
+      .filter(a => a && typeof a === 'object' && typeof a.luid === 'string')
+      .map(a => ({
+        luid: a.luid.toLowerCase(),
+        load: Math.max(0, Math.min(100, Math.round(Number(a.load) || 0))),
+        dedicatedMB: (typeof a.dedicatedMB === 'number' && Number.isFinite(a.dedicatedMB)) ? a.dedicatedMB : null
+      }));
 
-async function getWindowsGpuUtilizationThrottled(minIntervalMs = 2500) {
+    const rawLhmTemps = Array.isArray(parsed.lhmGpuTemps)
+      ? parsed.lhmGpuTemps
+      : (parsed.lhmGpuTemps && typeof parsed.lhmGpuTemps === 'object' ? [parsed.lhmGpuTemps] : []);
+    const lhmGpuTemps = rawLhmTemps
+      .filter(t => t && typeof t === 'object' && typeof t.name === 'string' && typeof t.tempC === 'number' && Number.isFinite(t.tempC))
+      .map(t => ({ name: t.name, tempC: Math.round(t.tempC) }));
+
+    const rawLhmPowers = Array.isArray(parsed.lhmGpuPowers)
+      ? parsed.lhmGpuPowers
+      : (parsed.lhmGpuPowers && typeof parsed.lhmGpuPowers === 'object' ? [parsed.lhmGpuPowers] : []);
+    const lhmGpuPowers = rawLhmPowers
+      .filter(p => p && typeof p === 'object' && typeof p.name === 'string' && typeof p.powerW === 'number' && Number.isFinite(p.powerW) && p.powerW > 0 && p.powerW < 1000)
+      .map(p => ({ name: p.name, powerW: Number(p.powerW.toFixed(1)) }));
+
+    psTelemetrySnapshot = {
+      seq: (typeof parsed.seq === 'number' && Number.isFinite(parsed.seq)) ? parsed.seq : null,
+      batSeq: (typeof parsed.batSeq === 'number' && Number.isFinite(parsed.batSeq)) ? parsed.batSeq : null,
+      cpuTemp: (typeof parsed.cpuTemp === 'number' && Number.isFinite(parsed.cpuTemp) && parsed.cpuTemp >= 15 && parsed.cpuTemp <= 115)
+        ? Math.round(parsed.cpuTemp)
+        : null,
+      cpuPowerW: (typeof parsed.cpuPowerW === 'number' && Number.isFinite(parsed.cpuPowerW) && parsed.cpuPowerW > 0 && parsed.cpuPowerW < 500)
+        ? Number(parsed.cpuPowerW.toFixed(1))
+        : null,
+      lhmGpuTemps,
+      lhmGpuPowers,
+      pdhAdapters,
+      battery: (parsed.battery && typeof parsed.battery === 'object') ? parsed.battery : null,
+      updatedAt: Date.now()
+    };
+  } catch (_) {}
+}
+
+function ensureTelemetryWorker() {
+  if (os.platform() !== 'win32') return;
+  if (psTelemetryProc && psTelemetryProc.exitCode === null && !psTelemetryProc.killed) return;
+
+  psTelemetryManuallyStopped = false;
+  if (psTelemetryRestartTimer) {
+    clearTimeout(psTelemetryRestartTimer);
+    psTelemetryRestartTimer = null;
+  }
+
+  let child;
+  try {
+    child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
+    );
+  } catch (_) {
+    return;
+  }
+
+  psTelemetryProc = child;
+  psTelemetryStdoutBuf = '';
+
+  child.stdin?.on('error', () => {});
+  child.stdout?.on('error', () => {});
+  child.stderr?.on('error', () => {});
+
+  if (child.stdout) {
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      psTelemetryStdoutBuf += chunk;
+      if (psTelemetryStdoutBuf.length > 262144) {
+        psTelemetryStdoutBuf = psTelemetryStdoutBuf.slice(-65536);
+      }
+      const lines = psTelemetryStdoutBuf.split(/\r?\n/);
+      psTelemetryStdoutBuf = lines.pop() || '';
+      for (const line of lines) {
+        handleTelemetryWorkerLine(line);
+      }
+    });
+  }
+
+  if (child.stderr) {
+    child.stderr.on('data', () => {});
+  }
+
+  child.on('error', () => {
+    if (psTelemetryProc === child) psTelemetryProc = null;
+  });
+
+  child.on('exit', () => {
+    if (psTelemetryProc === child) psTelemetryProc = null;
+    if (psTelemetryManuallyStopped) return;
+    // Bounded crash auto-restart: max 3 restarts per 60s window
+    const now = Date.now();
+    psTelemetryRestartTimestamps = psTelemetryRestartTimestamps.filter(ts => now - ts < 60000);
+    if (psTelemetryRestartTimestamps.length < 3) {
+      psTelemetryRestartTimestamps.push(now);
+      psTelemetryRestartTimer = setTimeout(() => {
+        psTelemetryRestartTimer = null;
+        if (!psTelemetryManuallyStopped) ensureTelemetryWorker();
+      }, 2000);
+      if (typeof psTelemetryRestartTimer.unref === 'function') psTelemetryRestartTimer.unref();
+    } else {
+      psTelemetrySnapshot = null;
+    }
+  });
+
+  try {
+    child.stdin.write(buildPersistentWinTelemetryScript() + '\r\n\r\n');
+    child.stdin.end();
+  } catch (_) {}
+}
+
+function stopTelemetryWorker() {
+  psTelemetryManuallyStopped = true;
+  if (psTelemetryRestartTimer) {
+    clearTimeout(psTelemetryRestartTimer);
+    psTelemetryRestartTimer = null;
+  }
+  if (psTelemetryProc) {
+    const proc = psTelemetryProc;
+    psTelemetryProc = null;
+    try { proc.stdin?.destroy(); } catch (_) {}
+    try { proc.stdout?.destroy(); } catch (_) {}
+    try { proc.stderr?.destroy(); } catch (_) {}
+    try { proc.kill('SIGTERM'); } catch (_) {}
+  }
+  psTelemetryStdoutBuf = '';
+  psTelemetrySnapshot = null;
+}
+
+// Lightweight zero-process CPU utilization delta via native os.cpus()
+let prevCpuTimes = null;
+function getNativeCpuLoadPercent() {
+  const cpus = os.cpus();
+  if (!Array.isArray(cpus) || cpus.length === 0) return null;
+  let idle = 0;
+  let total = 0;
+  for (const c of cpus) {
+    const t = c.times;
+    idle += t.idle;
+    total += t.user + t.nice + t.sys + t.irq + t.idle;
+  }
+  if (!prevCpuTimes) {
+    prevCpuTimes = { idle, total };
+    return null;
+  }
+  const dIdle = idle - prevCpuTimes.idle;
+  const dTotal = total - prevCpuTimes.total;
+  prevCpuTimes = { idle, total };
+  if (dTotal <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((1 - dIdle / dTotal) * 100)));
+}
+
+// One-shot CIM/PDH GPU utilization for runFullScan (uses Task Manager max-engine per-LUID formula)
+async function getWindowsGpuUtilization() {
   if (os.platform() !== 'win32') return null;
-  const now = Date.now();
-  if (now - lastPdhGpuPollAt < minIntervalMs) {
-    return cachedPdhGpuLoad;
+  if (psTelemetrySnapshot && Array.isArray(psTelemetrySnapshot.pdhAdapters) && psTelemetrySnapshot.pdhAdapters.length > 0) {
+    const adapters = psTelemetrySnapshot.pdhAdapters;
+    const total = Math.max(...adapters.map(a => a.load));
+    return { total, adapters };
   }
-  if (!pdhGpuPollInFlight) {
-    pdhGpuPollInFlight = getWindowsGpuUtilization()
-      .then((val) => {
-        if (val !== null) cachedPdhGpuLoad = val;
-        lastPdhGpuPollAt = Date.now();
-        return cachedPdhGpuLoad;
-      })
-      .catch(() => cachedPdhGpuLoad)
-      .finally(() => {
-        pdhGpuPollInFlight = null;
-      });
+  const psMaxEng = [
+    "$rows=@(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction SilentlyContinue);",
+    "$g=@{};",
+    "if($rows.Count -gt 0){",
+    "  foreach($c in $rows){",
+    "    $inst=[string]$c.Name;",
+    "    $lm=[regex]::Match($inst,'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+');",
+    "    $lk=if($lm.Success){$lm.Value.ToLowerInvariant()}else{'default'};",
+    "    $em=[regex]::Match($inst,'engtype_(.+)$');",
+    "    $ek=if($em.Success){$em.Groups[1].Value.ToLowerInvariant()}else{'default'};",
+    "    if(-not $g.ContainsKey($lk)){$g[$lk]=@{}};",
+    "    $g[$lk][$ek]=([double]$g[$lk][$ek])+[double]$c.UtilizationPercentage;",
+    "  }",
+    "} else {",
+    "  $s=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples;",
+    "  if($s){ foreach($c in $s){",
+    "    $inst=[string]$c.InstanceName;",
+    "    $lm=[regex]::Match($inst,'luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+');",
+    "    $lk=if($lm.Success){$lm.Value.ToLowerInvariant()}else{'default'};",
+    "    $em=[regex]::Match($inst,'engtype_(.+)$');",
+    "    $ek=if($em.Success){$em.Groups[1].Value.ToLowerInvariant()}else{'default'};",
+    "    if(-not $g.ContainsKey($lk)){$g[$lk]=@{}};",
+    "    $g[$lk][$ek]=([double]$g[$lk][$ek])+[double]$c.CookedValue;",
+    "  }}",
+    "};",
+    "if($g.Count -gt 0){ $g.GetEnumerator() | ForEach-Object {",
+    "  $mx=0.0; foreach($v in $_.Value.Values){if($v -gt $mx){$mx=$v}};",
+    "  \"$($_.Key)=$([math]::Round($mx,1))\"",
+    "}}"
+  ].join(' ');
+  const out = await runPs(psMaxEng, 4000);
+  if (!out) return null;
+  const adapters = [];
+  let maxVal = 0;
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.trim().match(/^([^=]+)=([0-9.]+)$/);
+    if (m) {
+      const v = Math.max(0, Math.min(100, Math.round(Number.parseFloat(m[2]))));
+      if (Number.isFinite(v)) {
+        adapters.push({ luid: m[1].toLowerCase(), load: v });
+        if (v > maxVal) maxVal = v;
+      }
+    }
   }
-  return pdhGpuPollInFlight;
+  if (!adapters.length) return null;
+  return { total: maxVal, adapters };
 }
 
 async function getWindowsNvmeHealth() {
@@ -136,7 +857,7 @@ async function getWindowsNvmeHealth() {
     "  }",
     "} | ConvertTo-Json -Compress"
   ].join(' ');
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 6000);
+  const out = await runPs(ps, 6000);
   if (!out) return [];
   try {
     const parsed = JSON.parse(out);
@@ -172,7 +893,7 @@ async function getWindowsBiosInfo() {
     "  } | ConvertTo-Json -Compress",
     "}"
   ].join(' ');
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 5000);
+  const out = await runPs(ps, 5000);
   if (!out) return null;
   try {
     const parsed = JSON.parse(out);
@@ -198,7 +919,7 @@ async function getWindowsGpuErrorCodes() {
     "  }) | ConvertTo-Json -Compress",
     "}"
   ].join(' ');
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 5000);
+  const out = await runPs(ps, 5000);
   if (!out) return [];
   try {
     const parsed = JSON.parse(out);
@@ -214,6 +935,9 @@ async function getWindowsGpuErrorCodes() {
 
 async function getWindowsCpuTempFallback() {
   if (os.platform() !== 'win32') return null;
+  if (psTelemetrySnapshot && typeof psTelemetrySnapshot.cpuTemp === 'number') {
+    return psTelemetrySnapshot.cpuTemp;
+  }
   const ps = [
     "$t = $null;",
     "foreach ($ns in @('root\\LibreHardwareMonitor', 'root\\OpenHardwareMonitor')) {",
@@ -228,17 +952,28 @@ async function getWindowsCpuTempFallback() {
     "}",
     "if ($null -ne $t) { Write-Output $t }"
   ].join(' ');
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
+  const out = await runPs(ps, 4000);
   const val = Number.parseInt(out, 10);
   if (Number.isFinite(val) && val >= 15 && val <= 115) return val;
   return null;
 }
 
 async function getWindowsBatteryPower() {
-  const empty = { chargeRateW: null, dischargeRateW: null, powerDrawW: null, voltageV: null };
+  const empty = { chargeRateW: null, dischargeRateW: null, powerDrawW: null, voltageV: null, acConnected: null, isCharging: null };
   if (os.platform() !== 'win32') return empty;
-  const ps = "Get-CimInstance -Namespace 'root\\wmi' -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1 ChargeRate, DischargeRate, Voltage | ConvertTo-Json -Compress";
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
+  if (psTelemetrySnapshot && psTelemetrySnapshot.battery) {
+    const b = psTelemetrySnapshot.battery;
+    return {
+      chargeRateW: b.chargeRateW ?? null,
+      dischargeRateW: b.dischargeRateW ?? null,
+      powerDrawW: b.powerDrawW ?? null,
+      voltageV: b.voltageV ?? null,
+      acConnected: typeof b.acConnected === 'boolean' ? b.acConnected : null,
+      isCharging: typeof b.isCharging === 'boolean' ? b.isCharging : null
+    };
+  }
+  const ps = "Get-CimInstance -Namespace 'root\\wmi' -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object -First 1 PowerOnline, Charging, Discharging, ChargeRate, DischargeRate, Voltage | ConvertTo-Json -Compress";
+  const out = await runPs(ps, 4000);
   if (!out) return empty;
   try {
     const parsed = JSON.parse(out);
@@ -249,7 +984,9 @@ async function getWindowsBatteryPower() {
     const dischargeRateW = Number.isFinite(dr) && dr > 0 && dr < 500000 ? Number((dr / 1000).toFixed(1)) : null;
     const voltageV = Number.isFinite(mv) && mv > 0 && mv < 100000 ? Number((mv / 1000).toFixed(2)) : null;
     const powerDrawW = chargeRateW ?? dischargeRateW ?? null;
-    return { chargeRateW, dischargeRateW, powerDrawW, voltageV };
+    const acConnected = typeof parsed?.PowerOnline === 'boolean' ? parsed.PowerOnline : null;
+    const isCharging = typeof parsed?.Charging === 'boolean' ? parsed.Charging : null;
+    return { chargeRateW, dischargeRateW, powerDrawW, voltageV, acConnected, isCharging };
   } catch (_) {
     return empty;
   }
@@ -257,6 +994,9 @@ async function getWindowsBatteryPower() {
 
 async function getWindowsCpuPowerW() {
   if (os.platform() !== 'win32') return null;
+  if (psTelemetrySnapshot && typeof psTelemetrySnapshot.cpuPowerW === 'number') {
+    return psTelemetrySnapshot.cpuPowerW;
+  }
   const ps = [
     "$p = $null;",
     "foreach ($ns in @('root\\LibreHardwareMonitor', 'root\\OpenHardwareMonitor')) {",
@@ -267,7 +1007,7 @@ async function getWindowsCpuPowerW() {
     "}",
     "if ($null -ne $p) { Write-Output $p }"
   ].join(' ');
-  const out = await runCmd(`powershell -NoProfile -Command "${ps}"`, 4000);
+  const out = await runPs(ps, 4000);
   const val = Number.parseFloat(out);
   if (Number.isFinite(val) && val > 0 && val < 500) return Number(val.toFixed(1));
   return null;
@@ -361,9 +1101,21 @@ function calculateOverallScore(
       : (typeof cpuHeat?.peakTempC === 'number' ? cpuHeat.peakTempC : data.cpu?.temperature);
     const clockDropPct = typeof cpuHeat?.clockDropPct === 'number' ? cpuHeat.clockDropPct : 0;
 
-    if (typeof sustainedTemp === 'number' && sustainedTemp > 0) {
-      if (sustainedTemp >= 95) {
-        deductions.push({ label: `Sustained ${sustainedTemp}°C (≥95°C)`, points: 30 });
+    // Thermal Shutdown, Preventive Auto-Stop, and Sustained Temp tiers are mutually exclusive (no -80 double deduction)
+    if (cpuHeat?.thermalShutdown) {
+      deductions.push({ label: 'Thermal Shutdown', points: 50 });
+      cap = Math.min(cap ?? 100, 40);
+      addGlobalCap(50, 'CPU Thermal Shutdown', 'CPU အပူလွန်ပိတ်သွား');
+    } else if (cpuHeat?.thermalAutoStop) {
+      const tempNote = (typeof sustainedTemp === 'number' && sustainedTemp > 0) ? ` (${sustainedTemp}°C)` : '';
+      deductions.push({ label: `Thermal Kill-Switch Auto-Stop${tempNote}`, points: 50 });
+      cap = Math.min(cap ?? 100, 40);
+    } else if (typeof sustainedTemp === 'number' && sustainedTemp > 0) {
+      if (sustainedTemp >= 98) {
+        deductions.push({ label: `Sustained ${sustainedTemp}°C (≥98°C)`, points: 50 });
+        cap = Math.min(cap ?? 100, 40);
+      } else if (sustainedTemp >= 95) {
+        deductions.push({ label: `Sustained ${sustainedTemp}°C (95–97°C)`, points: 30 });
         cap = Math.min(cap ?? 100, 65);
       } else if (sustainedTemp >= 90) {
         deductions.push({ label: `Sustained ${sustainedTemp}°C (90–94°C)`, points: 15 });
@@ -383,17 +1135,13 @@ function calculateOverallScore(
       deductions.push({ label: `Clock drop ${clockDropPct}% (10–20%)`, points: 10 });
     }
 
-    if (cpuHeat?.thermalShutdown) {
-      deductions.push({ label: 'Thermal Shutdown', points: 50 });
-      cap = Math.min(cap ?? 100, 40);
-      addGlobalCap(50, 'CPU Thermal Shutdown', 'CPU အပူလွန်ပိတ်သွား');
-    } else if (cpuHeat?.crash || cpuHeat?.wheaError) {
+    if (cpuHeat?.crash || cpuHeat?.wheaError) {
       deductions.push({ label: 'WHEA / Stress Crash', points: 70 });
       cap = Math.min(cap ?? 100, 20);
-    } else if (cpuHeat?.status === 'fail' && deductions.length === 0) {
+    } else if (!cpuHeat?.thermalShutdown && !cpuHeat?.thermalAutoStop && cpuHeat?.status === 'fail' && deductions.length === 0) {
       deductions.push({ label: 'CPU Overheating / Failed', points: 35 });
       cap = Math.min(cap ?? 100, 65);
-    } else if (cpuHeat?.status === 'warn' && deductions.length === 0) {
+    } else if (!cpuHeat?.thermalShutdown && !cpuHeat?.thermalAutoStop && cpuHeat?.status === 'warn' && deductions.length === 0) {
       deductions.push({ label: 'CPU Warm / Throttling', points: 15 });
       cap = Math.min(cap ?? 100, 85);
     }
@@ -593,37 +1341,32 @@ function calculateOverallScore(
   // =========================================================================
   {
     const controllers = data.graphics?.controllers || [];
-    const isDiscrete = (c) => /nvidia|geforce|rtx|gtx|quadro|tesla|titan|radeon\s*rx|radeon\s*pro|firepro|arc\s*[a-z]\d|arc\s*pro/i.test(`${c.vendor || ''} ${c.model || ''}`);
-    const hasDgpu = controllers.some(isDiscrete);
-    const hasIgpu = controllers.some(c => !isDiscrete(c));
-    const isDualGpu = controllers.length >= 2 && hasDgpu && hasIgpu;
+    const dgpuList = data.graphics?.dgpu || [];
+    const isDualGpu = gpuLogic.hasDualGpuControllers(controllers, dgpuList);
 
-    const scoreGpuSlot = (slot) => {
-      if (!slot) return null;
-      if (typeof slot.score === 'number') {
-        return {
-          score: Math.max(0, Math.min(100, Math.round(slot.score))),
-          status: slot.status || (slot.score >= 80 ? 'pass' : slot.score >= 55 ? 'warn' : 'fail'),
-          detail: slot.detail || `Score ${slot.score}/100`,
-          deductions: Array.isArray(slot.deductions) ? slot.deductions : [],
-          cap: typeof slot.cap === 'number' ? slot.cap : null,
-          flags: slot.flags || {}
-        };
-      }
-      const fallbackScore = slot.status === 'fail' ? 20 : slot.status === 'warn' ? 65 : 100;
-      return {
-        score: fallbackScore,
-        status: slot.status || 'pass',
-        detail: slot.detail || `GPU ${(slot.status || 'pass').toUpperCase()}`,
-        deductions: [],
-        cap: null,
-        flags: slot.flags || {}
-      };
-    };
-
-    const igpuRes = scoreGpuSlot(stressResults.gpuIgpu);
-    const dgpuRes = scoreGpuSlot(stressResults.gpuDgpu);
-    const singleRes = scoreGpuSlot(stressResults.gpuStress);
+    const igpuTasks = [
+      stressResults.gpuIgpu,
+      stressResults.gpuCombinedIgpu,
+      stressResults.gpuComputeIgpu,
+      stressResults.gpuTransferIgpu,
+      stressResults.gpuRenderIgpu,
+      stressResults.gpuRepeatIgpu
+    ];
+    const dgpuTasks = [
+      stressResults.gpuDgpu,
+      stressResults.gpuCombinedDgpu,
+      stressResults.gpuComputeDgpu,
+      stressResults.gpuTransferDgpu,
+      stressResults.gpuRenderDgpu,
+      stressResults.gpuRepeatDgpu
+    ];
+    const igpuRes = typeof gpuLogic.mergeGpuTaskResultsList === 'function'
+      ? gpuLogic.mergeGpuTaskResultsList(igpuTasks)
+      : igpuTasks.reduce((acc, item) => gpuLogic.mergeGpuTaskResults(acc, item), null);
+    const dgpuRes = typeof gpuLogic.mergeGpuTaskResultsList === 'function'
+      ? gpuLogic.mergeGpuTaskResultsList(dgpuTasks)
+      : dgpuTasks.reduce((acc, item) => gpuLogic.mergeGpuTaskResults(acc, item), null);
+    const singleRes = gpuLogic.mergeGpuTaskResults(stressResults.gpuStress, null);
 
     let gpuScore = 100;
     let gpuStatus = 'pass';
@@ -635,6 +1378,8 @@ function calculateOverallScore(
       if (!res?.flags) return;
       if (res.flags.hardCrash) {
         addGlobalCap(40, 'GPU Hard Freeze / BSOD', 'GPU Crash/Freeze ဖြစ်');
+      } else if (res.flags.computeError) {
+        addGlobalCap(50, 'GPU Compute Verification Error', 'GPU Compute တွက်ချက်မှု Error တွေ့ရှိ');
       } else if (res.flags.artifacts || res.flags.vramFail || res.flags.code43Fallback) {
         addGlobalCap(50, 'GPU Artifacts / Dead dGPU', 'GPU Artifact သို့မဟုတ် dGPU ပျက်');
       }
@@ -662,12 +1407,12 @@ function calculateOverallScore(
       gpuScore = dgpuRes.score;
       gpuStatus = dgpuRes.status;
       gpuDetail = dgpuRes.detail;
-      gpuDeductions = dgpuRes.deductions;
+      gpuDeductions = [...dgpuRes.deductions];
       gpuCap = dgpuRes.cap;
       checkGpuGlobalCaps(dgpuRes);
     } else if (igpuRes) {
       gpuScore = igpuRes.score;
-      gpuDeductions = igpuRes.deductions;
+      gpuDeductions = [...igpuRes.deductions];
       gpuCap = igpuRes.cap;
       if (isDualGpu) {
         gpuScore = Math.min(gpuScore, 80);
@@ -683,7 +1428,7 @@ function calculateOverallScore(
       gpuScore = singleRes.score;
       gpuStatus = singleRes.status;
       gpuDetail = singleRes.detail;
-      gpuDeductions = singleRes.deductions;
+      gpuDeductions = [...singleRes.deductions];
       gpuCap = singleRes.cap;
       checkGpuGlobalCaps(singleRes);
     }
@@ -697,35 +1442,67 @@ function calculateOverallScore(
     const failedVram = vramEntries.find(e => e.item.status === 'fail');
     const warnVram = vramEntries.find(e => e.item.status === 'warn');
     if (failedVram) {
+      gpuDeductions.push({
+        label: failedVram.item.detail || `${failedVram.label} Verification Failed`,
+        points: 70
+      });
       gpuScore = Math.min(Math.max(0, gpuScore - 70), 20);
       gpuCap = Math.min(gpuCap ?? 100, 20);
       gpuStatus = 'fail';
       gpuDetail = failedVram.item.detail || `${failedVram.label} Verification Failed`;
       addGlobalCap(50, 'GPU VRAM Failure', 'GPU VRAM Error တွေ့ရှိ');
     } else if (warnVram) {
+      gpuDeductions.push({
+        label: warnVram.item.detail || `${warnVram.label} Partial Allocation`,
+        points: 15
+      });
       gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
       gpuCap = Math.min(gpuCap ?? 100, 85);
       if (gpuStatus === 'pass') gpuStatus = 'warn';
       gpuDetail = `${gpuDetail} • ${warnVram.label} Partial`;
     }
 
-    // Pre-Flight: Windows ConfigManagerErrorCode (Code 43 = dead/faulty GPU silicon or VBIOS)
+    // Pre-Flight Precedence: Code 43 (-75/25, Global <=50) -> Code 22 (-15/85) -> Other errorCode > 0 (-15/85) -> Basic Display Adapter (-15/85, even alongside iGPU)
     const code43Gpu = controllers.find(c => Number(c.errorCode) === 43);
-    const otherErrGpu = !code43Gpu && controllers.find(c => Number(c.errorCode) > 0);
+    const code22Gpu = !code43Gpu && controllers.find(c => Number(c.errorCode) === 22);
+    const otherErrGpu = !code43Gpu && !code22Gpu && controllers.find(c => Number(c.errorCode) > 0);
+    const basicAdapterGpu = !code43Gpu && !code22Gpu && !otherErrGpu && controllers.find(c => gpuLogic.isBasicDisplayAdapter(c));
+
     if (code43Gpu) {
       gpuDeductions.push({ label: `Windows Code 43 (${code43Gpu.model || 'GPU'})`, points: 75 });
-      gpuScore = Math.min(gpuScore, 25);
+      gpuScore = Math.min(Math.max(0, gpuScore - 75), 25);
       gpuCap = Math.min(gpuCap ?? 100, 25);
       gpuStatus = 'fail';
       gpuDetail = `Windows Code 43 Fault (${code43Gpu.model || 'GPU'})`;
       addGlobalCap(50, 'GPU Hardware Fault (Windows Code 43)', 'GPU Code 43 Error တွေ့ရှိ');
+    } else if (code22Gpu) {
+      gpuDeductions.push({
+        label: `GPU Disabled in Device Manager (Code 22: ${code22Gpu.model || 'GPU'}) — Enable & test to rule out hidden Code 43`,
+        points: 15
+      });
+      gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
+      gpuCap = Math.min(gpuCap ?? 100, 85);
+      if (gpuStatus === 'pass') gpuStatus = 'warn';
+      gpuDetail = `${gpuDetail} • GPU Disabled (Code 22)`;
     } else if (otherErrGpu) {
       gpuDeductions.push({ label: `GPU Device Error Code ${otherErrGpu.errorCode}`, points: 15 });
       gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
       gpuCap = Math.min(gpuCap ?? 100, 85);
       if (gpuStatus === 'pass') gpuStatus = 'warn';
       gpuDetail = `${gpuDetail} • Device Error Code ${otherErrGpu.errorCode}`;
+    } else if (basicAdapterGpu) {
+      gpuDeductions.push({
+        label: 'Microsoft Basic Display Adapter — Missing GPU Driver / Possible Hidden Code 43',
+        points: 15
+      });
+      gpuScore = Math.min(Math.max(0, gpuScore - 15), 85);
+      gpuCap = Math.min(gpuCap ?? 100, 85);
+      if (gpuStatus === 'pass') gpuStatus = 'warn';
+      gpuDetail = `${gpuDetail} • Basic Display Adapter (Missing Driver)`;
     }
+
+    if (gpuScore < 55) gpuStatus = 'fail';
+    else if (gpuScore < 80 && gpuStatus === 'pass') gpuStatus = 'warn';
 
     addCategory('gpu', 15, gpuScore, gpuStatus, gpuDetail, { deductions: gpuDeductions, cap: gpuCap, isDualGpu });
   }
@@ -749,6 +1526,7 @@ function calculateOverallScore(
       cap = 15;
       addCategory('battery', 15, 15, 'fail', 'Battery Missing', { deductions, cap });
     } else if (data.battery && data.battery.hasBattery) {
+      const hasAcDrain = stressResults.acDrain?.status === 'warn' || stressResults.acDrain?.status === 'fail';
       if (typeof data.battery.healthPercent === 'number') {
         const health = data.battery.healthPercent;
         if (health < 30) {
@@ -767,7 +1545,6 @@ function calculateOverallScore(
         if (typeof data.battery.cycleCount === 'number' && data.battery.cycleCount > 600) {
           deductions.push({ label: `High Cycles (${data.battery.cycleCount})`, points: 5 });
         }
-        const hasAcDrain = stressResults.acDrain?.status === 'warn' || stressResults.acDrain?.status === 'fail';
         if (hasAcDrain) {
           deductions.push({ label: 'AC Power Drain (Undersized Charger)', points: 15 });
           cap = Math.min(cap ?? 100, 85);
@@ -776,6 +1553,14 @@ function calculateOverallScore(
         const batStatus = batScore >= 80 ? 'pass' : batScore >= 55 ? 'warn' : 'fail';
         const batDetail = hasAcDrain ? `${health}% Health • AC Power Drain` : `${health}% Health`;
         addCategory('battery', 15, batScore, batStatus, batDetail, { deductions, cap });
+      } else if (hasAcDrain) {
+        deductions.push({ label: 'AC Power Drain (Undersized Charger)', points: 15 });
+        cap = Math.min(cap ?? 100, 85);
+        const batScore = applyDeductionScore(deductions, cap);
+        const batDetail = stressResults.acDrain?.detail
+          ? `Sensor N/A • ${stressResults.acDrain.detail}`
+          : 'Sensor N/A • AC Power Drain';
+        addCategory('battery', 15, batScore, 'warn', batDetail, { deductions, cap });
       } else {
         addCategory('battery', 15, null, 'na', 'Unknown (Sensor N/A)');
       }
@@ -1004,7 +1789,7 @@ async function runFullScan() {
     si.usb().catch(() => []),
     si.osInfo().catch(() => ({})),
     getSecurityAndLocks(),
-    getNvidiaDgpuTelemetry(),
+    getNvidiaDgpuTelemetry({ ignoreStressPause: true }),
     getWindowsNvmeHealth(),
     getWindowsBiosInfo(),
     getWindowsBatteryPower(),
@@ -1029,16 +1814,33 @@ async function runFullScan() {
   const resolvedSystemSerial = cleanStr(system.serial) || cleanStr(winBios?.serial) || 'N/A';
 
   const totalMemGB = (mem.total || os.totalmem()) / (1024 ** 3);
-  const isDiscreteGpu = (g) => {
-    const m = `${g.vendor || ''} ${g.model || ''}`.toLowerCase();
-    if (/nvidia|geforce|rtx|gtx|quadro|tesla|radeon\s+rx|radeon\s+pro|arc\s+[ab]\d/.test(m)) return true;
-    return (g.vram || 0) >= 3072;
-  };
   const matchGpuErrorCode = (model) => {
     if (!Array.isArray(winGpuErrors) || !winGpuErrors.length) return 0;
-    const target = (model || '').toLowerCase();
-    const hit = winGpuErrors.find(e => e.name && (e.name.toLowerCase() === target || e.name.toLowerCase().includes(target) || target.includes(e.name.toLowerCase())));
+    const target = (model || '').trim().toLowerCase();
+    if (!target) return 0;
+    const exact = winGpuErrors.find(e => e.name && e.name.trim().toLowerCase() === target);
+    if (exact) return exact.errorCode;
+    const hit = winGpuErrors.find(e => {
+      if (!e.name) return false;
+      const en = e.name.trim().toLowerCase();
+      return en && (en.includes(target) || target.includes(en));
+    });
     return hit ? hit.errorCode : 0;
+  };
+
+  const resolvedControllers = (graphics.controllers || []).map(g => ({
+    model: g.model || 'Unknown GPU',
+    vendor: g.vendor || '',
+    vramMB: g.vram || 0,
+    sharedVramGB: gpuLogic.isDiscreteGpu(g) ? null : Math.round((totalMemGB / 2) * 10) / 10,
+    errorCode: matchGpuErrorCode(g.model)
+  }));
+
+  const hwCtrls = resolvedControllers.filter(c => !gpuLogic.isSoftwareRenderer(`${c.vendor} ${c.model}`));
+  lastScanTopology = {
+    hasDgpu: dgpu.length > 0 || hwCtrls.some(c => gpuLogic.isDiscreteGpu(c)),
+    hasIgpu: hwCtrls.some(c => !gpuLogic.isDiscreteGpu(c)),
+    isDualGpu: gpuLogic.hasDualGpuControllers(resolvedControllers, dgpu)
   };
 
   const scanData = {
@@ -1083,8 +1885,8 @@ async function runFullScan() {
     battery: {
       hasBattery: Boolean(battery.hasBattery),
       percent: battery.percent ?? null,
-      isCharging: Boolean(battery.isCharging),
-      acConnected: Boolean(battery.acConnected),
+      isCharging: typeof batPower.isCharging === 'boolean' ? batPower.isCharging : Boolean(battery.isCharging),
+      acConnected: typeof batPower.acConnected === 'boolean' ? batPower.acConnected : Boolean(battery.acConnected),
       cycleCount: battery.cycleCount ?? null,
       designedCapacity: designCap || null,
       maxCapacity: maxCap || null,
@@ -1097,13 +1899,7 @@ async function runFullScan() {
       timeRemaining: battery.timeRemaining || null
     },
     graphics: {
-      controllers: (graphics.controllers || []).map(g => ({
-        model: g.model || 'Unknown GPU',
-        vendor: g.vendor || '',
-        vramMB: g.vram || 0,
-        sharedVramGB: isDiscreteGpu(g) ? null : Math.round((totalMemGB / 2) * 10) / 10,
-        errorCode: matchGpuErrorCode(g.model)
-      })),
+      controllers: resolvedControllers,
       dgpu,
       gpuUtilizationPercent,
       displays: (graphics.displays || []).map(d => ({
@@ -1153,132 +1949,468 @@ async function runFullScan() {
   return scanData;
 }
 
-let activeThermalWorkers = [];
-let thermalStressState = { running: false, startedAt: 0, durationSec: 0, peakTempC: null, threads: 0 };
+let activeThermalChild = null;
+let activeFallbackWorkers = [];
+let thermalStopTimer = null;
+let thermalRunId = 0;
+let thermalStressState = { running: false, startedAt: 0, durationSec: 0, peakTempC: null, threads: 0, lowPriority: false };
+
+const FALLBACK_BURN_WORKER_CODE = `
+  'use strict';
+  const { workerData } = require('worker_threads');
+  const buf = new Float64Array(16384);
+  for (let i = 0; i < buf.length; i++) {
+    buf[i] = (i + 1) * 0.0001234567;
+  }
+  let acc = 1.000001 + (workerData.threadIndex || 0) * 0.001;
+  let idx = (workerData.threadIndex || 0) * 137;
+
+  function stepBlock() {
+    const len = buf.length;
+    for (let i = 0; i < 4096; i++) {
+      const p = (idx + i) & (len - 1);
+      const v = buf[p];
+      acc = Math.sqrt(acc * 1.0000001 + v * v + 1.23456789) * 0.999999 + v * 0.125;
+      buf[p] = acc - Math.floor(acc);
+    }
+    idx = (idx + 4096) & (len - 1);
+    if (!Number.isFinite(acc) || acc > 1e6) acc = 1.000001;
+  }
+
+  if (workerData.paced) {
+    function burnCycle() {
+      const end = Date.now() + 50;
+      while (Date.now() < end) {
+        stepBlock();
+      }
+      setTimeout(burnCycle, 2);
+    }
+    const staggerMs = (workerData.threadIndex || 0) * 10;
+    if (staggerMs > 0) setTimeout(burnCycle, staggerMs);
+    else burnCycle();
+  } else {
+    while (true) {
+      stepBlock();
+    }
+  }
+`;
+
+function startInProcessThermalFallback(runId, threads, paced) {
+  if (thermalRunId !== runId || !thermalStressState.running || activeFallbackWorkers.length > 0) return;
+  for (let i = 0; i < threads; i++) {
+    try {
+      const w = new Worker(FALLBACK_BURN_WORKER_CODE, {
+        eval: true,
+        workerData: { paced, threadIndex: i }
+      });
+      w.on('error', () => {});
+      activeFallbackWorkers.push(w);
+    } catch (_) {}
+  }
+}
 
 function stopCpuThermalStress() {
-  for (const w of activeThermalWorkers) {
-    try { w.terminate(); } catch (_) {}
+  thermalRunId++;
+  if (thermalStopTimer) {
+    clearTimeout(thermalStopTimer);
+    thermalStopTimer = null;
   }
-  activeThermalWorkers = [];
+  if (activeFallbackWorkers.length > 0) {
+    const workersToStop = activeFallbackWorkers;
+    activeFallbackWorkers = [];
+    for (const w of workersToStop) {
+      try { w.terminate().catch(() => {}); } catch (_) {}
+    }
+  }
+  if (activeThermalChild) {
+    const child = activeThermalChild;
+    activeThermalChild = null;
+    try {
+      if (child.connected) {
+        child.send({ type: 'stop' });
+      }
+    } catch (_) {}
+    try {
+      child.kill('SIGTERM');
+    } catch (_) {}
+    const killFailsafe = setTimeout(() => {
+      try {
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill('SIGKILL');
+        }
+      } catch (_) {}
+    }, 600);
+    if (typeof killFailsafe.unref === 'function') killFailsafe.unref();
+  }
   thermalStressState.running = false;
   return { ...thermalStressState };
 }
 
 function startCpuThermalStress(durationSec = 30, reserveThreads = 0) {
   stopCpuThermalStress();
-  const safeDur = Math.min(Math.max(Number(durationSec) || 30, 5), 300);
+  const runId = ++thermalRunId;
+  const safeDur = Math.min(Math.max(Number(durationSec) || 30, 5), 1800);
   const safeReserve = Math.max(0, Math.floor(Number(reserveThreads) || 0));
-  const threads = Math.max(1, Math.min(os.cpus().length || 1, 128) - safeReserve);
-  const workerCode = safeReserve > 0
-    ? `
-      function burnCycle() {
-        const end = Date.now() + 16;
-        let x = 0;
-        while (Date.now() < end) {
-          for (let i = 0; i < 50000; i++) x += Math.sqrt(i * 1.234567);
-        }
-        setTimeout(burnCycle, 4);
-      }
-      burnCycle();
-    `
-    : `
-      while (true) {
-        let x = 0;
-        for (let i = 0; i < 500000; i++) x += Math.sqrt(i * 1.234567);
-      }
-    `;
+  const logicalCores = Math.max(1, os.cpus().length || 1);
+  const threads = Math.max(1, logicalCores - safeReserve);
+  const lowPriority = safeReserve > 0;
+  const paced = lowPriority && logicalCores <= 2;
+
+  const workerScript = path.join(__dirname, 'cpu-stress-worker.js');
+  const configPayload = JSON.stringify({
+    threads,
+    paced,
+    lowPriority,
+    durationSec: safeDur
+  });
+
   thermalStressState = {
     running: true,
     startedAt: Date.now(),
     durationSec: safeDur,
     peakTempC: null,
-    threads
+    threads,
+    lowPriority
   };
-  for (let i = 0; i < threads; i++) {
-    const w = new Worker(workerCode, { eval: true });
-    activeThermalWorkers.push(w);
+
+  const childEnv = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: '1',
+    FLAMELION_STRESS_CONFIG: configPayload
+  };
+  delete childEnv.ELECTRON_NO_ASAR;
+
+  let childStarted = false;
+  let child = null;
+  try {
+    child = fork(workerScript, [configPayload], {
+      env: childEnv,
+      execArgv: [],
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc']
+    });
+  } catch (_) {
+    child = null;
   }
-  setTimeout(() => {
-    if (thermalStressState.running && Date.now() - thermalStressState.startedAt >= safeDur * 1000 - 200) {
+
+  if (!child) {
+    startInProcessThermalFallback(runId, threads, paced);
+  } else {
+    activeThermalChild = child;
+
+    child.on('message', (msg) => {
+      if (msg && msg.type === 'started') {
+        childStarted = true;
+      }
+    });
+
+    child.on('exit', (code) => {
+      if (activeThermalChild === child) {
+        activeThermalChild = null;
+      }
+      if (thermalRunId === runId && thermalStressState.running) {
+        if (code !== 0 && !childStarted) {
+          startInProcessThermalFallback(runId, threads, paced);
+          return;
+        }
+        thermalStressState.running = false;
+        if (thermalStopTimer) {
+          clearTimeout(thermalStopTimer);
+          thermalStopTimer = null;
+        }
+      }
+    });
+
+    child.on('error', () => {
+      if (activeThermalChild === child) {
+        activeThermalChild = null;
+      }
+      if (thermalRunId === runId && thermalStressState.running) {
+        startInProcessThermalFallback(runId, threads, paced);
+      } else if (thermalRunId === runId) {
+        if (thermalStopTimer) {
+          clearTimeout(thermalStopTimer);
+          thermalStopTimer = null;
+        }
+        thermalStressState.running = false;
+      }
+    });
+  }
+
+  thermalStopTimer = setTimeout(() => {
+    if (thermalRunId === runId && thermalStressState.running) {
       stopCpuThermalStress();
     }
   }, safeDur * 1000);
+  if (typeof thermalStopTimer.unref === 'function') thermalStopTimer.unref();
+
   return { ...thermalStressState };
 }
 
+function attributeWindowsPdhGpuLoads(pdhAdapters, primaryDgpu) {
+  let gpuLoad = primaryDgpu?.utilizationPercent ?? null;
+  let gpuLoadSource = gpuLoad !== null ? 'nvidia-smi' : null;
+  let igpuLoad = null;
+  let igpuLoadSource = null;
+
+  if (!Array.isArray(pdhAdapters) || pdhAdapters.length === 0) {
+    return { gpuLoad, gpuLoadSource, igpuLoad, igpuLoadSource };
+  }
+
+  // Filter out software adapters identified by DXGI
+  const hwAdapters = pdhAdapters.filter(a => {
+    const info = cachedDxgiMap[a.luid];
+    return !(info && info.software);
+  });
+  if (hwAdapters.length === 0) {
+    return { gpuLoad, gpuLoadSource, igpuLoad, igpuLoadSource };
+  }
+
+  // Primary: Boot-cached static DXGI AdapterLuid -> discrete/integrated map
+  const dxgiMatched = hwAdapters.filter(a => Boolean(cachedDxgiMap[a.luid]));
+  if (dxgiMatched.length > 0) {
+    const dgpuAdapters = dxgiMatched.filter(a => cachedDxgiMap[a.luid].isDiscrete);
+    const igpuAdapters = dxgiMatched.filter(a => !cachedDxgiMap[a.luid].isDiscrete);
+
+    if (dgpuAdapters.length > 0 && !knownDgpuLuid) {
+      knownDgpuLuid = dgpuAdapters[0].luid;
+    }
+    if (igpuAdapters.length > 0) {
+      igpuLoad = Math.max(...igpuAdapters.map(a => a.load));
+      igpuLoadSource = 'Win PDH (DXGI)';
+    }
+    if (gpuLoad === null && dgpuAdapters.length > 0) {
+      gpuLoad = Math.max(...dgpuAdapters.map(a => a.load));
+      gpuLoadSource = 'Win PDH (DXGI)';
+    }
+    return { gpuLoad, gpuLoadSource, igpuLoad, igpuLoadSource };
+  }
+
+  // Fallback (WDAC / AppLocker blocked DXGI Add-Type):
+  // 1. Learn knownDgpuLuid ONLY when nvidia-smi is active (>=15%) with >=2 adapters and clear load separation
+  if (primaryDgpu && typeof primaryDgpu.utilizationPercent === 'number' && primaryDgpu.utilizationPercent >= 15 && hwAdapters.length >= 2) {
+    const diffs = hwAdapters
+      .map(a => ({ luid: a.luid, diff: Math.abs(a.load - primaryDgpu.utilizationPercent) }))
+      .sort((a, b) => a.diff - b.diff);
+    const minDiff = diffs[0].diff;
+    const secondDiff = diffs[1].diff;
+    if (minDiff <= 20 && (secondDiff - minDiff) >= 15) {
+      knownDgpuLuid = diffs[0].luid;
+    }
+  }
+
+  // 2. Attribute via cached knownDgpuLuid if present
+  if (knownDgpuLuid && hwAdapters.some(a => a.luid === knownDgpuLuid)) {
+    const dgpuEntry = hwAdapters.find(a => a.luid === knownDgpuLuid);
+    const otherEntries = hwAdapters.filter(a => a.luid !== knownDgpuLuid);
+    if (gpuLoad === null && dgpuEntry) {
+      gpuLoad = dgpuEntry.load;
+      gpuLoadSource = 'Win PDH';
+    }
+    if (otherEntries.length > 0) {
+      igpuLoad = Math.max(...otherEntries.map(a => a.load));
+      igpuLoadSource = 'Win PDH';
+    }
+    return { gpuLoad, gpuLoadSource, igpuLoad, igpuLoadSource };
+  }
+
+  // 3. While gpuStressState.active, attribute highest-load LUID to active slot and remaining to inactive slot
+  if (gpuStressState.active) {
+    const sorted = [...hwAdapters].sort((a, b) => b.load - a.load);
+    const topLoad = sorted[0].load;
+    const otherLoad = sorted.length > 1 ? Math.max(...sorted.slice(1).map(a => a.load)) : null;
+    if (gpuStressState.isDiscrete) {
+      if (gpuLoad === null) {
+        gpuLoad = topLoad;
+        gpuLoadSource = 'Win PDH';
+      }
+      if (otherLoad !== null) {
+        igpuLoad = otherLoad;
+        igpuLoadSource = 'Win PDH';
+      }
+    } else {
+      igpuLoad = topLoad;
+      igpuLoadSource = 'Win PDH';
+      if (gpuLoad === null && otherLoad !== null) {
+        gpuLoad = otherLoad;
+        gpuLoadSource = 'Win PDH';
+      }
+    }
+    return { gpuLoad, gpuLoadSource, igpuLoad, igpuLoadSource };
+  }
+
+  // 4. Idle fallback without DXGI/knownDgpuLuid: never assign identical total to both slots
+  if (gpuLoad !== null) {
+    if (hwAdapters.length >= 2) {
+      let dgpuIdx = 0;
+      let minDiff = Infinity;
+      hwAdapters.forEach((a, idx) => {
+        const diff = Math.abs(a.load - gpuLoad);
+        if (diff < minDiff) {
+          minDiff = diff;
+          dgpuIdx = idx;
+        }
+      });
+      const others = hwAdapters.filter((_, idx) => idx !== dgpuIdx);
+      if (others.length > 0) {
+        igpuLoad = Math.max(...others.map(a => a.load));
+        igpuLoadSource = 'Win PDH';
+      }
+    } else if (hwAdapters.length === 1 && gpuLoad <= 5 && lastScanTopology.hasIgpu) {
+      igpuLoad = hwAdapters[0].load;
+      igpuLoadSource = 'Win PDH';
+    }
+  } else if (hwAdapters.length === 1) {
+    if (lastScanTopology.hasDgpu && !lastScanTopology.hasIgpu) {
+      gpuLoad = hwAdapters[0].load;
+      gpuLoadSource = 'Win PDH';
+    } else {
+      igpuLoad = hwAdapters[0].load;
+      igpuLoadSource = 'Win PDH';
+    }
+  } else {
+    const sortedByMem = [...hwAdapters].sort((a, b) => (b.dedicatedMB || 0) - (a.dedicatedMB || 0));
+    gpuLoad = sortedByMem[0].load;
+    gpuLoadSource = 'Win PDH';
+    igpuLoad = Math.max(...sortedByMem.slice(1).map(a => a.load));
+    igpuLoadSource = 'Win PDH';
+  }
+
+  return { gpuLoad, gpuLoadSource, igpuLoad, igpuLoadSource };
+}
+
 async function getLiveTelemetry() {
-  const [cpuLoad, cpuTemp, mem, battery, dgpu, batPower, cpuPowerW] = await Promise.all([
-    si.currentLoad().catch(() => ({})),
-    si.cpuTemperature().catch(() => ({})),
-    si.mem().catch(() => ({})),
-    si.battery().catch(() => ({})),
-    getNvidiaDgpuTelemetry().catch(() => []),
-    getWindowsBatteryPower().catch(() => ({ chargeRateW: null, dischargeRateW: null, powerDrawW: null, voltageV: null })),
-    getWindowsCpuPowerW().catch(() => null)
-  ]);
-  const mainCpuTemp = cpuTemp.main > 0
-    ? Math.round(cpuTemp.main)
-    : await getWindowsCpuTempFallback();
+  const isWin = os.platform() === 'win32';
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const nativeMemUsedPct = totalMem > 0 ? Math.max(0, Math.min(100, Math.round(((totalMem - freeMem) / totalMem) * 100))) : 0;
+
+  let cpuLoadVal = getNativeCpuLoadPercent();
+  let mainCpuTemp = null;
+  let cpuPowerW = null;
+  let gpuTemp = null;
+  let gpuLoad = null;
+  let gpuLoadSource = null;
+  let igpuLoad = null;
+  let igpuLoadSource = null;
+  let gpuPowerW = null;
+  let gpuPowerLimitW = null;
+  let memUsedPercent = nativeMemUsedPct;
+  let batteryPercent = null;
+  let batteryChargeRateW = null;
+  let batteryDischargeRateW = null;
+  let batteryPowerDrawW = null;
+  let acConnected = true;
+  let isCharging = false;
+  let isDischarging = false;
+  let telemetrySeq = null;
+  let batterySeq = null;
+
+  if (isWin) {
+    // Persistent single PS worker — ZERO si.cpuTemperature() / si.battery() / si.mem() calls on win32!
+    ensureTelemetryWorker();
+    const dgpu = await getNvidiaDgpuTelemetry().catch(() => []);
+    const primaryDgpu = dgpu && dgpu.length ? dgpu[0] : null;
+    const snap = (psTelemetrySnapshot && (Date.now() - psTelemetrySnapshot.updatedAt <= 10000))
+      ? psTelemetrySnapshot
+      : null;
+
+    if (cpuLoadVal === null) {
+      cpuLoadVal = 0;
+    }
+
+    telemetrySeq = snap?.seq ?? null;
+    batterySeq = snap?.batSeq ?? null;
+    mainCpuTemp = snap?.cpuTemp ?? null;
+    cpuPowerW = snap?.cpuPowerW ?? null;
+
+    // LHM/OHM dGPU temp & power isolation: only accept hardware matching canonical isDiscreteGpu()
+    let lhmDiscreteTemp = null;
+    if (snap && Array.isArray(snap.lhmGpuTemps)) {
+      const discreteHit = snap.lhmGpuTemps.find(
+        e => e && !gpuLogic.isSoftwareRenderer(e.name) && gpuLogic.isDiscreteGpu(e.name)
+      );
+      if (discreteHit) lhmDiscreteTemp = discreteHit.tempC;
+    }
+
+    let lhmDiscretePowerW = null;
+    if (snap && Array.isArray(snap.lhmGpuPowers)) {
+      const discretePowerHit = snap.lhmGpuPowers.find(
+        e => e && !gpuLogic.isSoftwareRenderer(e.name) && gpuLogic.isDiscreteGpu(e.name)
+      );
+      if (discretePowerHit) lhmDiscretePowerW = discretePowerHit.powerW;
+    }
+
+    gpuTemp = primaryDgpu?.tempC ?? lhmDiscreteTemp ?? null;
+    gpuPowerW = primaryDgpu?.powerDrawW ?? lhmDiscretePowerW ?? null;
+    gpuPowerLimitW = primaryDgpu?.powerLimitW ?? null;
+
+    const loads = attributeWindowsPdhGpuLoads(snap?.pdhAdapters || [], primaryDgpu);
+    gpuLoad = loads.gpuLoad;
+    gpuLoadSource = loads.gpuLoadSource;
+    igpuLoad = loads.igpuLoad;
+    igpuLoadSource = loads.igpuLoadSource;
+
+    const bat = snap?.battery || null;
+    if (bat) {
+      batteryPercent = typeof bat.batteryPercent === 'number' ? bat.batteryPercent : null;
+      batteryChargeRateW = typeof bat.chargeRateW === 'number' ? bat.chargeRateW : null;
+      batteryDischargeRateW = typeof bat.dischargeRateW === 'number' ? bat.dischargeRateW : null;
+      batteryPowerDrawW = typeof bat.powerDrawW === 'number' ? bat.powerDrawW : null;
+      acConnected = typeof bat.acConnected === 'boolean' ? bat.acConnected : !bat.hasBattery;
+      isCharging = Boolean(bat.isCharging);
+      isDischarging = typeof bat.isDischarging === 'boolean' ? bat.isDischarging : (!isCharging && !acConnected);
+    }
+  } else {
+    const [cpuLoadSi, cpuTempSi, batterySi, dgpu] = await Promise.all([
+      cpuLoadVal === null ? si.currentLoad().catch(() => ({})) : Promise.resolve(null),
+      si.cpuTemperature().catch(() => ({})),
+      si.battery().catch(() => ({})),
+      getNvidiaDgpuTelemetry().catch(() => [])
+    ]);
+    if (cpuLoadVal === null) {
+      cpuLoadVal = Math.round(cpuLoadSi?.currentLoad || 0);
+    }
+    mainCpuTemp = cpuTempSi.main > 0 ? Math.round(cpuTempSi.main) : null;
+    const primaryDgpu = dgpu && dgpu.length ? dgpu[0] : null;
+    gpuTemp = primaryDgpu?.tempC ?? null;
+    gpuLoad = primaryDgpu?.utilizationPercent ?? null;
+    gpuLoadSource = gpuLoad !== null ? 'nvidia-smi' : null;
+    gpuPowerW = primaryDgpu?.powerDrawW ?? null;
+    gpuPowerLimitW = primaryDgpu?.powerLimitW ?? null;
+    batteryPercent = batterySi?.percent ?? null;
+    acConnected = Boolean(batterySi?.acConnected ?? !batterySi?.hasBattery);
+    isCharging = Boolean(batterySi?.isCharging);
+    isDischarging = !isCharging && !acConnected;
+  }
+
   if (thermalStressState.running && mainCpuTemp !== null) {
     if (thermalStressState.peakTempC === null || mainCpuTemp > thermalStressState.peakTempC) {
       thermalStressState.peakTempC = mainCpuTemp;
     }
   }
-  const primaryDgpu = dgpu && dgpu.length ? dgpu[0] : null;
-  let gpuLoad = primaryDgpu?.utilizationPercent ?? null;
-  let gpuLoadSource = gpuLoad !== null ? 'nvidia-smi' : null;
-  let igpuLoad = null;
-  let igpuLoadSource = null;
-  if (os.platform() === 'win32') {
-    const pdhData = await getWindowsGpuUtilizationThrottled().catch(() => null);
-    if (pdhData !== null) {
-      const adapters = Array.isArray(pdhData.adapters) ? pdhData.adapters : [];
-      let resolvedIgpuLoad = pdhData.total;
-      if (gpuLoad !== null && adapters.length >= 2) {
-        // Match the adapter closest to nvidia-smi dGPU load and pick the highest remaining adapter as iGPU
-        let dgpuIdx = 0;
-        let minDiff = Infinity;
-        adapters.forEach((a, idx) => {
-          const diff = Math.abs(a.load - gpuLoad);
-          if (diff < minDiff) {
-            minDiff = diff;
-            dgpuIdx = idx;
-          }
-        });
-        const otherAdapters = adapters.filter((_, idx) => idx !== dgpuIdx);
-        resolvedIgpuLoad = otherAdapters.length
-          ? Math.max(...otherAdapters.map(a => a.load))
-          : Math.max(0, pdhData.total - gpuLoad);
-      } else if (gpuLoad !== null && gpuLoad > 5 && adapters.length === 1) {
-        resolvedIgpuLoad = Math.max(0, pdhData.total - gpuLoad);
-      }
-      igpuLoad = Math.max(0, Math.min(100, Math.round(resolvedIgpuLoad)));
-      igpuLoadSource = 'Win PDH';
-      if (gpuLoad === null) {
-        gpuLoad = pdhData.total;
-        gpuLoadSource = 'Win PDH';
-      }
-    }
-  }
+
   return {
-    cpuLoad: Math.round(cpuLoad.currentLoad || 0),
+    cpuLoad: Math.max(0, Math.min(100, Math.round(cpuLoadVal || 0))),
     cpuTemp: mainCpuTemp,
     cpuPowerW,
-    gpuTemp: primaryDgpu?.tempC ?? null,
+    gpuTemp,
     gpuLoad,
     gpuLoadSource,
     igpuLoad,
     igpuLoadSource,
-    gpuPowerW: primaryDgpu?.powerDrawW ?? null,
-    gpuPowerLimitW: primaryDgpu?.powerLimitW ?? null,
-    memUsedPercent: mem.total ? Math.round((mem.active / mem.total) * 100) : 0,
-    batteryPercent: battery.percent ?? null,
-    batteryChargeRateW: batPower.chargeRateW,
-    batteryDischargeRateW: batPower.dischargeRateW,
-    batteryPowerDrawW: batPower.powerDrawW,
-    acConnected: Boolean(battery.acConnected),
-    isCharging: Boolean(battery.isCharging),
+    gpuPowerW,
+    gpuPowerLimitW,
+    memUsedPercent,
+    batteryPercent,
+    batteryChargeRateW,
+    batteryDischargeRateW,
+    batteryPowerDrawW,
+    acConnected,
+    isCharging,
+    isDischarging,
+    telemetrySeq,
+    batterySeq,
     cpuStress: {
       running: thermalStressState.running,
       elapsedSec: thermalStressState.running ? Math.floor((Date.now() - thermalStressState.startedAt) / 1000) : 0,
@@ -1374,8 +2506,8 @@ async function runCpuStress() {
   const scSec = Math.max((performance.now() - scStart) / 1000, 0.01);
   const singleCoreKOps = Math.round(scOps / scSec / 1000);
 
-  // 2. Multi-Core (2s using worker_threads)
-  const threadsUsed = Math.max(1, Math.min(os.cpus().length, 128));
+  // 2. Multi-Core (2s using worker_threads — unbounded logical cores per Golden Rule)
+  const threadsUsed = Math.max(1, os.cpus().length || 1);
   const workerCode = `
     const { parentPort, workerData } = require('worker_threads');
     const t0 = performance.now();
@@ -1413,7 +2545,13 @@ async function runCpuStress() {
 
   const mcSec = Math.max((performance.now() - mcStart) / 1000, 0.01);
   const multiCoreKOps = Math.round(totalMcOps / mcSec / 1000);
-  const temp = await si.cpuTemperature().catch(() => ({}));
+  let tempAfterC = null;
+  if (os.platform() === 'win32' && psTelemetrySnapshot && typeof psTelemetrySnapshot.cpuTemp === 'number') {
+    tempAfterC = psTelemetrySnapshot.cpuTemp;
+  } else {
+    const temp = await si.cpuTemperature().catch(() => ({}));
+    tempAfterC = temp.main > 0 ? Math.round(temp.main) : null;
+  }
   const rating = multiCoreKOps >= 60000 ? 'Excellent' : multiCoreKOps >= 25000 ? 'Good' : 'Moderate';
 
   return {
@@ -1423,7 +2561,7 @@ async function runCpuStress() {
     multiCoreKOps,
     kOpsPerSec: multiCoreKOps,
     threadsUsed,
-    tempAfterC: temp.main > 0 ? Math.round(temp.main) : null,
+    tempAfterC,
     rating
   };
 }
@@ -1625,6 +2763,9 @@ module.exports = {
   runCpuStress,
   startCpuThermalStress,
   stopCpuThermalStress,
+  setGpuStressState,
+  getGpuStressState,
+  stopTelemetryWorker,
   calculateOverallScore,
   isKnownStorageBrand
 };

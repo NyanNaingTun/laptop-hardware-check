@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { calculateOverallScore } = require('../server/hardware');
 const { startServer } = require('../server/index');
+const gpuLogic = require('../public/gpu-logic');
 
 let passed = 0;
 let failed = 0;
@@ -449,8 +450,1213 @@ function postJson(port, path, body) {
     assert.deepStrictEqual(rReset.body.boardResults, {});
   });
 
-  srv.server.close();
+  await srv.close();
   try { fs.rmSync(tmpSessionDir, { recursive: true, force: true }); } catch (_) {}
+
+  console.log('\n=== 4. Unit Tests: gpu-logic.js Classification, Slots & Formatting ===');
+
+  test('isDiscreteGpu: NVIDIA vendor-only, legacy mobile AMD & Intel Arc discrete return true', () => {
+    const discreteCases = [
+      ['NVIDIA', 'MX450'],
+      ['NVIDIA', 'T1000'],
+      ['NVIDIA Corporation', 'RTX A2000 Laptop GPU'],
+      ['AMD', 'Radeon 530'],
+      ['AMD', 'Radeon 535'],
+      ['AMD', 'Radeon 540X'],
+      ['AMD', 'Radeon R7 M445'],
+      ['AMD', 'Radeon HD 8670M'],
+      ['Intel', 'Intel Arc A30M Graphics'],
+      ['Intel', 'Intel Arc A370M Graphics'],
+      ['Intel', 'Intel Arc B50'],
+      ['Intel', 'Intel Arc B580 Graphics'],
+      ['Intel', 'Intel Arc Pro A60M']
+    ];
+    for (const [vendor, model] of discreteCases) {
+      assert.strictEqual(gpuLogic.isDiscreteGpu(vendor, model), true, `Expected discrete=true for "${vendor} ${model}"`);
+      assert.strictEqual(gpuLogic.isDiscreteGpu({ vendor, model }), true, `Expected discrete=true for object "${vendor} ${model}"`);
+    }
+  });
+
+  test('isDiscreteGpu: normalizes Windows (TM)/(R) trademarks and excludes Ryzen APU RX Vega 3-11 while keeping Vega 56/64', () => {
+    const mustBeTrue = [
+      'AMD Radeon(TM) RX 7600S',
+      'AMD Radeon(TM) Pro W6600M',
+      'AMD Radeon(TM) 530',
+      'Intel(R) Arc(TM) A370M Graphics',
+      'Intel(R) Arc(TM) A30M',
+      'AMD Radeon RX Vega 56',
+      'AMD Radeon(TM) RX Vega 64'
+    ];
+    for (const name of mustBeTrue) {
+      assert.strictEqual(gpuLogic.isDiscreteGpu(name), true, `Expected discrete=true for "${name}"`);
+    }
+    const mustBeFalse = [
+      'AMD Radeon RX Vega 8',
+      'AMD Radeon(TM) RX Vega 10',
+      'AMD Radeon(TM) Vega 3 Graphics',
+      'AMD Radeon RX Vega 11'
+    ];
+    for (const name of mustBeFalse) {
+      assert.strictEqual(gpuLogic.isDiscreteGpu(name), false, `Expected discrete=false for APU "${name}"`);
+    }
+  });
+
+  test('isDiscreteGpu: modern high-UMA APUs, Intel integrated & software renderers return false (Golden Rule: zero VRAM cutoff)', () => {
+    const integratedAndSw = [
+      { vendor: 'AMD', model: 'AMD Radeon 780M Graphics', vramMB: 4096 },
+      { vendor: 'AMD', model: 'AMD Radeon 890M Graphics', vramMB: 8192 },
+      { vendor: 'AMD', model: 'AMD Radeon 8060S Graphics', vramMB: 16384 },
+      { vendor: 'AMD', model: 'AMD Radeon Vega 8 Graphics', vramMB: 4096 },
+      { vendor: 'AMD', model: 'AMD Radeon 610M', vramMB: 2048 },
+      { vendor: 'Intel', model: 'Intel UHD Graphics 600', vramMB: 128 },
+      { vendor: 'Intel', model: 'Intel(R) Iris(R) Xe Graphics', vramMB: 4096 },
+      { vendor: 'Intel', model: 'Intel(R) Arc(TM) Graphics', vramMB: 4096 },
+      { vendor: 'Intel', model: 'Intel(R) Arc(TM) 140V GPU', vramMB: 8192 },
+      { vendor: 'Intel', model: 'Intel(R) Arc(TM) 140T GPU', vramMB: 8192 },
+      { vendor: 'Google', model: 'Google SwiftShader', vramMB: 4096 },
+      { vendor: 'Microsoft', model: 'Microsoft Basic Render Driver', vramMB: 0 },
+      { vendor: 'Mesa', model: 'llvmpipe (LLVM 17.0.6, 256 bits)', vramMB: 0 },
+      { vendor: 'Microsoft', model: 'Standard VGA Graphics Adapter', vramMB: 0 }
+    ];
+    for (const ctrl of integratedAndSw) {
+      assert.strictEqual(gpuLogic.isDiscreteGpu(ctrl), false, `Expected discrete=false for "${ctrl.model}" (even with vramMB=${ctrl.vramMB})`);
+    }
+  });
+
+  test('isSoftwareRenderer and isBasicDisplayAdapter detect software fallbacks accurately', () => {
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'), true);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('llvmpipe (LLVM 15.0.7, 256 bits)'), true);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('Software Renderer'), true);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('Standard VGA Graphics Adapter'), true);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('Microsoft Basic Render Driver'), true);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('NVIDIA GeForce RTX 4060 Laptop GPU'), false);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer('Intel(R) Iris(R) Xe Graphics'), false);
+    assert.strictEqual(gpuLogic.isSoftwareRenderer(null), false);
+
+    assert.strictEqual(gpuLogic.isBasicDisplayAdapter('Microsoft Basic Display Adapter'), true);
+    assert.strictEqual(gpuLogic.isBasicDisplayAdapter({ vendor: 'Microsoft', model: 'Standard VGA Graphics Adapter' }), true);
+    assert.strictEqual(gpuLogic.isBasicDisplayAdapter('Google SwiftShader'), false);
+    assert.strictEqual(gpuLogic.isBasicDisplayAdapter('Intel UHD Graphics 600'), false);
+  });
+
+  test('hasDualGpuControllers handles Dual-GPU, Single-dGPU MUX, Single-iGPU & iGPU+Software correctly', () => {
+    // Dual-GPU Optimus
+    assert.strictEqual(gpuLogic.hasDualGpuControllers([
+      { vendor: 'Intel', model: 'Intel(R) Iris(R) Xe Graphics' },
+      { vendor: 'NVIDIA', model: 'MX450' }
+    ]), true);
+    // Dual-GPU AMD Hybrid
+    assert.strictEqual(gpuLogic.hasDualGpuControllers([
+      { vendor: 'AMD', model: 'AMD Radeon(TM) 780M Graphics' },
+      { vendor: 'AMD', model: 'AMD Radeon(TM) RX 7600S' }
+    ]), true);
+    // Dual-GPU Intel Arc
+    assert.strictEqual(gpuLogic.hasDualGpuControllers([
+      { vendor: 'Intel', model: 'Intel(R) UHD Graphics' },
+      { vendor: 'Intel', model: 'Intel(R) Arc(TM) A370M Graphics' }
+    ]), true);
+    // Single-dGPU MUX / Desktop
+    assert.strictEqual(gpuLogic.hasDualGpuControllers([
+      { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 4060 Laptop GPU' }
+    ], [{ name: 'NVIDIA GeForce RTX 4060 Laptop GPU' }]), false);
+    // Single-iGPU
+    assert.strictEqual(gpuLogic.hasDualGpuControllers([
+      { vendor: 'Intel', model: 'Intel UHD Graphics 600' }
+    ]), false);
+    // iGPU + Software Adapter (Basic Display Adapter / SwiftShader)
+    assert.strictEqual(gpuLogic.hasDualGpuControllers([
+      { vendor: 'Intel', model: 'Intel UHD Graphics 620' },
+      { vendor: 'Microsoft', model: 'Microsoft Basic Display Adapter' }
+    ]), false);
+  });
+
+  test('getSlotKeys isolates Dual-GPU igpu/dgpu slots and maps Single-GPU canonically to igpu with full clearKeys', () => {
+    const dualDgpu = gpuLogic.getSlotKeys('dgpu', true);
+    assert.strictEqual(dualDgpu.panelSlot, 'dgpu');
+    assert.strictEqual(dualDgpu.stressKey, 'gpuDgpu');
+    assert.strictEqual(dualDgpu.combinedKey, 'gpuCombinedDgpu');
+    assert.strictEqual(dualDgpu.vramKey, 'gpuVramDgpu');
+    assert.deepStrictEqual(dualDgpu.clearKeys, [
+      'gpuDgpu', 'gpuCombinedDgpu', 'gpuVramDgpu',
+      'gpuComputeDgpu', 'gpuTransferDgpu', 'gpuRenderDgpu', 'gpuRepeatDgpu'
+    ]);
+
+    const dualIgpu = gpuLogic.getSlotKeys('igpu', true);
+    assert.strictEqual(dualIgpu.panelSlot, 'igpu');
+    assert.strictEqual(dualIgpu.stressKey, 'gpuIgpu');
+    assert.strictEqual(dualIgpu.combinedKey, 'gpuCombinedIgpu');
+    assert.strictEqual(dualIgpu.vramKey, 'gpuVramIgpu');
+    assert.ok(dualIgpu.clearKeys.includes('gpuIgpu') && !dualIgpu.clearKeys.includes('gpuDgpu'));
+
+    const singleFromDgpu = gpuLogic.getSlotKeys('dgpu', false);
+    assert.strictEqual(singleFromDgpu.panelSlot, 'igpu');
+    assert.strictEqual(singleFromDgpu.stressKey, 'gpuIgpu');
+    assert.strictEqual(singleFromDgpu.combinedKey, 'gpuCombinedIgpu');
+    assert.strictEqual(singleFromDgpu.vramKey, 'gpuVramIgpu');
+    for (const k of ['gpuIgpu', 'gpuCombinedIgpu', 'gpuVramIgpu', 'gpuDgpu', 'gpuCombinedDgpu', 'gpuVramDgpu', 'gpuStress', 'gpuVram', 'acDrain']) {
+      assert.ok(singleFromDgpu.clearKeys.includes(k), `Expected Single-GPU clearKeys to include ${k}`);
+    }
+  });
+
+  test('formatShortRenderer strips ANGLE/D3D11/PCI-ID noise and labels software renderers cleanly', () => {
+    assert.strictEqual(gpuLogic.formatShortRenderer(null), 'WebGL GPU');
+    assert.strictEqual(gpuLogic.formatShortRenderer(''), 'WebGL GPU');
+    const cleanIntel = gpuLogic.formatShortRenderer('ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)');
+    assert.strictEqual(cleanIntel, 'Intel Iris Xe Graphics');
+    const cleanNv = gpuLogic.formatShortRenderer('ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)');
+    assert.strictEqual(cleanNv, 'NVIDIA GeForce RTX 4060 Laptop GPU');
+    const sw = gpuLogic.formatShortRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)');
+    assert.ok(sw.includes('(Software)') && /swiftshader/i.test(sw), `Expected SwiftShader (Software) label, got "${sw}"`);
+    const longName = gpuLogic.formatShortRenderer('NVIDIA GeForce RTX 9990 Super Duper Ultra Titanium Founders Workstation Edition Extreme');
+    assert.ok(longName.length <= 48 && longName.endsWith('…'), `Expected <=48 char truncated string with ellipsis, got "${longName}"`);
+  });
+
+  console.log('\n=== 5. Unit Tests: Adaptive GPU Score, Thermal Kill-Switch & Task Merge ===');
+
+  test('computeAdaptiveGpuScore: dGPU thermal curve aligns cleanly at 92°C kill threshold', () => {
+    const rCool = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 74, isIgpuSoc: false, stabilityPct: 98 });
+    assert.strictEqual(rCool.score, 100);
+    assert.strictEqual(rCool.cap, null);
+
+    const rWarm = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 84, isIgpuSoc: false, stabilityPct: 98 });
+    assert.strictEqual(rWarm.score, 95);
+    assert.strictEqual(rWarm.cap, null);
+
+    const rHot = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 88, isIgpuSoc: false, stabilityPct: 98 });
+    assert.strictEqual(rHot.score, 85);
+    assert.strictEqual(rHot.cap, 85);
+
+    const rVeryHot = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 91, isIgpuSoc: false, stabilityPct: 98 });
+    assert.strictEqual(rVeryHot.score, 65);
+    assert.strictEqual(rVeryHot.cap, 65);
+    assert.strictEqual(rVeryHot.status, 'warn');
+
+    const rKill = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 92, isIgpuSoc: false, stabilityPct: 98 });
+    assert.strictEqual(rKill.score, 40);
+    assert.strictEqual(rKill.cap, 40);
+    assert.strictEqual(rKill.status, 'fail');
+  });
+
+  test('computeAdaptiveGpuScore: iGPU/SoC thermal curve aligns at 98°C with 0 penalty at 80°C', () => {
+    const rNormal = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 80, isIgpuSoc: true, stabilityPct: 98 });
+    assert.strictEqual(rNormal.score, 100);
+    assert.strictEqual(rNormal.deductions.length, 0);
+
+    const r88 = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 88, isIgpuSoc: true, stabilityPct: 98 });
+    assert.strictEqual(r88.score, 95);
+
+    const r93 = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 93, isIgpuSoc: true, stabilityPct: 98 });
+    assert.strictEqual(r93.score, 85);
+    assert.strictEqual(r93.cap, 85);
+
+    const r97 = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 97, isIgpuSoc: true, stabilityPct: 98 });
+    assert.strictEqual(r97.score, 65);
+    assert.strictEqual(r97.cap, 65);
+
+    const r98 = gpuLogic.computeAdaptiveGpuScore({ peakTemp: 98, isIgpuSoc: true, stabilityPct: 98 });
+    assert.strictEqual(r98.score, 40);
+    assert.strictEqual(r98.cap, 40);
+    assert.strictEqual(r98.status, 'fail');
+  });
+
+  test('computeAdaptiveGpuScore: killSource="cpu" on cool 70°C dGPU incurs 0 GPU thermal deduction and flags cpuThermalStop', () => {
+    const r = gpuLogic.computeAdaptiveGpuScore({
+      peakTemp: 70,
+      isIgpuSoc: false,
+      stabilityPct: 98,
+      autoStopped: true,
+      killSource: 'cpu'
+    });
+    assert.strictEqual(r.score, 100);
+    assert.strictEqual(r.status, 'pass');
+    assert.strictEqual(r.deductions.length, 0);
+    assert.strictEqual(r.flags.cpuThermalStop, true);
+  });
+
+  test('computeAdaptiveGpuScore: stabilityPct=null guard prevents 100-null=100 coercion regression', () => {
+    const r = gpuLogic.computeAdaptiveGpuScore({
+      peakTemp: 70,
+      isIgpuSoc: false,
+      stabilityPct: null,
+      autoStopped: true,
+      killSource: 'cpu'
+    });
+    assert.strictEqual(r.score, 100);
+    assert.strictEqual(r.deductions.length, 0);
+    assert.strictEqual(r.cap, null);
+    assert.strictEqual(r.flags.cpuThermalStop, true);
+  });
+
+  test('updateThermalKillState: 2-tick debounce, reset on drop, instant ceilings & iGPU ignores dGPU temp without mutating state', () => {
+    const initial = { gpuHighTicks: 0, cpuHighTicks: 0 };
+    // 1 tick at 92°C GPU -> does not trip
+    const g1 = gpuLogic.updateThermalKillState(initial, { gpuTemp: 92, cpuTemp: 70, isDgpu: true });
+    assert.strictEqual(g1.triggered, false);
+    assert.strictEqual(g1.state.gpuHighTicks, 1);
+    assert.strictEqual(initial.gpuHighTicks, 0, 'Input state must not be mutated');
+
+    // Drop below 92°C resets counter
+    const gDrop = gpuLogic.updateThermalKillState(g1.state, { gpuTemp: 90, cpuTemp: 70, isDgpu: true });
+    assert.strictEqual(gDrop.triggered, false);
+    assert.strictEqual(gDrop.state.gpuHighTicks, 0);
+
+    // 2 consecutive ticks at 92°C -> trips
+    const g2a = gpuLogic.updateThermalKillState(gDrop.state, { gpuTemp: 92, cpuTemp: 70, isDgpu: true });
+    const g2b = gpuLogic.updateThermalKillState(g2a.state, { gpuTemp: 93, cpuTemp: 70, isDgpu: true });
+    assert.strictEqual(g2b.triggered, true);
+    assert.strictEqual(g2b.killSource, 'gpu');
+    assert.strictEqual(g2b.instant, false);
+
+    // Instant ceiling at 95°C GPU (1 tick)
+    const gInst = gpuLogic.updateThermalKillState(initial, { gpuTemp: 95, cpuTemp: 70, isDgpu: true });
+    assert.strictEqual(gInst.triggered, true);
+    assert.strictEqual(gInst.killSource, 'gpu');
+    assert.strictEqual(gInst.instant, true);
+
+    // CPU 2-tick debounce at 98°C and instant at 102°C
+    const c1 = gpuLogic.updateThermalKillState(initial, { gpuTemp: 65, cpuTemp: 98, isDgpu: true });
+    assert.strictEqual(c1.triggered, false);
+    assert.strictEqual(c1.state.cpuHighTicks, 1);
+    const c2 = gpuLogic.updateThermalKillState(c1.state, { gpuTemp: 65, cpuTemp: 99, isDgpu: true });
+    assert.strictEqual(c2.triggered, true);
+    assert.strictEqual(c2.killSource, 'cpu');
+    assert.strictEqual(c2.instant, false);
+
+    const cInst = gpuLogic.updateThermalKillState(initial, { gpuTemp: 65, cpuTemp: 102, isDgpu: true });
+    assert.strictEqual(cInst.triggered, true);
+    assert.strictEqual(cInst.killSource, 'cpu');
+    assert.strictEqual(cInst.instant, true);
+
+    // iGPU (isDgpu: false) strictly ignores gpuTemp=96°C
+    const igpuIgnore = gpuLogic.updateThermalKillState(initial, { gpuTemp: 96, cpuTemp: 78, isDgpu: false });
+    assert.strictEqual(igpuIgnore.triggered, false);
+    assert.strictEqual(igpuIgnore.state.gpuHighTicks, 0);
+  });
+
+  test('computeAdaptiveGpuScore: dropPct and tdrSpikes are evaluated independently without else-if shadowing', () => {
+    const r1 = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 98, tdrSpikes: 1 });
+    assert.strictEqual(r1.score, 100);
+
+    const r3 = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 98, tdrSpikes: 3 });
+    assert.strictEqual(r3.score, 85);
+    assert.strictEqual(r3.cap, 85);
+
+    const r5 = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 98, tdrSpikes: 5 });
+    assert.strictEqual(r5.score, 45);
+    assert.strictEqual(r5.cap, 45);
+
+    // Combined 25% drop (-25/Cap 70) + 5 spikes (-45/Cap 45) -> BOTH deductions kept (100 - 25 - 45 = 30 <= 45)
+    const rBoth = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 75, tdrSpikes: 5 });
+    assert.strictEqual(rBoth.deductions.length, 2, 'Both dropPct and tdrSpikes deductions must be present');
+    assert.strictEqual(rBoth.score, 30);
+    assert.strictEqual(rBoth.cap, 45);
+    assert.strictEqual(rBoth.status, 'fail');
+  });
+
+  test('computeAdaptiveGpuScore: contextLost, artifacts, softwareRenderer, multi-fault cap precedence & [0,100] clamp', () => {
+    const rCtx = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 98, contextLost: 1 });
+    assert.strictEqual(rCtx.score, 35);
+    assert.strictEqual(rCtx.cap, 35);
+    assert.strictEqual(rCtx.flags.contextLost, true);
+
+    const rArt = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 98, artifactsFlagged: true });
+    assert.strictEqual(rArt.score, 20);
+    assert.strictEqual(rArt.cap, 20);
+    assert.strictEqual(rArt.flags.artifacts, true);
+
+    const rSw = gpuLogic.computeAdaptiveGpuScore({ stabilityPct: 98, softwareRenderer: true });
+    assert.strictEqual(rSw.score, 25);
+    assert.strictEqual(rSw.cap, 25);
+    assert.strictEqual(rSw.flags.softwareFallback, true);
+
+    const rAll = gpuLogic.computeAdaptiveGpuScore({
+      peakTemp: 95,
+      stabilityPct: 50,
+      tdrSpikes: 6,
+      contextLost: 2,
+      artifactsFlagged: true,
+      softwareRenderer: true
+    });
+    assert.strictEqual(rAll.score, 0, 'Combined severe deductions must clamp cleanly at 0');
+    assert.strictEqual(rAll.cap, 20, 'Lowest cap (20 from artifacts) must win');
+    assert.strictEqual(rAll.status, 'fail');
+  });
+
+  test('mergeGpuTaskResults: Task 1 fail (20, artifacts) + Task 3 pass (95) preserves failure, flags & immutability', () => {
+    const t1 = {
+      status: 'fail',
+      score: 20,
+      cap: 20,
+      deductions: [{ label: 'Visual Artifacts / Glitches Flagged', points: 70 }],
+      flags: { artifacts: true },
+      peakTempC: 76,
+      detail: 'Task 1 Artifacts'
+    };
+    const t3 = {
+      status: 'pass',
+      score: 95,
+      cap: null,
+      deductions: [{ label: 'GPU Thermal 80°C (75–84°C)', points: 5 }],
+      flags: {},
+      peakTempC: 80,
+      detail: 'Task 3 Pass'
+    };
+    const t1Snap = JSON.stringify(t1);
+    const t3Snap = JSON.stringify(t3);
+
+    const merged = gpuLogic.mergeGpuTaskResults(t1, t3);
+    assert.strictEqual(merged.score, 20);
+    assert.strictEqual(merged.status, 'fail');
+    assert.strictEqual(merged.cap, 20);
+    assert.strictEqual(merged.flags.artifacts, true);
+    assert.strictEqual(merged.peakTempC, 80);
+    assert.strictEqual(merged.deductions.length, 2);
+    assert.strictEqual(JSON.stringify(t1), t1Snap, 'task1 must not be mutated');
+    assert.strictEqual(JSON.stringify(t3), t3Snap, 'task3 must not be mutated');
+  });
+
+  test('mergeGpuTaskResults: Task 1 pass (95) + Task 3 warn (68) -> 68 warn; single non-null returns clean clone', () => {
+    const t1 = { status: 'pass', score: 95, deductions: [{ label: 'Warm', points: 5 }], flags: {} };
+    const t3 = { status: 'warn', score: 68, cap: 70, deductions: [{ label: 'Drop 24%', points: 25 }], flags: {} };
+    const merged = gpuLogic.mergeGpuTaskResults(t1, t3);
+    assert.strictEqual(merged.score, 68);
+    assert.strictEqual(merged.status, 'warn');
+    assert.strictEqual(merged.cap, 70);
+
+    const single = gpuLogic.mergeGpuTaskResults(t1, null);
+    assert.strictEqual(single.score, 95);
+    assert.notStrictEqual(single.deductions, t1.deductions, 'Single-input merge must return cloned deductions array');
+    assert.strictEqual(gpuLogic.mergeGpuTaskResults(null, null), null);
+  });
+
+  test('computeAdaptiveGpuScore: peakTemp=null + autoStopped=true + killSource="gpu" scores -50 / Cap 40', () => {
+    const r = gpuLogic.computeAdaptiveGpuScore({
+      peakTemp: null,
+      isIgpuSoc: false,
+      stabilityPct: 98,
+      autoStopped: true,
+      killSource: 'gpu'
+    });
+    assert.strictEqual(r.score, 40);
+    assert.strictEqual(r.cap, 40);
+    assert.strictEqual(r.status, 'fail');
+  });
+
+  console.log('\n=== 6. Unit Tests: Adaptive Ramp, Continuous Scaling, Stability & 1% Low FPS ===');
+
+  test('factorWorkload: smooth continuity across pass boundaries (no 2x/4x cliffs) up to W_max=262144', () => {
+    const up = gpuLogic.factorWorkload(1125);
+    assert.strictEqual(up.passes, 2);
+    assert.strictEqual(up.iterations, 563);
+    assert.ok(Math.abs(up.workload - 1125) / 1125 <= 0.01, `Expected <=1% error crossing up to 2 passes, got ${up.workload}`);
+
+    const down = gpuLogic.factorWorkload(864);
+    assert.strictEqual(down.passes, 1);
+    assert.strictEqual(down.iterations, 864);
+    assert.strictEqual(down.workload, 864);
+
+    const maxW = gpuLogic.factorWorkload(999999);
+    assert.strictEqual(maxW.passes, gpuLogic.GPU_MAX_PASSES);
+    assert.strictEqual(maxW.iterations, gpuLogic.GPU_MAX_ITERATIONS);
+    assert.strictEqual(maxW.workload, 262144);
+  });
+
+  test('computeNextWorkload: outlier-clamped time-based EMA resists 600ms OS stall, steps down on sustained overload & advances lastScaleMs', () => {
+    // Single 600ms OS stall from 33ms EMA -> clampedInput=120, clampedDt=80 -> nextEma ~ 48.8ms < 55ms
+    const stall = gpuLogic.computeNextWorkload({
+      iterations: 500,
+      passes: 2,
+      emaFrameMs: 33,
+      dtMs: 600,
+      isLockedSoak: false,
+      isWarmup: false,
+      effectiveFrameMs: 600,
+      lastStepDownMs: 9900, // within 300ms cooldown so only EMA behavior is checked
+      nowMs: 10000,
+      lastScaleMs: 9800
+    });
+    assert.ok(stall.emaFrameMs < 55, `Expected clamped EMA < 55ms after single 600ms stall, got ${stall.emaFrameMs}`);
+    assert.strictEqual(stall.tdrSpike, true);
+
+    // Sustained 100ms overload pushes EMA > 55ms and steps workload down cleanly
+    let state = { iterations: 800, passes: 4, emaFrameMs: 45, lastStepDownMs: 0, lastScaleMs: 0 };
+    let steppedDown = false;
+    for (let t = 500; t <= 3000; t += 100) {
+      const next = gpuLogic.computeNextWorkload({
+        iterations: state.iterations,
+        passes: state.passes,
+        emaFrameMs: state.emaFrameMs,
+        dtMs: 100,
+        isLockedSoak: false,
+        isWarmup: false,
+        effectiveFrameMs: 100,
+        lastStepDownMs: state.lastStepDownMs,
+        nowMs: t,
+        lastScaleMs: state.lastScaleMs
+      });
+      if (next.scaled && next.workload < state.iterations * state.passes) steppedDown = true;
+      state = next;
+    }
+    assert.strictEqual(steppedDown, true, 'Expected sustained 100ms overload to step workload down');
+    assert.ok(state.workload < 3200);
+
+    // Tune tick within [22, 45]ms still advances lastScaleMs (prevents stuck isTuneTick bug)
+    const steady = gpuLogic.computeNextWorkload({
+      iterations: 500,
+      passes: 1,
+      emaFrameMs: 33,
+      dtMs: 33,
+      isLockedSoak: false,
+      isWarmup: false,
+      effectiveFrameMs: 33,
+      nowMs: 5000,
+      lastScaleMs: 4000,
+      tuneIntervalMs: 500
+    });
+    assert.strictEqual(steady.scaled, false);
+    assert.strictEqual(steady.lastScaleMs, 5000);
+  });
+
+  test('shouldLockSoak: one-way latch locks at 15s (ema>=22) or 25s cap and never unlocks', () => {
+    assert.strictEqual(gpuLogic.shouldLockSoak({ elapsedSec: 14.9, emaFrameMs: 35, soakLocked: false }), false);
+    assert.strictEqual(gpuLogic.shouldLockSoak({ elapsedSec: 15, emaFrameMs: 18, soakLocked: false }), false);
+    assert.strictEqual(gpuLogic.shouldLockSoak({ elapsedSec: 15, emaFrameMs: 22, soakLocked: false }), true);
+    assert.strictEqual(gpuLogic.shouldLockSoak({ elapsedSec: 25, emaFrameMs: 5, soakLocked: false }), true);
+    assert.strictEqual(gpuLogic.shouldLockSoak({ elapsedSec: 10, emaFrameMs: 5, soakLocked: true }), true);
+  });
+
+  test('computeNextWorkload: locked soak is strictly immutable even on 600ms freeze; warmup never scales', () => {
+    const locked = gpuLogic.computeNextWorkload({
+      iterations: 640,
+      passes: 5,
+      emaFrameMs: 33,
+      dtMs: 600,
+      isLockedSoak: true,
+      isWarmup: false,
+      effectiveFrameMs: 600,
+      lastStepDownMs: 0,
+      nowMs: 30000,
+      lastScaleMs: 15000
+    });
+    assert.strictEqual(locked.iterations, 640);
+    assert.strictEqual(locked.passes, 5);
+    assert.strictEqual(locked.scaled, false);
+    assert.strictEqual(locked.tdrSpike, true);
+
+    const warmup = gpuLogic.computeNextWorkload({
+      iterations: 8,
+      passes: 1,
+      emaFrameMs: 16,
+      dtMs: 600,
+      isLockedSoak: false,
+      isWarmup: true,
+      effectiveFrameMs: 600,
+      nowMs: 1500,
+      lastScaleMs: 0
+    });
+    assert.strictEqual(warmup.iterations, 8);
+    assert.strictEqual(warmup.passes, 1);
+    assert.strictEqual(warmup.scaled, false);
+    assert.strictEqual(warmup.tdrSpike, false);
+  });
+
+  test('computeSoakStability: <6 samples returns incomplete (never fake 100%); 35 soak samples compute exact tailAvg/baseAvg', () => {
+    const early = gpuLogic.computeSoakStability([{ workPerSec: 100 }, { workPerSec: 100 }, { workPerSec: 100 }]);
+    assert.strictEqual(early.complete, false);
+    assert.strictEqual(early.stabilityPct, null);
+    assert.strictEqual(early.sampleCount, 3);
+
+    // 35 samples: sliceLen = floor(35/4) = 8; first 8 = 1000, middle = 900, last 8 = 750 -> 75%
+    const samples = [
+      ...Array.from({ length: 8 }, () => ({ workPerSec: 1000 })),
+      ...Array.from({ length: 19 }, () => ({ workPerSec: 900 })),
+      ...Array.from({ length: 8 }, () => ({ workPerSec: 750 }))
+    ];
+    const res = gpuLogic.computeSoakStability(samples);
+    assert.strictEqual(res.complete, true);
+    assert.strictEqual(res.baseAvg, 1000);
+    assert.strictEqual(res.tailAvg, 750);
+    assert.strictEqual(res.stabilityPct, 75);
+    assert.strictEqual(res.sampleCount, 35);
+  });
+
+  test('computeOnePercentLowFps: returns null for <20 frames and computes mean of slowest 1% soak frames accurately', () => {
+    assert.strictEqual(gpuLogic.computeOnePercentLowFps([33, 33, 33]), null);
+
+    // 200 frames: 198 frames at 20ms + 2 worst (1%) frames at 40ms and 60ms -> avgWorst = 50ms -> 20 FPS
+    const frames = [...Array.from({ length: 198 }, () => 20), 40, 60];
+    assert.strictEqual(gpuLogic.computeOnePercentLowFps(frames), 20);
+  });
+
+  console.log('\n=== 7. Unit Tests: VRAM Verdicts & Backend GPU/CPU/Battery/Pre-Flight Scoring ===');
+
+  test('evaluateVramCheckResult: handles full pass, browser quota OOM, 64MB partial warn, 0 chunks, mismatches & context loss', () => {
+    const rPass = gpuLogic.evaluateVramCheckResult({ allocatedChunks: 8, targetChunks: 8, chunkMB: 32, detectedVramMB: 4096, targetMB: 256 });
+    assert.strictEqual(rPass.status, 'pass');
+    assert.strictEqual(rPass.deduction, 0);
+    assert.strictEqual(rPass.browserQuotaCapped, false);
+
+    const rQuota = gpuLogic.evaluateVramCheckResult({ allocatedChunks: 4, targetChunks: 16, chunkMB: 32, detectedVramMB: 8192, targetMB: 512, oomReached: true });
+    assert.strictEqual(rQuota.status, 'pass');
+    assert.strictEqual(rQuota.deduction, 0);
+    assert.strictEqual(rQuota.browserQuotaCapped, true);
+
+    // 64MB target OOM on chunk 2 (1/2 chunks) -> WARN (-15 / Cap 85), NOT false PASS
+    const rPartial64 = gpuLogic.evaluateVramCheckResult({ allocatedChunks: 1, targetChunks: 2, chunkMB: 32, detectedVramMB: 512, targetMB: 64, oomReached: true });
+    assert.strictEqual(rPartial64.status, 'warn');
+    assert.strictEqual(rPartial64.deduction, 15);
+    assert.strictEqual(rPartial64.cap, 85);
+    assert.strictEqual(rPartial64.globalCap, null);
+
+    const rZero = gpuLogic.evaluateVramCheckResult({ allocatedChunks: 0, targetChunks: 2, chunkMB: 32, targetMB: 64, oomReached: true });
+    assert.strictEqual(rZero.status, 'fail');
+    assert.strictEqual(rZero.deduction, 70);
+    assert.strictEqual(rZero.cap, 20);
+    assert.strictEqual(rZero.globalCap, 50);
+    assert.strictEqual(rZero.flags.vramFail, true);
+
+    const rMismatch = gpuLogic.evaluateVramCheckResult({ allocatedChunks: 4, targetChunks: 4, readbackMismatches: 3 });
+    assert.strictEqual(rMismatch.status, 'fail');
+    assert.strictEqual(rMismatch.globalCap, 50);
+
+    const rCtx = gpuLogic.evaluateVramCheckResult({ allocatedChunks: 4, targetChunks: 4, contextLost: true });
+    assert.strictEqual(rCtx.status, 'fail');
+    assert.strictEqual(rCtx.globalCap, 50);
+  });
+
+  test('Backend calculateOverallScore: merges Task 1 + Task 3 without overwrite and gives Single-dGPU zero Cap 80', () => {
+    const dualLaptop = makeBaseLaptop();
+    // Task 1 fail (20, artifacts) + Task 3 pass (95) -> 20 fail + Global Cap <=50
+    const res1 = calculateOverallScore(dualLaptop, {}, {
+      gpuIgpu: { status: 'fail', score: 20, cap: 20, flags: { artifacts: true }, detail: 'Task 1 Artifacts' },
+      gpuCombinedIgpu: { status: 'pass', score: 95, detail: 'Task 3 Pass' },
+      gpuDgpu: { status: 'pass', score: 98, detail: 'dGPU Pass' }
+    }, {}, {});
+    assert.strictEqual(res1.breakdown.gpu.score, 20);
+    assert.strictEqual(res1.breakdown.gpu.status, 'fail');
+    assert.strictEqual(res1.appliedGlobalCap, 50);
+
+    // Vice versa: Task 1 pass (95) + Task 3 fail (30) -> 30 fail
+    const res2 = calculateOverallScore(dualLaptop, {}, {
+      gpuIgpu: { status: 'pass', score: 95, detail: 'Task 1 Pass' },
+      gpuCombinedIgpu: { status: 'fail', score: 30, cap: 40, detail: 'Task 3 Overheat' },
+      gpuDgpu: { status: 'pass', score: 98, detail: 'dGPU Pass' }
+    }, {}, {});
+    assert.strictEqual(res2.breakdown.gpu.score, 30);
+    assert.strictEqual(res2.breakdown.gpu.status, 'fail');
+
+    // Single-dGPU MUX/Desktop (RTX 4060 only) -> isDualGpu=false, NO Cap 80 via gpuIgpu OR gpuDgpu
+    const singleDgpu = makeBaseLaptop({
+      graphics: {
+        controllers: [{ vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 4060 Laptop GPU', vramMB: 8192 }],
+        dgpu: [{ name: 'NVIDIA GeForce RTX 4060 Laptop GPU', vramMB: 8192 }]
+      }
+    });
+    const resViaIgpuKey = calculateOverallScore(singleDgpu, {}, { gpuIgpu: { status: 'pass', score: 96 } }, {}, {});
+    assert.strictEqual(resViaIgpuKey.breakdown.gpu.isDualGpu, false);
+    assert.strictEqual(resViaIgpuKey.breakdown.gpu.score, 96);
+    assert.strictEqual(resViaIgpuKey.breakdown.gpu.cap, null);
+
+    const resViaDgpuKey = calculateOverallScore(singleDgpu, {}, { gpuDgpu: { status: 'pass', score: 96 } }, {}, {});
+    assert.strictEqual(resViaDgpuKey.breakdown.gpu.isDualGpu, false);
+    assert.strictEqual(resViaDgpuKey.breakdown.gpu.score, 96);
+  });
+
+  test('Backend calculateOverallScore: VRAM warn pushes deductions, Code 43 never duplicates, pre-flight precedence Code 43 > 22 > 10 > Basic Adapter', () => {
+    // VRAM warn pushes into gpuDeductions (-15 / Cap 85, no global cap)
+    const resVramWarn = calculateOverallScore(makeBaseLaptop(), {}, {
+      gpuIgpu: { status: 'pass', score: 100 },
+      gpuDgpu: { status: 'pass', score: 100 },
+      gpuVramDgpu: { status: 'warn', detail: 'VRAM Partial (32 MB / 64 MB)' }
+    }, {}, {});
+    assert.strictEqual(resVramWarn.breakdown.gpu.score, 85);
+    assert.strictEqual(resVramWarn.breakdown.gpu.cap, 85);
+    assert.strictEqual(resVramWarn.appliedGlobalCap, null);
+    assert.ok(resVramWarn.breakdown.gpu.deductions.some(d => d.points === 15), 'Expected VRAM warn deduction in gpu.deductions');
+
+    // Code 43 repeated calls must NOT duplicate deductions (zero array reference aliasing)
+    const sharedStress = {
+      gpuIgpu: { status: 'pass', score: 100, deductions: [] },
+      gpuDgpu: { status: 'pass', score: 100, deductions: [] }
+    };
+    const c43Laptop = makeBaseLaptop({
+      graphics: {
+        controllers: [
+          { vendor: 'Intel', model: 'Intel UHD Graphics', errorCode: 0 },
+          { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 3050', errorCode: 43 }
+        ]
+      }
+    });
+    const r43a = calculateOverallScore(c43Laptop, {}, sharedStress, {}, {});
+    const r43b = calculateOverallScore(c43Laptop, {}, sharedStress, {}, {});
+    assert.strictEqual(r43a.breakdown.gpu.deductions.length, 1);
+    assert.strictEqual(r43b.breakdown.gpu.deductions.length, 1);
+    assert.strictEqual(sharedStress.gpuDgpu.deductions.length, 0, 'Input stress deductions array must never be mutated');
+    assert.strictEqual(r43a.appliedGlobalCap, 50);
+
+    // Code 22 (Disabled in Device Manager) -> -15 / Cap 85, no global cap
+    const c22Laptop = makeBaseLaptop({
+      graphics: {
+        controllers: [
+          { vendor: 'Intel', model: 'Intel UHD Graphics', errorCode: 0 },
+          { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 3050', errorCode: 22 }
+        ]
+      }
+    });
+    const r22 = calculateOverallScore(c22Laptop, {}, {}, {}, {});
+    assert.strictEqual(r22.breakdown.gpu.score, 85);
+    assert.strictEqual(r22.breakdown.gpu.cap, 85);
+    assert.strictEqual(r22.breakdown.gpu.status, 'warn');
+    assert.strictEqual(r22.appliedGlobalCap, null);
+    assert.ok(/Code 22/i.test(r22.breakdown.gpu.deductions[0].label));
+
+    // Intel UHD + Microsoft Basic Display Adapter -> fires -15 / Cap 85 EVEN alongside iGPU
+    const basicLaptop = makeBaseLaptop({
+      graphics: {
+        controllers: [
+          { vendor: 'Intel', model: 'Intel UHD Graphics 620', errorCode: 0 },
+          { vendor: 'Microsoft', model: 'Microsoft Basic Display Adapter', errorCode: 0 }
+        ]
+      }
+    });
+    const rBasic = calculateOverallScore(basicLaptop, {}, {}, {}, {});
+    assert.strictEqual(rBasic.breakdown.gpu.isDualGpu, false);
+    assert.strictEqual(rBasic.breakdown.gpu.score, 85);
+    assert.strictEqual(rBasic.breakdown.gpu.cap, 85);
+    assert.strictEqual(rBasic.breakdown.gpu.status, 'warn');
+    assert.strictEqual(rBasic.appliedGlobalCap, null);
+  });
+
+  test('Backend calculateOverallScore: CPU thermalAutoStop deducts -50/Cap 40 with NO -80 double deduction & NO Global Cap <=50', () => {
+    const rAuto = calculateOverallScore(makeBaseLaptop(), {}, {
+      cpuHeat: { status: 'fail', peakTempC: 99, sustainedTempC: 99, thermalAutoStop: true }
+    }, {}, {});
+    assert.strictEqual(rAuto.breakdown.cpu.score, 40);
+    assert.strictEqual(rAuto.breakdown.cpu.cap, 40);
+    assert.strictEqual(rAuto.breakdown.cpu.deductions.length, 1, 'Expected mutually exclusive single thermal deduction (no -80 double deduction)');
+    assert.strictEqual(rAuto.breakdown.cpu.deductions[0].points, 50);
+    assert.strictEqual(rAuto.appliedGlobalCap, null, 'Preventive thermalAutoStop must NOT trigger Global Cap <=50');
+
+    // True hardware thermalShutdown still enforces Global Cap <=50 with single deduction
+    const rShut = calculateOverallScore(makeBaseLaptop(), {}, {
+      cpuHeat: { status: 'fail', peakTempC: 102, sustainedTempC: 100, thermalShutdown: true }
+    }, {}, {});
+    assert.strictEqual(rShut.breakdown.cpu.score, 40);
+    assert.strictEqual(rShut.breakdown.cpu.deductions.length, 1);
+    assert.strictEqual(rShut.appliedGlobalCap, 50);
+  });
+
+  test('Backend calculateOverallScore: acDrain with hasBattery=true and healthPercent=null scores Battery 85 (-15, Cap 85)', () => {
+    const noHealthBat = makeBaseLaptop({
+      battery: { hasBattery: true, healthPercent: null, cycleCount: null }
+    });
+    const res = calculateOverallScore(noHealthBat, {}, {
+      acDrain: { status: 'warn', detail: 'AC Power Drain (-3% on AC)' }
+    }, {}, {});
+    assert.strictEqual(res.breakdown.battery.score, 85);
+    assert.strictEqual(res.breakdown.battery.cap, 85);
+    assert.strictEqual(res.breakdown.battery.status, 'warn');
+    assert.strictEqual(res.breakdown.battery.weight, 15);
+  });
+
+  console.log('\n=== 8. Integration Tests: Express API, GPU Stress State, CPU Child Process & Session ===');
+
+  const tmpSessionDir8 = fs.mkdtempSync(path.join(os.tmpdir(), 'flamelion-session-v35-'));
+  const tmpSessionFile8 = path.join(tmpSessionDir8, 'session.json');
+  const srv8 = await startServer(0, { sessionFile: tmpSessionFile8 });
+  const port8 = srv8.port;
+
+  try {
+    await testAsync('/api/stress-result accepts gpuCombined*, retains full metadata, guards cpuHeat downgrade & isolates clear', async () => {
+      const rCombI = await postJson(port8, '/api/stress-result', {
+        type: 'gpuCombinedIgpu',
+        status: 'warn',
+        detail: 'iGPU Task 3 72/100',
+        score: 72,
+        cap: 85,
+        peakTempC: 91,
+        deductions: [{ label: 'SoC Thermal 91°C', points: 15 }],
+        flags: { cpuThermalStop: true }
+      });
+      assert.strictEqual(rCombI.status, 200);
+      assert.strictEqual(rCombI.body.stressResults.gpuCombinedIgpu.score, 72);
+      assert.strictEqual(rCombI.body.stressResults.gpuCombinedIgpu.peakTempC, 91);
+      assert.strictEqual(rCombI.body.stressResults.gpuCombinedIgpu.flags.cpuThermalStop, true);
+
+      const rCombD = await postJson(port8, '/api/stress-result', {
+        type: 'gpuCombinedDgpu',
+        status: 'pass',
+        detail: 'dGPU Task 3 96/100',
+        score: 96,
+        peakTempC: 76
+      });
+      assert.strictEqual(rCombD.status, 200);
+      assert.strictEqual(rCombD.body.stressResults.gpuCombinedDgpu.score, 96);
+
+      // Retain all CPU fields + protect worse thermalShutdown/wheaError from thermalAutoStop downgrade
+      const rCpuShut = await postJson(port8, '/api/stress-result', {
+        type: 'cpuHeat',
+        status: 'fail',
+        detail: 'Hardware Shutdown',
+        peakTempC: 103,
+        sustainedTempC: 100,
+        clockDropPct: 38,
+        thermalShutdown: true,
+        wheaError: true,
+        crash: true
+      });
+      assert.strictEqual(rCpuShut.body.stressResults.cpuHeat.thermalShutdown, true);
+      assert.strictEqual(rCpuShut.body.stressResults.cpuHeat.sustainedTempC, 100);
+      assert.strictEqual(rCpuShut.body.stressResults.cpuHeat.clockDropPct, 38);
+      assert.strictEqual(rCpuShut.body.stressResults.cpuHeat.wheaError, true);
+
+      const rCpuAuto = await postJson(port8, '/api/stress-result', {
+        type: 'cpuHeat',
+        status: 'fail',
+        detail: 'Auto-Stop 98°C',
+        peakTempC: 98,
+        sustainedTempC: 98,
+        thermalAutoStop: true
+      });
+      assert.strictEqual(rCpuAuto.body.stressResults.cpuHeat.thermalAutoStop, true);
+      assert.strictEqual(rCpuAuto.body.stressResults.cpuHeat.thermalShutdown, true, 'Must preserve prior thermalShutdown');
+      assert.strictEqual(rCpuAuto.body.stressResults.cpuHeat.wheaError, true, 'Must preserve prior wheaError');
+      assert.strictEqual(rCpuAuto.body.stressResults.cpuHeat.peakTempC, 103, 'Must preserve higher peakTempC');
+
+      // Per-slot clear isolates gpuCombinedIgpu without touching gpuCombinedDgpu
+      const rClearI = await postJson(port8, '/api/stress-result/clear', { types: ['gpuCombinedIgpu'] });
+      assert.strictEqual(rClearI.body.stressResults.gpuCombinedIgpu, undefined);
+      assert.strictEqual(rClearI.body.stressResults.gpuCombinedDgpu.score, 96);
+    });
+
+    await testAsync('/api/gpu-stress-state toggles active iGPU/dGPU state and resets cleanly on /api/reset-all', async () => {
+      const rSetIgpu = await postJson(port8, '/api/gpu-stress-state', { active: true, slot: 'igpu', isDiscrete: false });
+      assert.strictEqual(rSetIgpu.status, 200);
+      assert.deepStrictEqual(rSetIgpu.body.state, { active: true, slot: 'igpu', isDiscrete: false });
+
+      const rGet = await getJson(port8, '/api/gpu-stress-state');
+      assert.strictEqual(rGet.status, 200);
+      assert.deepStrictEqual(rGet.body.state, { active: true, slot: 'igpu', isDiscrete: false });
+
+      const rSetDgpu = await postJson(port8, '/api/gpu-stress-state', { active: true, slot: 'dgpu', isDiscrete: true });
+      assert.deepStrictEqual(rSetDgpu.body.state, { active: true, slot: 'dgpu', isDiscrete: true });
+
+      const rReset = await postJson(port8, '/api/reset-all', {});
+      assert.strictEqual(rReset.status, 200);
+      const rAfterReset = await getJson(port8, '/api/gpu-stress-state');
+      assert.deepStrictEqual(rAfterReset.body.state, { active: false, slot: null, isDiscrete: false });
+    });
+
+    await testAsync('/api/stress/cpu/start (PRIORITY_BELOW_NORMAL child) + rapid stop & restart terminates cleanly', async () => {
+      const rStart1 = await postJson(port8, '/api/stress/cpu/start', { durationSec: 15, reserveThreads: 2 });
+      assert.strictEqual(rStart1.status, 200);
+      assert.strictEqual(rStart1.body.ok, true);
+      assert.strictEqual(rStart1.body.state.running, true);
+      assert.strictEqual(rStart1.body.state.lowPriority, true);
+      assert.ok(rStart1.body.state.threads >= 1);
+
+      // Immediate rapid restart verifies stale child/timer from run 1 never kills run 2
+      const rStart2 = await postJson(port8, '/api/stress/cpu/start', { durationSec: 15, reserveThreads: 2 });
+      assert.strictEqual(rStart2.status, 200);
+      assert.strictEqual(rStart2.body.state.running, true);
+
+      await new Promise(resolve => setTimeout(resolve, 250));
+
+      const rStop = await postJson(port8, '/api/stress/cpu/stop', {});
+      assert.strictEqual(rStop.status, 200);
+      assert.strictEqual(rStop.body.state.running, false);
+
+      // Allow child process exit handlers to settle cleanly
+      await new Promise(resolve => setTimeout(resolve, 200));
+    });
+
+    await testAsync('/api/session concurrent writes leave zero orphan .tmp files and preserve rich v3.5.0 fields', async () => {
+      const makePayload = (i) => ({
+        reopenTab: 'cpugpu',
+        gpuSlotStatus: {
+          igpu: { status: 'pass', score: 96, detail: `iGPU 96/100 • Run #${i}`, avgFps: 31, onePctLowFps: 27 }
+        },
+        taskBreakdowns: {
+          igpuTask1Breakdown: '<span class="gpu-chip">Start 100</span> → <span class="gpu-chip final">Final: 96/100</span>'
+        },
+        savedStressResults: {
+          gpuIgpu: { status: 'pass', score: 96, detail: `Run #${i}`, peakTempC: 74 }
+        },
+        sessionGraphs: {
+          gpuIgpu: [{ t: 5, fps: 31, frameMs: 32.1, temp: 74, load: 95 }]
+        },
+        savedAt: 1700000000000 + i
+      });
+
+      // Fire 6 concurrent writes + 1 final authoritative write
+      const concurrent = await Promise.all(
+        Array.from({ length: 6 }, (_, i) => postJson(port8, '/api/session', makePayload(i)))
+      );
+      for (const r of concurrent) {
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.ok, true);
+      }
+
+      const finalPayload = makePayload(99);
+      const rFinal = await postJson(port8, '/api/session', finalPayload);
+      assert.strictEqual(rFinal.status, 200);
+
+      const dirFiles = fs.readdirSync(tmpSessionDir8);
+      const tmpOrphans = dirFiles.filter(f => f.endsWith('.tmp'));
+      assert.strictEqual(tmpOrphans.length, 0, `Expected 0 orphan .tmp files, found: ${tmpOrphans.join(', ')}`);
+
+      const loaded = await getJson(port8, '/api/session');
+      assert.strictEqual(loaded.status, 200);
+      assert.strictEqual(loaded.body.reopenTab, 'cpugpu');
+      assert.strictEqual(loaded.body.gpuSlotStatus.igpu.detail, 'iGPU 96/100 • Run #99');
+      assert.strictEqual(loaded.body.taskBreakdowns.igpuTask1Breakdown, finalPayload.taskBreakdowns.igpuTask1Breakdown);
+      assert.strictEqual(loaded.body.savedStressResults.gpuIgpu.peakTempC, 74);
+      assert.strictEqual(loaded.body.sessionGraphs.gpuIgpu.length, 1);
+    });
+  } finally {
+    await srv8.close();
+    try { fs.rmSync(tmpSessionDir8, { recursive: true, force: true }); } catch (_) {}
+  }
+
+  console.log('\n=== 9. Unit Tests: Tasks A–G Offline Analyzer, Spike Classification, VRAM Deferred OOM & Merge ===');
+
+  test('classifyFrameSpikes: warm-up spike (<=10s) = 0 penalty PASS; isolated 1-2 spikes = 0 to -1 penalty PASS', () => {
+    const warmupSamples = Array.from({ length: 20 }, (_, i) => ({
+      elapsedSec: i + 1,
+      frameTimeMs: i === 2 ? 120 : 16.6,
+      fps: i === 2 ? 8.3 : 60
+    }));
+    const wRes = gpuLogic.classifyFrameSpikes(warmupSamples);
+    assert.strictEqual(wRes.category, 'WARMUP_ONLY');
+    assert.strictEqual(wRes.penalty, 0);
+    assert.strictEqual(wRes.statusImpact, 'PASS');
+    assert.strictEqual(wRes.warmupSpikes, 1);
+
+    const iso1 = Array.from({ length: 25 }, (_, i) => ({
+      elapsedSec: i + 1,
+      frameTimeMs: i === 15 ? 90 : 16.6
+    }));
+    const r1 = gpuLogic.classifyFrameSpikes(iso1);
+    assert.strictEqual(r1.category, 'ISOLATED');
+    assert.strictEqual(r1.penalty, 0);
+    assert.strictEqual(r1.statusImpact, 'PASS');
+    assert.strictEqual(r1.isolatedSpikes, 1);
+
+    const iso2 = Array.from({ length: 25 }, (_, i) => ({
+      elapsedSec: i + 1,
+      frameTimeMs: (i === 15 || i === 20) ? 90 : 16.6
+    }));
+    const r2 = gpuLogic.classifyFrameSpikes(iso2);
+    assert.strictEqual(r2.category, 'ISOLATED');
+    assert.strictEqual(r2.penalty, 1);
+    assert.strictEqual(r2.statusImpact, 'PASS');
+    assert.strictEqual(r2.isolatedSpikes, 2);
+  });
+
+  test('classifyFrameSpikes: repeated stutter (>=3) = WARN, thermal/power correlated = WARN, error/device-lost = FAIL cap<=40', () => {
+    const repeated = Array.from({ length: 25 }, (_, i) => ({
+      elapsedSec: i + 1,
+      frameTimeMs: (i === 12 || i === 15 || i === 18) ? 80 : 16.6
+    }));
+    const repRes = gpuLogic.classifyFrameSpikes(repeated);
+    assert.strictEqual(repRes.category, 'REPEATED_STUTTER');
+    assert.strictEqual(repRes.statusImpact, 'WARN');
+    assert.ok(repRes.penalty >= 20);
+    assert.strictEqual(repRes.repeatedStutter, true);
+
+    const thermalSpike = Array.from({ length: 25 }, (_, i) => ({
+      elapsedSec: i + 1,
+      frameTimeMs: i === 16 ? 80 : 16.6,
+      gpuTemp: i === 16 ? 88 : 70,
+      gpuPowerW: i === 16 ? 40 : 80
+    }));
+    const thRes = gpuLogic.classifyFrameSpikes(thermalSpike, { isDgpu: true });
+    assert.strictEqual(thRes.category, 'THERMAL_POWER_CORRELATED');
+    assert.strictEqual(thRes.statusImpact, 'WARN');
+    assert.strictEqual(thRes.thermalPowerCorrelated, true);
+
+    const errSpike = Array.from({ length: 25 }, (_, i) => ({
+      elapsedSec: i + 1,
+      frameTimeMs: i === 16 ? 95 : 16.6,
+      errors: i === 16 ? 1 : 0
+    }));
+    const errRes = gpuLogic.classifyFrameSpikes(errSpike);
+    assert.strictEqual(errRes.category, 'ERROR_CORRELATED');
+    assert.strictEqual(errRes.statusImpact, 'FAIL');
+    assert.ok(errRes.cap !== null && errRes.cap <= 40);
+    assert.strictEqual(errRes.errorCorrelated, true);
+  });
+
+  test('analyzePerformanceDegradation: computes early-vs-late drop with thermal/power/clock causes and never auto-FAILs', () => {
+    const samples = Array.from({ length: 30 }, (_, i) => {
+      const late = i >= 20;
+      return {
+        elapsedSec: i + 1,
+        fps: late ? 40 : 60,
+        frameTimeMs: late ? 25 : 16.6,
+        gpuTemp: late ? 86 : 68,
+        gpuPowerW: late ? 55 : 85,
+        gpuClockMhz: late ? 1300 : 1850
+      };
+    });
+    const deg = gpuLogic.analyzePerformanceDegradation(samples, { isDgpu: true });
+    assert.strictEqual(deg.available, true);
+    assert.ok(deg.degradationPct > 30 && deg.degradationPct < 36);
+    assert.ok(deg.causes.includes('thermal'));
+    assert.ok(deg.causes.includes('power'));
+    assert.ok(deg.causes.includes('clock'));
+    assert.strictEqual(deg.status, undefined); // never auto-FAILs by itself
+  });
+
+  test('analyzeTaskA: PASS with GFLOP/s, mismatch FAIL cap<=40, softwareRenderer FAIL, aborted INCOMPLETE', () => {
+    const passRes = gpuLogic.analyzeTaskA({
+      totalPixels: 65536,
+      mismatchPixels: 0,
+      maxChannelError: 1,
+      tolerance: 1,
+      gflops: 1245.5,
+      elapsedMs: 18500
+    });
+    assert.strictEqual(passRes.taskId, 'A');
+    assert.strictEqual(passRes.status, 'PASS');
+    assert.strictEqual(passRes.score, 100);
+    assert.ok(passRes.summary.includes('1245.5 GFLOP/s'));
+
+    const failRes = gpuLogic.analyzeTaskA({
+      totalPixels: 65536,
+      mismatchPixels: 4,
+      maxChannelError: 12,
+      tolerance: 1,
+      gflops: 900
+    });
+    assert.strictEqual(failRes.status, 'FAIL');
+    assert.ok(failRes.score <= 40 && failRes.cap <= 40);
+    assert.strictEqual(failRes.flags.computeError, true);
+
+    const swRes = gpuLogic.analyzeTaskA({ softwareRenderer: true });
+    assert.strictEqual(swRes.status, 'FAIL');
+    assert.strictEqual(swRes.score, 25);
+    assert.strictEqual(swRes.flags.softwareFallback, true);
+
+    const abortRes = gpuLogic.analyzeTaskA({ aborted: true });
+    assert.strictEqual(abortRes.status, 'INCOMPLETE');
+    assert.strictEqual(abortRes.score, null);
+  });
+
+  test('analyzeTaskB: Host↔GPU Transfer label present, observational PASS without MB/s cutoff, errors -> ERROR', () => {
+    const slowButClean = gpuLogic.analyzeTaskB({
+      uploadMedianMBs: 120.4,
+      readbackMedianMBs: 45.2,
+      sizesMB: [4, 16, 64],
+      errors: 0
+    });
+    assert.strictEqual(slowButClean.taskId, 'B');
+    assert.strictEqual(slowButClean.status, 'PASS');
+    assert.strictEqual(slowButClean.score, 100);
+    assert.ok(slowButClean.summary.includes('Host↔GPU Transfer Bandwidth (not internal VRAM bandwidth)'));
+
+    const errRes = gpuLogic.analyzeTaskB({ errors: 2 });
+    assert.strictEqual(errRes.status, 'ERROR');
+    assert.ok(errRes.score <= 40 && errRes.cap <= 40);
+  });
+
+  test('analyzeTaskC: deferred OOM during Verify = capacity boundary PASS (not FAIL); bit mismatch = FAIL Cap 20 Global 50', () => {
+    const deferredOom = gpuLogic.analyzeTaskC({
+      allocatedChunks: 12,
+      targetChunks: 32,
+      chunkMB: 32,
+      detectedVramMB: 4096,
+      targetMB: 1024,
+      readbackMismatches: 0,
+      fatalErrors: 0,
+      oomReached: false,
+      deferredOomInVerify: true
+    });
+    assert.strictEqual(deferredOom.taskId, 'C');
+    assert.strictEqual(deferredOom.status, 'PASS');
+    assert.strictEqual(deferredOom.score, 100);
+    assert.strictEqual(deferredOom.metrics.browserQuotaCapped, true);
+
+    const bitFail = gpuLogic.analyzeTaskC({
+      allocatedChunks: 8,
+      targetChunks: 8,
+      chunkMB: 32,
+      detectedVramMB: 2048,
+      targetMB: 256,
+      readbackMismatches: 3
+    });
+    assert.strictEqual(bitFail.status, 'FAIL');
+    assert.strictEqual(bitFail.score, 20);
+    assert.strictEqual(bitFail.cap, 20);
+    assert.strictEqual(bitFail.globalCap, 50);
+    assert.strictEqual(bitFail.flags.vramFail, true);
+  });
+
+  test('analyzeTaskD: excludes 3s warm-up, computes median FPS / 1% low / p95 / p99 and integrates spike classification', () => {
+    const frames = [];
+    // 3s warmup frames with huge spikes that must be excluded
+    for (let i = 0; i < 10; i++) frames.push({ elapsedSec: 1 + i * 0.2, frameTimeMs: 180 });
+    // 40 post-warmup steady frames (~20ms => 50 FPS)
+    for (let i = 0; i < 40; i++) frames.push({ elapsedSec: 4 + i * 0.5, frameTimeMs: 20 });
+
+    const res = gpuLogic.analyzeTaskD({ frameTimesMs: frames, warmupSec: 3 });
+    assert.strictEqual(res.taskId, 'D');
+    assert.strictEqual(res.status, 'PASS');
+    assert.strictEqual(res.score, 100);
+    assert.strictEqual(res.metrics.frameCount, 40);
+    assert.strictEqual(res.metrics.medianFps, 50);
+    assert.strictEqual(res.metrics.onePctLowFps, 50);
+    assert.strictEqual(res.metrics.p95Ms, 20);
+    assert.strictEqual(res.metrics.p99Ms, 20);
+    assert.strictEqual(res.spikes.category, 'NONE');
+  });
+
+  test('analyzeTaskE: healthy PASS, manual stop INCOMPLETE (score:null), dangerous temp auto-stop FAIL, context-lost ERROR', () => {
+    const healthySamples = Array.from({ length: 30 }, (_, i) => ({
+      elapsedSec: i + 1,
+      fps: 58,
+      frameTimeMs: 17.2,
+      gpuTemp: 72,
+      cpuTemp: 65,
+      gpuPowerW: 75
+    }));
+    const passRes = gpuLogic.analyzeTaskE({ isDgpu: true, durationPresetSec: 300, elapsedSec: 300, samples: healthySamples });
+    assert.strictEqual(passRes.taskId, 'E');
+    assert.strictEqual(passRes.status, 'PASS');
+    assert.strictEqual(passRes.score, 100);
+
+    const manualRes = gpuLogic.analyzeTaskE({ manualStop: true, durationPresetSec: 300, elapsedSec: 42, samples: healthySamples });
+    assert.strictEqual(manualRes.status, 'INCOMPLETE');
+    assert.strictEqual(manualRes.score, null);
+
+    const hotSamples = healthySamples.map((s, i) => ({ ...s, gpuTemp: i >= 25 ? 94 : 80 }));
+    const hotRes = gpuLogic.analyzeTaskE({
+      isDgpu: true,
+      autoStopped: true,
+      autoStopReason: 'GPU 94°C ≥ 92°C',
+      killSource: 'gpu',
+      samples: hotSamples
+    });
+    assert.strictEqual(hotRes.status, 'FAIL');
+    assert.ok(hotRes.score <= 40 && hotRes.cap <= 40);
+
+    const ctxRes = gpuLogic.analyzeTaskE({ isDgpu: true, contextLost: 1, samples: healthySamples });
+    assert.strictEqual(ctxRes.status, 'ERROR');
+    assert.ok(ctxRes.score <= 35 && ctxRes.cap <= 35);
+    assert.strictEqual(ctxRes.flags.contextLost, true);
+  });
+
+  test('analyzeTaskF: 1 mismatch in 50 iterations = FAIL <=40 (never hidden by averaging); 50/50 clean = PASS 100', () => {
+    const failRes = gpuLogic.analyzeTaskF({
+      iterationsCompleted: 50,
+      totalMismatches: 1,
+      failedIterations: 1,
+      maxChannelError: 5,
+      tolerance: 1
+    });
+    assert.strictEqual(failRes.taskId, 'F');
+    assert.strictEqual(failRes.status, 'FAIL');
+    assert.ok(failRes.score <= 40 && failRes.cap <= 40);
+    assert.strictEqual(failRes.flags.computeError, true);
+
+    const passRes = gpuLogic.analyzeTaskF({
+      iterationsCompleted: 50,
+      totalMismatches: 0,
+      failedIterations: 0,
+      maxChannelError: 0,
+      tolerance: 1
+    });
+    assert.strictEqual(passRes.status, 'PASS');
+    assert.strictEqual(passRes.score, 100);
+  });
+
+  test('analyzeTaskG: compares GPU-only vs combined FPS, flags AC drain, no false GPU thermal fail on CPU killSource', () => {
+    const coolDgpuSamples = Array.from({ length: 25 }, (_, i) => ({
+      elapsedSec: i + 1,
+      fps: 45,
+      frameTimeMs: 22.2,
+      gpuTemp: 72,
+      cpuTemp: i >= 22 ? 99 : 88
+    }));
+    const res = gpuLogic.analyzeTaskG({
+      isDgpu: true,
+      autoStopped: true,
+      autoStopReason: 'CPU 99°C ≥ 98°C',
+      killSource: 'cpu',
+      gpuOnlyMedianFps: 50,
+      acDrainDetected: true,
+      acBatteryDropPct: 3,
+      samples: coolDgpuSamples
+    });
+    assert.strictEqual(res.taskId, 'G');
+    assert.strictEqual(res.status, 'PASS');
+    assert.strictEqual(res.score, 100);
+    assert.strictEqual(res.flags.cpuThermalStop, true);
+    assert.strictEqual(res.flags.acDrain, true);
+    assert.strictEqual(res.metrics.fpsDeltaPct, -10);
+  });
+
+  test('mergeGpuTaskResultsList: ignores INCOMPLETE/UNSUPPORTED and merges A-G preserving worst score/status/flags/caps', () => {
+    const taskA = gpuLogic.analyzeTaskA({ totalPixels: 1000, mismatchPixels: 0, gflops: 500 });
+    const taskB = gpuLogic.analyzeTaskB({ aborted: true }); // INCOMPLETE -> ignored
+    const taskC = gpuLogic.analyzeTaskC({ supported: false }); // UNSUPPORTED -> ignored
+    const taskF = gpuLogic.analyzeTaskF({ iterationsCompleted: 20, totalMismatches: 2, failedIterations: 1, maxChannelError: 8 });
+
+    const merged = gpuLogic.mergeGpuTaskResultsList([null, taskA, taskB, taskC, taskF]);
+    assert.strictEqual(merged.status, 'fail');
+    assert.strictEqual(merged.score, 15);
+    assert.strictEqual(merged.cap, 40);
+    assert.strictEqual(merged.flags.computeError, true);
+
+    // Only INCOMPLETE/UNSUPPORTED -> null
+    assert.strictEqual(gpuLogic.mergeGpuTaskResultsList([taskB, taskC]), null);
+  });
+
+  test('Stage 3 P2 refinements: RX Vega 7/5 iGPU, Iris Xe MAX dGPU, formatShortRenderer spacing, expanded getSlotKeys', () => {
+    assert.strictEqual(gpuLogic.isDiscreteGpu('AMD', 'AMD Radeon(TM) RX Vega 7'), false);
+    assert.strictEqual(gpuLogic.isDiscreteGpu('AMD', 'AMD Radeon RX Vega 5'), false);
+    assert.strictEqual(gpuLogic.isDiscreteGpu('Intel', 'Intel(R) Iris(R) Xe MAX Graphics'), true);
+
+    const formatted = gpuLogic.formatShortRenderer('Intel(R)Iris(R)Xe Graphics');
+    assert.strictEqual(formatted, 'Intel Iris Xe Graphics');
+
+    const dgpuKeys = gpuLogic.getSlotKeys('dgpu', true);
+    assert.strictEqual(dgpuKeys.computeKey, 'gpuComputeDgpu');
+    assert.strictEqual(dgpuKeys.transferKey, 'gpuTransferDgpu');
+    assert.strictEqual(dgpuKeys.renderKey, 'gpuRenderDgpu');
+    assert.strictEqual(dgpuKeys.repeatKey, 'gpuRepeatDgpu');
+    assert.ok(dgpuKeys.clearKeys.includes('gpuComputeDgpu'));
+    assert.ok(dgpuKeys.clearKeys.includes('gpuRepeatDgpu'));
+
+    const singleKeys = gpuLogic.getSlotKeys('igpu', false);
+    assert.strictEqual(singleKeys.computeKey, 'gpuComputeIgpu');
+    assert.ok(singleKeys.clearKeys.includes('gpuComputeIgpu'));
+    assert.ok(singleKeys.clearKeys.includes('gpuComputeDgpu'));
+    assert.ok(singleKeys.clearKeys.includes('gpuTransferDgpu'));
+    assert.ok(singleKeys.clearKeys.includes('gpuRenderDgpu'));
+    assert.ok(singleKeys.clearKeys.includes('gpuRepeatDgpu'));
+  });
+
+  test('v3.5.0-rev2 constants & statusFromScore helper', () => {
+    assert.deepStrictEqual(gpuLogic.CONSTANTS.GPU_STRESS_PRESETS_SEC, [300, 900, 1800]);
+    assert.strictEqual(gpuLogic.CONSTANTS.SPIKE_MEDIAN_MULTIPLIER, 3);
+    assert.strictEqual(gpuLogic.CONSTANTS.SPIKE_WARMUP_SEC, 10);
+    assert.strictEqual(gpuLogic.statusFromScore(80), 'PASS');
+    assert.strictEqual(gpuLogic.statusFromScore(79), 'WARN');
+    assert.strictEqual(gpuLogic.statusFromScore(55), 'WARN');
+    assert.strictEqual(gpuLogic.statusFromScore(54), 'FAIL');
+  });
+
+  test('Pure functions do not mutate input arrays/objects', () => {
+    const samples = Object.freeze([
+      Object.freeze({ elapsedSec: 1, frameTimeMs: 16.6, fps: 60 }),
+      Object.freeze({ elapsedSec: 12, frameTimeMs: 16.6, fps: 60 }),
+      Object.freeze({ elapsedSec: 13, frameTimeMs: 16.6, fps: 60 })
+    ]);
+    const res = gpuLogic.classifyFrameSpikes(samples);
+    assert.strictEqual(res.category, 'NONE');
+    assert.strictEqual(samples.length, 3);
+  });
 
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

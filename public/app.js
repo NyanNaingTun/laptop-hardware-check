@@ -1,4 +1,5 @@
 const socket = io();
+const GpuLogic = window.FlameLionGpuLogic || {};
 let currentScan = null;
 let gpuAnimId = null;
 let camStream = null;
@@ -9,12 +10,21 @@ let audioCtx = null;
 // --- Navigation ---
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.addEventListener('click', () => {
+    if (btn.classList.contains('active')) return;
+    const targetTab = btn.dataset.tab;
+    if (targetTab !== 'cpugpu' && (gpuRunning || gpuVramRunning || Boolean(gpuAuxTaskRunning))) {
+      if (!confirm('A GPU stress/diagnostic test is currently running. Stop it and switch tabs?')) {
+        return;
+      }
+      if (gpuVramRunning) gpuVramAbortRequested = true;
+      if (gpuAuxTaskRunning) gpuAuxTaskRunning.abort = true;
+      if (gpuRunning) stopGpuBench(false);
+    }
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    if (btn.dataset.tab !== 'interactive') stopMediaStreams();
-    if (btn.dataset.tab !== 'cpugpu') stopGpuBench();
+    document.getElementById(`tab-${targetTab}`).classList.add('active');
+    if (targetTab !== 'interactive') stopMediaStreams();
   });
 });
 
@@ -28,7 +38,10 @@ function stopMediaStreams() {
   if (micStream) {
     micStream.getTracks().forEach(t => t.stop());
     micStream = null;
-    if (micAnimId) cancelAnimationFrame(micAnimId);
+    if (micAnimId) {
+      cancelAnimationFrame(micAnimId);
+      micAnimId = null;
+    }
     document.getElementById('micLevel').style.width = '0%';
     document.getElementById('micStatus').textContent = 'Mic stopped';
   }
@@ -76,9 +89,9 @@ function renderScore(score) {
       title: '🧠 CPU & Thermals (18% Weight · Start at 100)',
       lines: [
         'Sustained <80°C (0) • 80–89°C (-5)',
-        'Sustained 90–94°C (-15, Max 85) • ≥95°C (-30, Max 65)',
-        'Clock drop 10–20% (-10) • 20–35% (-25, Max 70)',
-        'Drop >35% or Thermal Shutdown (-50, Max 40 • Overall ≤50)'
+        'Sustained 90–94°C (-15, Max 85) • 95–97°C (-30, Max 65)',
+        'Kill-Switch ≥98°C (-50, Max 40) • Clock drop 10–20% (-10) • 20–35% (-25, Max 70)',
+        'Drop >35% or Hardware Thermal Shutdown (-50, Max 40 • Overall ≤50)'
       ]
     },
     storage: {
@@ -101,10 +114,11 @@ function renderScore(score) {
     gpu: {
       title: '🎮 GPU & Graphics (15% Weight · Start at 100)',
       lines: [
-        'Peak <75°C (0) • 75–84°C (-5) • 85–89°C (-15, Max 85) • ≥95°C (-50, Max 40)',
-        'Throughput drop 10–20% (-10) • 20–35% (-25, Max 70) • >35% (-45, Max 45)',
-        'Artifacts / VRAM / Code 43 (-70, Max 20/25 • Overall ≤50)',
-        'Hard Freeze/BSOD (-100, Max 0 • Overall ≤40) • Dual-GPU: min(i,d) / Cap 80'
+        'dGPU: <75°C (0) • 85–88°C (-15/85) • 89–91°C (-30/65) • ≥92°C Kill (-50/40)',
+        'SoC/iGPU: <85°C (0) • 90–94°C (-15/85) • 95–97°C (-30/65) • ≥98°C Kill (-50/40)',
+        'Locked-Soak Drop 10–19% (-10) • 20–35% (-25/70) • >35% (-45/45) • Freezes >500ms 2–4× (-15/85) / ≥5× (-45/45)',
+        'Code 22 / Basic Adapter / Partial VRAM (-15/85) • Software Fallback (-75/25)',
+        'Code 43 (-75/25) • Artifacts / VRAM Bit-Error (-70/20) • Overall ≤50 • Dual-GPU: min(i,d) / Cap 80'
       ]
     },
     battery: {
@@ -112,7 +126,7 @@ function renderScore(score) {
       lines: [
         '≥85% (0) • 70–84% (-10, Max 90) • 50–69% (-25, Max 75)',
         '30–49% (-45, Max 50) • <30% (-70, Max 25) • >600 cycles (-5)',
-        'AC Power Drain ≥2% under stress (-15, Max 85)',
+        'AC Power Drain ≥2% or ≥5W discharge on AC (-15, Max 85)',
         'Swollen Battery (-95, Max 5 • Overall ≤35) • Desktop N/A'
       ]
     },
@@ -202,8 +216,8 @@ function renderScore(score) {
   const bCpuGpu = document.getElementById('bannerCpuGpu');
   if (bCpuGpu) {
     bCpuGpu.innerHTML =
-      makePill('🧠 CPU (18%)', score.breakdown.cpu, '<80°C = 0 • 90–94°C = -15 (Max 85) • ≥95°C = -30 (Max 65) • Shutdown = Overall ≤50') +
-      makePill('🎮 GPU (15%)', score.breakdown.gpu, 'Start 100 • Adaptive Stability + Peak Temp • Artifacts/Code 43 = Overall ≤50');
+      makePill('🧠 CPU (18%)', score.breakdown.cpu, '<80°C = 0 • 90–94°C = -15 (Max 85) • 95–97°C = -30 (Max 65) • Kill ≥98°C = -50 (Max 40)') +
+      makePill('🎮 GPU (15%)', score.breakdown.gpu, 'Start 100 • Locked-Soak Stability + Kill ≥92°C dGPU / ≥98°C SoC • Code 43 / Artifacts = Overall ≤50');
   }
   const bRamDisk = document.getElementById('bannerRamDisk');
   if (bRamDisk) {
@@ -280,9 +294,10 @@ function renderBuyerSuggestions(scan, score) {
       ['Core Speed & Scaling ≥ 65% of expected cores', '-0 (Pass)', 'sc-good', 'Healthy multi-core CPU'],
       ['Multi-Core Scaling 45–64%', '-10', 'sc-warn', 'Mild power-limit or background drag'],
       ['Sustained Temp < 80°C / 80–89°C', '0 / -5', 'sc-good', 'Normal sustained operating temp'],
-      ['Sustained Temp 90–94°C / ≥ 95°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot / thermal throttling — Negotiate'],
+      ['Sustained Temp 90–94°C / 95–97°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot / thermal throttling — Negotiate'],
+      ['Thermal Kill-Switch ≥ 98°C (2 ticks / ≥102°C inst)', '-50 (Max 40)', 'sc-bad', 'Overheating — auto-stopped for safety'],
       ['Clock Drop 10–20% / 20–35%', '-10 / -25 (Max 70)', 'sc-warn', 'Sustained slowdown under load'],
-      ['Drop > 35% or Thermal Shutdown', '-50 (Max 40) · Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure'],
+      ['Drop > 35% or Hardware Thermal Shutdown', '-50 (Max 40) · Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure'],
       ['Missing Cores / Scaling < 45% / Crash', '-70 (Max 20)', 'sc-bad', 'Faulty CPU or severe power defect']
     ],
     storage: [
@@ -301,19 +316,23 @@ function renderBuyerSuggestions(scan, score) {
       ['Memory Bit Errors (≥ 1 error)', '-75 (Max 20) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
     ],
     gpu: [
-      ['Peak Temp < 75°C / 75–84°C', '0 / -5', 'sc-good', 'Cool & healthy GPU'],
-      ['Peak Temp 85–89°C / 90–94°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot GPU — paste/fan wear'],
-      ['Peak ≥ 95°C or Thermal Kill-Switch', '-50 (Max 40)', 'sc-bad', 'Overheating — auto-stopped'],
-      ['30s Throughput Drop 10–20% / 20–35% / >35%', '-10 / -25 (Max 70) / -45 (Max 45)', 'sc-warn', 'Sustained throttling under load'],
+      ['Peak Temp: dGPU <75°C / 75–84°C (SoC <85°C / 85–89°C)', '0 / -5', 'sc-good', 'Cool & healthy GPU / SoC'],
+      ['Peak Temp: dGPU 85–88°C / 89–91°C (SoC 90–94°C / 95–97°C)', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot GPU / SoC — paste/fan wear'],
+      ['Kill-Switch: ≥92°C dGPU / ≥98°C SoC (≥95°C/102°C inst)', '-50 (Max 40)', 'sc-bad', 'Overheating — auto-stopped'],
+      ['Locked-Soak Throughput Drop 10–19% / 20–35% / >35%', '-10 / -25 (Max 70) / -45 (Max 45)', 'sc-warn', 'Sustained throttling vs initial locked soak'],
+      ['Decoupled Freezes (>500ms): 2–4× / ≥5×', '-15 (Max 85) / -45 (Max 45)', 'sc-warn', 'Frame freeze / near-TDR stutters'],
       ['WebGL Context Lost / TDR Reset', '-50 (Max 35)', 'sc-bad', 'Driver or GPU instability'],
-      ['Screen Glitches / VRAM Fail / Dead dGPU', '-70 (Max 20/25) · Overall ≤ 50', 'sc-bad', 'Walk Away — Hardware GPU defect'],
+      ['Partial VRAM (<64MB) / Code 22 / Basic Display Adapter', '-15 (Max 85)', 'sc-warn', 'Partial buffer, disabled GPU, or missing driver'],
+      ['Software Rasterizer Fallback (SwiftShader / Basic Render)', '-75 (Max 25)', 'sc-bad', 'No hardware GPU acceleration'],
+      ['Code 43 (Dead GPU)', '-75 (Max 25) · Overall ≤ 50', 'sc-bad', 'Walk Away — Dead / failing GPU'],
+      ['Screen Glitches / VRAM Bit-Error', '-70 (Max 20) · Overall ≤ 50', 'sc-bad', 'Walk Away — Hardware GPU / VRAM defect'],
       ['Hard Freeze / BSOD', '-100 (Max 0) · Overall ≤ 40', 'sc-bad', 'Walk Away — Critical GPU failure']
     ],
     battery: [
       ['Battery Health ≥ 85%', '-0 (Pass)', 'sc-good', 'Strong battery life'],
       ['Battery Health 70–84% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to noticeable aging'],
       ['Battery Health 30–49% / < 30%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Replace battery soon'],
-      ['High Cycles (> 600) / AC Power Drain (≥2%)', '-5 / -15 (Max 85)', 'sc-warn', 'Aging cells / undersized charger'],
+      ['High Cycles (> 600) / AC Power Drain (≥2% or ≥5W)', '-5 / -15 (Max 85)', 'sc-warn', 'Aging cells / undersized charger'],
       ['Swollen Battery (Flagged)', '-95 (Max 5) · Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
     ],
     interactive: [
@@ -696,7 +715,7 @@ document.querySelectorAll('.phys-btns').forEach(group => {
   });
 });
 
-// --- v3.1.3 Zero-Lag Inline SVG Graph Engine ---
+// --- v3.5.0 Zero-Lag Inline SVG Graph Engine (High-Contrast Dark UI & Light PDF) ---
 const MAX_GRAPH_POINTS = 300;
 const sessionGraphs = {
   cpuHeat: [],
@@ -707,6 +726,37 @@ const sessionGraphs = {
   gpuCombinedDgpu: [],
   ramDeep: [],
   diskSustained: []
+};
+
+const GRAPH_PALETTE = {
+  dark: {
+    fps: '#10b981',
+    frameMs: '#c084fc',
+    gpuTemp: '#f97316',
+    gpuLoad: '#38bdf8',
+    cpuTemp: '#f43f5e',
+    cpuLoad: '#facc15',
+    ram: '#a855f7',
+    disk: '#f59e0b',
+    guideWarn: 'rgba(245,158,11,0.55)',
+    guideKill: 'rgba(244,63,94,0.65)',
+    bandTarget: 'rgba(16,185,129,0.12)',
+    guideTarget: 'rgba(16,185,129,0.45)'
+  },
+  light: {
+    fps: '#059669',
+    frameMs: '#7e22ce',
+    gpuTemp: '#ea580c',
+    gpuLoad: '#0284c7',
+    cpuTemp: '#e11d48',
+    cpuLoad: '#b45309',
+    ram: '#7e22ce',
+    disk: '#b45309',
+    guideWarn: '#d97706',
+    guideKill: '#dc2626',
+    bandTarget: 'rgba(5,150,105,0.10)',
+    guideTarget: 'rgba(5,150,105,0.55)'
+  }
 };
 
 function pushGraphPoint(arr, pt) {
@@ -722,12 +772,13 @@ function buildSvgGraphHtml(series, opts = {}) {
   if (!validSeries.length) return '';
 
   const theme = opts.theme === 'light' ? 'light' : 'dark';
+  const isMini = Boolean(opts.mini);
   const width = opts.width || 560;
   const height = opts.height || 136;
-  const padL = 44;
-  const padR = 12;
+  const padL = isMini ? 32 : 44;
+  const padR = 10;
   const padT = 10;
-  const padB = 22;
+  const padB = 20;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -742,7 +793,10 @@ function buildSvgGraphHtml(series, opts = {}) {
   let minY = typeof opts.minY === 'number' ? opts.minY : 0;
   let maxY = typeof opts.maxY === 'number'
     ? opts.maxY
-    : Math.ceil((Math.max(...allVals, 10) * 1.1) / 10) * 10;
+    : Math.ceil((Math.max(...allVals, 10) * 1.15) / 10) * 10;
+  if (opts.band && typeof opts.band.yMax === 'number' && maxY < opts.band.yMax + 5) {
+    maxY = Math.ceil((opts.band.yMax + 10) / 10) * 10;
+  }
   if (minY === maxY) {
     minY = Math.max(0, minY - 5);
     maxY = maxY + 5;
@@ -750,16 +804,37 @@ function buildSvgGraphHtml(series, opts = {}) {
   const rangeY = Math.max(maxY - minY, 1);
 
   const gridColor = theme === 'light' ? '#e2e8f0' : 'rgba(148,163,184,0.18)';
-  const axisColor = theme === 'light' ? '#64748b' : '#94a3b8';
+  const axisColor = theme === 'light' ? '#475569' : '#94a3b8';
   const titleColor = theme === 'light' ? '#0f172a' : '#cbd5e1';
   const legendColor = theme === 'light' ? '#334155' : '#cbd5e1';
+
+  const toY = (val) => padT + (1 - (val - minY) / rangeY) * plotH;
 
   const yTicks = [maxY, Math.round((maxY + minY) / 2), minY];
   const gridHtml = yTicks.map((val, idx) => {
     const y = padT + (idx / (yTicks.length - 1)) * plotH;
     return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${width - padR}" y2="${y.toFixed(1)}" stroke="${gridColor}" stroke-width="1" stroke-dasharray="${idx === yTicks.length - 1 ? '' : '3,3'}" />`
-      + `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${axisColor}" font-family="system-ui,sans-serif">${val}</text>`;
+      + `<text x="${padL - 5}" y="${(y + 3.2).toFixed(1)}" text-anchor="end" font-size="9" fill="${axisColor}" font-family="system-ui,sans-serif">${val}</text>`;
   }).join('');
+
+  // Optional target band (e.g., 22-45ms Frame Time window)
+  let bandHtml = '';
+  if (opts.band && typeof opts.band.yMin === 'number' && typeof opts.band.yMax === 'number') {
+    const bTop = Math.max(padT, toY(Math.min(maxY, opts.band.yMax)));
+    const bBot = Math.min(padT + plotH, toY(Math.max(minY, opts.band.yMin)));
+    if (bBot > bTop) {
+      bandHtml = `<rect x="${padL}" y="${bTop.toFixed(1)}" width="${plotW.toFixed(1)}" height="${(bBot - bTop).toFixed(1)}" fill="${opts.band.color}" />`;
+    }
+  }
+
+  // Optional subtle dashed threshold guides (e.g., 85°C / 92°C / 98°C or 22ms / 45ms)
+  const guidesHtml = Array.isArray(opts.guides)
+    ? opts.guides.map(g => {
+        if (typeof g?.y !== 'number' || g.y < minY || g.y > maxY) return '';
+        const gy = toY(g.y);
+        return `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${width - padR}" y2="${gy.toFixed(1)}" stroke="${g.color}" stroke-width="1" stroke-dasharray="4,3" />`;
+      }).join('')
+    : '';
 
   const xLabels = Array.isArray(opts.xLabels) && opts.xLabels.length ? opts.xLabels : [];
   let xAxisHtml = '';
@@ -769,10 +844,10 @@ function buildSvgGraphHtml(series, opts = {}) {
     xAxisHtml = idxs.map((i, pos) => {
       const x = padL + (i / Math.max(xLabels.length - 1, 1)) * plotW;
       const anchor = pos === 0 ? 'start' : pos === idxs.length - 1 ? 'end' : 'middle';
-      return `<text x="${x.toFixed(1)}" y="${height - 5}" text-anchor="${anchor}" font-size="9.5" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[i]}</text>`;
+      return `<text x="${x.toFixed(1)}" y="${height - 4}" text-anchor="${anchor}" font-size="9" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[i]}</text>`;
     }).join('');
   } else if (xLabels.length === 1) {
-    xAxisHtml = `<text x="${padL}" y="${height - 5}" text-anchor="start" font-size="9.5" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[0]}</text>`;
+    xAxisHtml = `<text x="${padL}" y="${height - 4}" text-anchor="start" font-size="9" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[0]}</text>`;
   }
 
   const linesHtml = validSeries.map(s => {
@@ -781,7 +856,7 @@ function buildSvgGraphHtml(series, opts = {}) {
     s.values.forEach((v, i) => {
       if (typeof v !== 'number' || !Number.isFinite(v)) return;
       const x = padL + (maxLen === 1 ? plotW / 2 : (i / n) * plotW);
-      const y = padT + (1 - (v - minY) / rangeY) * plotH;
+      const y = toY(Math.max(minY, Math.min(maxY, v)));
       pts.push({ x, y });
     });
     if (!pts.length) return '';
@@ -790,7 +865,7 @@ function buildSvgGraphHtml(series, opts = {}) {
     }
     const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
     const dots = pts.length <= 12
-      ? pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.8" fill="${s.color}" />`).join('')
+      ? pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="${s.color}" />`).join('')
       : '';
     return `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />${dots}`;
   }).join('');
@@ -799,7 +874,18 @@ function buildSvgGraphHtml(series, opts = {}) {
     const nums = s.values.filter(v => typeof v === 'number' && Number.isFinite(v));
     const latest = nums[nums.length - 1];
     const peak = Math.max(...nums);
+    const minVal = Math.min(...nums);
+    const avgVal = Math.round(nums.reduce((a, b) => a + b, 0) / nums.length);
     const unit = s.unit || '';
+    if (isMini) {
+      const compactStat = s.statMode === 'avgMin'
+        ? (nums.length > 1 ? `Avg ${avgVal}${unit} · Min ${minVal}${unit}` : `${latest}${unit}`)
+        : (nums.length > 1 ? `${latest}${unit} · Peak ${peak}${unit}` : `${latest}${unit}`);
+      return `<span class="svg-graph-legend-item" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:10px;color:${legendColor};">`
+        + `<span class="svg-graph-dot" style="width:7px;height:7px;border-radius:50%;display:inline-block;background:${s.color};"></span>`
+        + `<span>${compactStat}</span>`
+        + `</span>`;
+    }
     const statText = nums.length > 1 ? `${latest}${unit} (Peak ${peak}${unit})` : `${latest}${unit}`;
     return `<span class="svg-graph-legend-item" style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px;color:${legendColor};">`
       + `<span class="svg-graph-dot" style="width:8px;height:8px;border-radius:50%;display:inline-block;background:${s.color};"></span>`
@@ -812,19 +898,21 @@ function buildSvgGraphHtml(series, opts = {}) {
     : '';
 
   const svgBody = `<svg class="svg-graph-svg" viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+      ${bandHtml}
       ${gridHtml}
+      ${guidesHtml}
       ${xAxisHtml}
       ${linesHtml}
     </svg>`;
 
-  if (opts.mini) {
+  if (isMini) {
     const miniStyle = theme === 'light'
-      ? 'padding:6px 8px 5px;border:1px solid #e2e8f0;border-radius:7px;background:#ffffff;break-inside:avoid;'
+      ? 'padding:6px 8px 5px;border:1px solid #cbd5e1;border-radius:7px;background:#ffffff;break-inside:avoid;'
       : '';
     return `<div class="svg-mini-card" style="${miniStyle}">
-      <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:4px;">
+      <div class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:3px 6px;margin-bottom:4px;">
         <div class="svg-graph-title" style="font-size:10.5px;font-weight:700;color:${titleColor};">${opts.title || 'Telemetry'}</div>
-        <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:6px;">${legendHtml}</div>
+        <div class="svg-graph-legend" style="display:flex;flex-wrap:wrap;gap:5px;">${legendHtml}</div>
       </div>
       ${svgBody}
     </div>`;
@@ -852,27 +940,36 @@ function buildSvgGraphHtml(series, opts = {}) {
 function buildMiniGraphGridHtml(title, panels, opts = {}) {
   const theme = opts.theme === 'light' ? 'light' : 'dark';
   const fullWidth = Boolean(opts.fullWidth);
-  const cards = (panels || []).map(p => buildSvgGraphHtml([p], {
+  const validPanels = (panels || []).filter(p => Array.isArray(p.values) && p.values.some(v => typeof v === 'number' && Number.isFinite(v)));
+  const isPdfThreeCol = theme === 'light' && !fullWidth && validPanels.length >= 5;
+  const cardW = fullWidth ? 560 : (isPdfThreeCol ? 220 : 280);
+  const cardH = fullWidth ? 120 : (isPdfThreeCol ? 98 : 108);
+
+  const cards = validPanels.map(p => buildSvgGraphHtml([p], {
     title: p.title || p.name,
     xLabels: opts.xLabels,
     minY: typeof p.minY === 'number' ? p.minY : 0,
     maxY: typeof p.maxY === 'number' ? p.maxY : undefined,
-    width: fullWidth ? 560 : 280,
-    height: fullWidth ? 120 : 108,
+    guides: p.guides,
+    band: p.band,
+    width: cardW,
+    height: cardH,
     theme,
     mini: true
   })).filter(Boolean);
   if (!cards.length) return '';
 
-  const gridStyle = fullWidth
-    ? 'display:grid;grid-template-columns:1fr;gap:8px;'
-    : 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
   const gridCls = fullWidth ? 'svg-graph-grid single-col' : 'svg-graph-grid';
 
   if (theme === 'light') {
+    const lightGridStyle = fullWidth
+      ? 'display:grid;grid-template-columns:1fr;gap:8px;'
+      : isPdfThreeCol
+        ? 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;'
+        : 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;';
     return `<div style="margin:8px 0 12px;break-inside:avoid;">
       <div style="font-size:11.5px;font-weight:700;color:#0f172a;margin-bottom:6px;">${title}</div>
-      <div class="${gridCls}" style="${gridStyle}">${cards.join('')}</div>
+      <div class="${gridCls}" style="${lightGridStyle}">${cards.join('')}</div>
     </div>`;
   }
 
@@ -880,16 +977,24 @@ function buildMiniGraphGridHtml(title, panels, opts = {}) {
     <summary class="svg-graph-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;cursor:pointer;list-style:none;">
       <div class="svg-graph-title" style="font-size:11px;font-weight:700;color:#cbd5e1;">▾ ${title}</div>
     </summary>
-    <div class="${gridCls}" style="${gridStyle}">${cards.join('')}</div>
+    <div class="${gridCls}">${cards.join('')}</div>
   </details>`;
 }
 
 function getCpuTask2GraphHtml(theme = 'dark') {
   const pts = sessionGraphs.cpuHeat;
   if (!pts || !pts.length) return '';
+  const pal = GRAPH_PALETTE[theme === 'light' ? 'light' : 'dark'];
   return buildMiniGraphGridHtml('CPU Task 2 · Sustained Heat & Load', [
-    { title: 'CPU Temp (°C)', name: 'Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp), minY: 0, maxY: 110 },
-    { title: 'CPU Load (%)', name: 'Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
+    {
+      title: 'CPU Temp (°C)', name: 'Temp', color: pal.gpuTemp, unit: '°C',
+      values: pts.map(p => p.temp), minY: 0, maxY: 110,
+      guides: [
+        { y: 85, color: pal.guideWarn },
+        { y: GpuLogic.CPU_KILL_TEMP_C || 98, color: pal.guideKill }
+      ]
+    },
+    { title: 'CPU Load (%)', name: 'Load', color: pal.gpuLoad, unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
   ], {
     xLabels: pts.map(p => `${p.t}s`),
     theme
@@ -899,13 +1004,42 @@ function getCpuTask2GraphHtml(theme = 'dark') {
 function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
   const pts = slotKey === 'dgpu' ? sessionGraphs.gpuDgpu : sessionGraphs.gpuIgpu;
   if (!pts || !pts.length) return '';
-  const label = titleOverride || (slotKey === 'dgpu' ? 'GPU Task 1 · Add-on dGPU Telemetry' : 'GPU Task 1 · Built-in iGPU Telemetry');
-  return buildMiniGraphGridHtml(label, [
-    { title: 'FPS', name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps), minY: 0 },
-    { title: 'Frame Time (ms)', name: 'Frame', color: '#c084fc', unit: ' ms', values: pts.map(p => p.frameMs), minY: 0 },
-    { title: 'GPU Temp (°C)', name: 'Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp), minY: 0, maxY: 110 },
-    { title: 'GPU Load (%)', name: 'Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
-  ], {
+  const pal = GRAPH_PALETTE[theme === 'light' ? 'light' : 'dark'];
+  const dual = hasDualGpu(currentScan);
+  const isDiscreteSlot = slotKey === 'dgpu' || (!dual && isSingleGpuDiscrete());
+  const defaultTitle = isDiscreteSlot
+    ? (dual ? 'GPU Task 1 · Add-on dGPU Telemetry' : 'GPU Task 1 · Discrete GPU Telemetry')
+    : 'GPU Task 1 · Built-in iGPU Telemetry';
+  const tempTitle = isDiscreteSlot ? 'dGPU Temp (°C)' : 'SoC / CPU Die Temp (°C)';
+  const killTemp = isDiscreteSlot ? (GpuLogic.GPU_KILL_TEMP_C || 92) : (GpuLogic.CPU_KILL_TEMP_C || 98);
+  const hasGpuPow = pts.some(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW));
+  const hasCpuPow = pts.some(p => typeof p.cpuPowerW === 'number' && Number.isFinite(p.cpuPowerW));
+  const hasBatPow = pts.some(p => typeof p.batteryDischargeW === 'number' && Number.isFinite(p.batteryDischargeW));
+  const panels = [
+    { title: 'FPS', name: 'FPS', color: pal.fps, unit: '', statMode: 'avgMin', values: pts.map(p => p.fps), minY: 0 },
+    {
+      title: 'Frame Time (ms)', name: 'Frame', color: pal.frameMs, unit: ' ms',
+      values: pts.map(p => p.frameMs), minY: 0
+    },
+    {
+      title: tempTitle, name: 'Temp', color: pal.gpuTemp, unit: '°C',
+      values: pts.map(p => p.temp), minY: 0, maxY: 110,
+      guides: [
+        { y: 85, color: pal.guideWarn },
+        { y: killTemp, color: pal.guideKill }
+      ]
+    },
+    { title: isDiscreteSlot ? 'dGPU Load (%)' : 'iGPU Load (%)', name: 'Load', color: pal.gpuLoad, unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
+  ];
+  if (hasGpuPow || hasCpuPow || hasBatPow) {
+    const powerTitle = hasGpuPow ? 'GPU Power (W)' : (hasCpuPow ? 'CPU Power (W)' : 'Battery Discharge (W)');
+    const powerVals = pts.map(p => (hasGpuPow ? p.gpuPowerW : (hasCpuPow ? p.cpuPowerW : p.batteryDischargeW)));
+    panels.push({
+      title: powerTitle, name: 'Power', color: theme === 'light' ? '#0f766e' : '#2dd4bf', unit: ' W',
+      values: powerVals, minY: 0
+    });
+  }
+  return buildMiniGraphGridHtml(titleOverride || defaultTitle, panels, {
     xLabels: pts.map(p => `${p.t}s`),
     theme
   });
@@ -929,19 +1063,64 @@ function getGpuTask3GraphHtml(slotOrTheme = 'dark', themeArg = 'dark', titleOver
       ? sessionGraphs.gpuCombinedIgpu
       : (sessionGraphs.gpuCombinedDgpu.length ? sessionGraphs.gpuCombinedDgpu : sessionGraphs.gpuCombinedIgpu.length ? sessionGraphs.gpuCombinedIgpu : sessionGraphs.gpuCombined);
   if (!pts || !pts.length) return '';
-  const defaultTitle = slotKey === 'dgpu'
-    ? 'Add-on dGPU Task 3 · Combined CPU + GPU Telemetry'
-    : slotKey === 'igpu'
-      ? 'Built-in iGPU Task 3 · Combined CPU + GPU Telemetry'
-      : 'GPU Task 3 · Combined CPU + GPU Telemetry';
-  return buildMiniGraphGridHtml(titleOverride || defaultTitle, [
-    { title: 'FPS', name: 'FPS', color: '#10b981', unit: '', values: pts.map(p => p.fps), minY: 0 },
-    { title: 'Frame Time (ms)', name: 'Frame', color: '#c084fc', unit: ' ms', values: pts.map(p => p.frameMs), minY: 0 },
-    { title: 'GPU Temp (°C)', name: 'GPU Temp', color: '#f97316', unit: '°C', values: pts.map(p => p.temp), minY: 0, maxY: 110 },
-    { title: 'GPU Load (%)', name: 'GPU Load', color: '#38bdf8', unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 },
-    { title: 'CPU Temp (°C)', name: 'CPU Temp', color: '#f43f5e', unit: '°C', values: pts.map(p => p.cpuTemp), minY: 0, maxY: 110 },
-    { title: 'CPU Load (%)', name: 'CPU Load', color: '#facc15', unit: '%', values: pts.map(p => p.cpuLoad), minY: 0, maxY: 100 }
-  ], {
+
+  const pal = GRAPH_PALETTE[theme === 'light' ? 'light' : 'dark'];
+  const dual = hasDualGpu(currentScan);
+  const isDiscreteSlot = slotKey === 'dgpu' || (slotKey === 'igpu' && !dual && isSingleGpuDiscrete());
+  const defaultTitle = isDiscreteSlot
+    ? (dual ? 'Add-on dGPU Task G · Combined CPU + GPU Telemetry' : 'Discrete GPU Task G · Combined CPU + GPU Telemetry')
+    : 'Built-in iGPU Task G · Combined CPU + GPU Telemetry';
+  const tempTitle = isDiscreteSlot ? 'dGPU Temp (°C)' : 'SoC / CPU Die Temp (°C)';
+  const killTemp = isDiscreteSlot ? (GpuLogic.GPU_KILL_TEMP_C || 92) : (GpuLogic.CPU_KILL_TEMP_C || 98);
+
+  const panels = [
+    { title: 'FPS', name: 'FPS', color: pal.fps, unit: '', statMode: 'avgMin', values: pts.map(p => p.fps), minY: 0 },
+    {
+      title: 'Frame Time (ms)', name: 'Frame', color: pal.frameMs, unit: ' ms',
+      values: pts.map(p => p.frameMs), minY: 0
+    },
+    {
+      title: tempTitle, name: 'Temp', color: pal.gpuTemp, unit: '°C',
+      values: pts.map(p => (isDiscreteSlot ? p.temp : (typeof p.temp === 'number' ? p.temp : p.cpuTemp))),
+      minY: 0, maxY: 110,
+      guides: [
+        { y: 85, color: pal.guideWarn },
+        { y: killTemp, color: pal.guideKill }
+      ]
+    },
+    { title: isDiscreteSlot ? 'dGPU Load (%)' : 'iGPU Load (%)', name: 'GPU Load', color: pal.gpuLoad, unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
+  ];
+
+  // For iGPU Task G, SoC / CPU Die Temp IS CPU Temp — omit duplicate CPU Temp chart
+  if (isDiscreteSlot) {
+    panels.push({
+      title: 'CPU Temp (°C)', name: 'CPU Temp', color: pal.cpuTemp, unit: '°C',
+      values: pts.map(p => p.cpuTemp), minY: 0, maxY: 110,
+      guides: [
+        { y: 85, color: pal.guideWarn },
+        { y: GpuLogic.CPU_KILL_TEMP_C || 98, color: pal.guideKill }
+      ]
+    });
+  }
+
+  panels.push({
+    title: 'CPU Load (%)', name: 'CPU Load', color: pal.cpuLoad, unit: '%',
+    values: pts.map(p => p.cpuLoad), minY: 0, maxY: 100
+  });
+
+  const hasGpuPow = pts.some(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW));
+  const hasCpuPow = pts.some(p => typeof p.cpuPowerW === 'number' && Number.isFinite(p.cpuPowerW));
+  const hasBatPow = pts.some(p => typeof p.batteryDischargeW === 'number' && Number.isFinite(p.batteryDischargeW));
+  if (hasGpuPow || hasCpuPow || hasBatPow) {
+    const powerTitle = hasBatPow ? 'Battery Discharge (W)' : (hasGpuPow ? 'GPU Power (W)' : 'CPU Power (W)');
+    const powerVals = pts.map(p => (hasBatPow ? p.batteryDischargeW : (hasGpuPow ? p.gpuPowerW : p.cpuPowerW)));
+    panels.push({
+      title: powerTitle, name: 'Power', color: theme === 'light' ? '#0f766e' : '#2dd4bf', unit: ' W',
+      values: powerVals, minY: 0
+    });
+  }
+
+  return buildMiniGraphGridHtml(titleOverride || defaultTitle, panels, {
     xLabels: pts.map(p => `${p.t}s`),
     theme
   });
@@ -950,8 +1129,9 @@ function getGpuTask3GraphHtml(slotOrTheme = 'dark', themeArg = 'dark', titleOver
 function getRamTask2GraphHtml(theme = 'dark') {
   const pts = sessionGraphs.ramDeep;
   if (!pts || !pts.length) return '';
+  const pal = GRAPH_PALETTE[theme === 'light' ? 'light' : 'dark'];
   return buildMiniGraphGridHtml('RAM Task 2 · Deep 5-Pass Bandwidth', [
-    { title: 'RAM Bandwidth (MB/s)', name: 'Bandwidth', color: '#a855f7', unit: ' MB/s', values: pts.map(p => p.speed), minY: 0 }
+    { title: 'RAM Bandwidth (MB/s)', name: 'Bandwidth', color: pal.ram, unit: ' MB/s', values: pts.map(p => p.speed), minY: 0 }
   ], {
     xLabels: pts.map(p => p.label),
     fullWidth: true,
@@ -962,8 +1142,9 @@ function getRamTask2GraphHtml(theme = 'dark') {
 function getDiskTask2GraphHtml(theme = 'dark') {
   const pts = sessionGraphs.diskSustained;
   if (!pts || !pts.length) return '';
+  const pal = GRAPH_PALETTE[theme === 'light' ? 'light' : 'dark'];
   return buildMiniGraphGridHtml('Storage Task 2 · Sustained Write (128MB Chunks)', [
-    { title: 'Sustained Write (MB/s)', name: 'Write', color: '#f59e0b', unit: ' MB/s', values: pts.map(p => p.speed), minY: 0 }
+    { title: 'Sustained Write (MB/s)', name: 'Write', color: pal.disk, unit: ' MB/s', values: pts.map(p => p.speed), minY: 0 }
   ], {
     xLabels: pts.map(p => p.label),
     fullWidth: true,
@@ -996,9 +1177,16 @@ function renderAllSavedGraphs() {
 function buildPdfReportHtml() {
   const d = currentScan;
   if (!d) return '<h1>No scan data available</h1>';
-  const sc = d.score || { overall: '--', grade: '-', verdict: { label: 'N/A', burmese: '' }, breakdown: {} };
+  const sc = d.score || { overall: '--', grade: '-', verdict: { label: 'N/A', burmese: '' }, breakdown: {}, blockers: [] };
   const dateStr = new Date().toLocaleString();
-  const badgeColor = sc.overall >= 80 ? '#059669' : sc.overall >= 60 ? '#d97706' : '#dc2626';
+  const hasBlockers = Array.isArray(sc.blockers) && sc.blockers.length > 0;
+  const badgeColor = (hasBlockers || typeof sc.overall !== 'number' || sc.overall < 55)
+    ? '#dc2626'
+    : sc.overall >= 85
+      ? '#059669'
+      : sc.overall >= 70
+        ? '#0284c7'
+        : '#d97706';
 
   const slotsStr = d.memory.slots?.length
     ? d.memory.slots.map((s, i) => `Slot ${i + 1}: ${s.sizeGB}GB ${s.type} ${s.clockSpeed}`).join(' | ')
@@ -1041,6 +1229,9 @@ function buildPdfReportHtml() {
     </tr>
   `).join('');
 
+  const dual = hasDualGpu(d);
+  const singleDiscrete = !dual && isSingleGpuDiscrete();
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -1056,7 +1247,8 @@ function buildPdfReportHtml() {
   .score-grade { font-size: 12px; font-weight: 700; color: #334155; margin-top: 2px; }
   .verdict { display: inline-block; background: ${badgeColor}; color: #fff; padding: 3px 10px; border-radius: 99px; font-weight: 700; font-size: 11px; margin-bottom: 4px; }
   h2 { font-size: 14px; color: #0f172a; border-left: 4px solid #ea580c; padding-left: 8px; margin: 16px 0 8px; break-after: avoid; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  tr { break-inside: avoid; }
   th, td { border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; vertical-align: top; }
   th { background: #f1f5f9; font-weight: 700; color: #334155; width: 28%; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -1083,7 +1275,7 @@ function buildPdfReportHtml() {
     </div>
     <div>
       <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.4.2): ${sc.overall} / 100</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.5.0): ${sc.overall} / 100</div>
       <div style="color:#475569">${sc.verdict.burmese || ''}</div>
     </div>
   </div>
@@ -1106,24 +1298,99 @@ function buildPdfReportHtml() {
     <tr><th>CPU Task 2 · Sustained Heat Stress</th><td>${sessionResults.cpuHeat !== 'Not Run' ? sessionResults.cpuHeat : (savedStressResults.cpuHeat?.detail || 'Not Run')}</td></tr>
     ${(() => {
       const fmtGpuSlot = (slot, saved, fallback) => {
-        if (slot && (typeof slot.score === 'number' || slot.detail)) {
-          const sc = typeof slot.score === 'number' ? `<strong>${slot.score}/100</strong>` : '';
-          const rend = slot.renderer ? ` • ${slot.renderer}` : '';
-          const det = slot.detail ? ` • ${slot.detail}` : '';
-          return `${sc}${rend}${det}`.replace(/^ • /, '') || fallback || 'Not Run';
+        const task1 = slot?.task1 || null;
+        const src = task1 || (!slot?.task3 ? slot : null) || saved;
+        if (src && (typeof src.score === 'number' || src.detail)) {
+          const detailHasScore = typeof src.detail === 'string' && /\d+\s*\/\s*100/.test(src.detail);
+          const scoreStr = (typeof src.score === 'number' && !detailHasScore) ? `<strong>${src.score}/100</strong>` : '';
+          const rend = slot?.renderer ? ` • ${GpuLogic.formatShortRenderer ? GpuLogic.formatShortRenderer(slot.renderer) : slot.renderer}` : '';
+          const metrics = [];
+          if (typeof src.avgFps === 'number') metrics.push(`Avg ${src.avgFps} FPS${src.avgFrameMs ? ` (${src.avgFrameMs} ms)` : ''}`);
+          if (typeof src.onePctLowFps === 'number') metrics.push(`1% Low ${src.onePctLowFps} FPS`);
+          if (typeof src.stabilityPct === 'number') metrics.push(`Stability ${src.stabilityPct}%`);
+          if (typeof src.peakTempC === 'number') metrics.push(`Peak ${src.peakTempC}°C`);
+          const detStr = src.detail
+            ? ` • ${src.detail}`
+            : (metrics.length ? ` • ${metrics.join(' • ')}` : '');
+          return `${scoreStr}${rend}${detStr}`.replace(/^ • /, '') || fallback || 'Not Run';
         }
-        if (saved?.detail) return `${typeof saved.score === 'number' ? `<strong>${saved.score}/100</strong> • ` : ''}${saved.detail}`;
         return fallback && fallback !== 'Not Run' ? fallback : 'Not Run';
       };
+
+      const fmtAuxTask = (slotKey, taskId, savedKey) => {
+        const card = gpuSlotStatus[slotKey]?.tasks?.[taskId] || null;
+        const saved = savedStressResults[savedKey] || null;
+        if (card) {
+          const st = String(card.status || '').toUpperCase();
+          const sc = typeof card.score === 'number' ? ` (${card.score}/100)` : '';
+          return `<strong>${st}${sc}</strong>${card.summary ? ` • ${card.summary}` : ''}`;
+        }
+        if (saved) {
+          const st = String(saved.status || '').toUpperCase();
+          const sc = typeof saved.score === 'number' && !(typeof saved.detail === 'string' && /\d+\s*\/\s*100/.test(saved.detail)) ? ` (${saved.score}/100)` : '';
+          return `<strong>${st}${sc}</strong>${saved.detail ? ` • ${saved.detail}` : ''}`;
+        }
+        return null;
+      };
+
       const igpuStr = fmtGpuSlot(gpuSlotStatus.igpu, savedStressResults.gpuIgpu, sessionResults.gpuIgpu);
       const dgpuStr = fmtGpuSlot(gpuSlotStatus.dgpu, savedStressResults.gpuDgpu, sessionResults.gpuDgpu);
       const igpuVramStr = savedStressResults.gpuVramIgpu?.detail || savedStressResults.gpuVram?.detail || 'Not Run';
       const dgpuVramStr = savedStressResults.gpuVramDgpu?.detail || 'Not Run';
-      const acStr = savedStressResults.acDrain?.detail || 'No AC Power Drain Detected';
-      return (hasDualGpu(d)
-        ? `<tr><th>GPU Task 1 · Built-in iGPU Stress</th><td>${igpuStr}</td></tr><tr><th>GPU Task 1 · Add-on dGPU Stress</th><td>${dgpuStr}</td></tr><tr><th>GPU Task 2 · Built-in iGPU VRAM Check</th><td>${igpuVramStr}</td></tr><tr><th>GPU Task 2 · Add-on dGPU VRAM Check</th><td>${dgpuVramStr}</td></tr>`
-        : `<tr><th>GPU Task 1 · GPU Cooling & Stability</th><td>${igpuStr}</td></tr><tr><th>GPU Task 2 · Video Memory (VRAM) Check</th><td>${igpuVramStr}</td></tr>`)
-        + `<tr><th>GPU Task 3 · Power & AC Charger Check</th><td>${acStr}</td></tr>`;
+
+      const combParts = [];
+      const igpuT3 = gpuSlotStatus.igpu?.task3 || savedStressResults.gpuCombinedIgpu;
+      const dgpuT3 = gpuSlotStatus.dgpu?.task3 || savedStressResults.gpuCombinedDgpu;
+      if (igpuT3) {
+        const lbl = dual ? 'iGPU' : (singleDiscrete ? 'dGPU' : 'GPU');
+        const hasSc = typeof igpuT3.detail === 'string' && /\d+\s*\/\s*100/.test(igpuT3.detail);
+        const scPart = (typeof igpuT3.score === 'number' && !hasSc) ? `${igpuT3.score}/100` : (hasSc ? '' : (igpuT3.status?.toUpperCase() || ''));
+        combParts.push(`${lbl}:${scPart ? ` <strong>${scPart}</strong>` : ''}${igpuT3.detail ? ` • ${igpuT3.detail}` : ''}`);
+      }
+      if (dual && dgpuT3) {
+        const hasSc = typeof dgpuT3.detail === 'string' && /\d+\s*\/\s*100/.test(dgpuT3.detail);
+        const scPart = (typeof dgpuT3.score === 'number' && !hasSc) ? `${dgpuT3.score}/100` : (hasSc ? '' : (dgpuT3.status?.toUpperCase() || ''));
+        combParts.push(`dGPU:${scPart ? ` <strong>${scPart}</strong>` : ''}${dgpuT3.detail ? ` • ${dgpuT3.detail}` : ''}`);
+      }
+      const task3Ran = combParts.length > 0
+        || sessionGraphs.gpuCombinedIgpu.length > 0
+        || sessionGraphs.gpuCombinedDgpu.length > 0
+        || Boolean(savedStressResults.acDrain);
+      const acStatus = savedStressResults.acDrain?.detail
+        ? `<span style="color:#d97706;font-weight:700">${savedStressResults.acDrain.detail}</span>`
+        : (d.battery?.hasBattery
+          ? (d.battery?.acConnected
+            ? '<span style="color:#059669;font-weight:600">AC Held Charge</span>'
+            : '<span style="color:#64748b;font-weight:600">On Battery</span>')
+          : '<span style="color:#64748b;font-weight:600">Desktop AC</span>');
+      const task3Str = !task3Ran
+        ? 'Not Run'
+        : `${combParts.length ? `${combParts.join('<br>')} • ` : ''}${acStatus}`;
+
+      const auxRows = [];
+      const auxDefs = [
+        { id: 'A', label: 'Task A · GPU Compute', igpuKey: 'gpuComputeIgpu', dgpuKey: 'gpuComputeDgpu' },
+        { id: 'B', label: 'Task B · Host↔GPU Transfer', igpuKey: 'gpuTransferIgpu', dgpuKey: 'gpuTransferDgpu' },
+        { id: 'D', label: 'Task D · Graphics Render', igpuKey: 'gpuRenderIgpu', dgpuKey: 'gpuRenderDgpu' },
+        { id: 'F', label: 'Task F · Repeated Correctness', igpuKey: 'gpuRepeatIgpu', dgpuKey: 'gpuRepeatDgpu' }
+      ];
+      for (const def of auxDefs) {
+        const iVal = fmtAuxTask('igpu', def.id, def.igpuKey);
+        const dVal = dual ? fmtAuxTask('dgpu', def.id, def.dgpuKey) : null;
+        if (iVal || dVal) {
+          const parts = [];
+          if (iVal) parts.push(`${dual ? 'iGPU: ' : ''}${iVal}`);
+          if (dVal) parts.push(`dGPU: ${dVal}`);
+          auxRows.push(`<tr><th>GPU ${def.label}</th><td>${parts.join('<br>')}</td></tr>`);
+        }
+      }
+
+      const singleTitle = singleDiscrete ? 'Discrete GPU Sustained Stress' : 'GPU Sustained Stress';
+      return (dual
+        ? `<tr><th>GPU Task E · Built-in iGPU Stress</th><td>${igpuStr}</td></tr><tr><th>GPU Task E · Add-on dGPU Stress</th><td>${dgpuStr}</td></tr><tr><th>GPU Task C · Built-in iGPU VRAM Check</th><td>${igpuVramStr}</td></tr><tr><th>GPU Task C · Add-on dGPU VRAM Check</th><td>${dgpuVramStr}</td></tr>`
+        : `<tr><th>GPU Task E · ${singleTitle}</th><td>${igpuStr}</td></tr><tr><th>GPU Task C · VRAM Capacity &amp; Integrity</th><td>${igpuVramStr}</td></tr>`)
+        + `<tr><th>GPU Task G · Combined CPU + GPU Stress</th><td>${task3Str}</td></tr>`
+        + auxRows.join('');
     })()}
     <tr><th>RAM Tasks 1 & 2 · Speed & Bit-Error Check</th><td>${sessionResults.ramBench !== 'Not Run' ? sessionResults.ramBench : (savedStressResults.ramBench?.detail || 'Not Run')}</td></tr>
     <tr><th>Storage Task 1 · Quick Speed (64MB)</th><td>${sessionResults.diskBench !== 'Not Run' ? sessionResults.diskBench : (savedStressResults.diskBench?.detail || 'Not Run')}</td></tr>
@@ -1134,10 +1401,10 @@ function buildPdfReportHtml() {
   ${(() => {
     const pdfGraphs = [
       getCpuTask2GraphHtml('light'),
-      getGpuTaskGraphHtml('igpu', 'light', hasDualGpu(d) ? 'GPU Task 1 · Built-in iGPU Telemetry' : 'GPU Task 1 · GPU Telemetry'),
-      getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task 1 · Add-on dGPU Telemetry'),
-      getGpuTask3GraphHtml('igpu', 'light', hasDualGpu(d) ? 'GPU Task 3 · Built-in iGPU Combined (CPU + GPU)' : 'GPU Task 3 · Combined (CPU + GPU)'),
-      getGpuTask3GraphHtml('dgpu', 'light', 'GPU Task 3 · Add-on dGPU Combined (CPU + GPU)'),
+      getGpuTaskGraphHtml('igpu', 'light', dual ? 'GPU Task 1 · Built-in iGPU Telemetry' : (singleDiscrete ? 'GPU Task 1 · Discrete GPU Telemetry' : 'GPU Task 1 · GPU Telemetry')),
+      ...(dual || sessionGraphs.gpuDgpu.length ? [getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task 1 · Add-on dGPU Telemetry')] : []),
+      getGpuTask3GraphHtml('igpu', 'light', dual ? 'GPU Task 3 · Built-in iGPU Combined (CPU + GPU)' : (singleDiscrete ? 'GPU Task 3 · Discrete GPU Combined (CPU + GPU)' : 'GPU Task 3 · Combined (CPU + GPU)')),
+      ...(dual || sessionGraphs.gpuCombinedDgpu.length ? [getGpuTask3GraphHtml('dgpu', 'light', 'GPU Task 3 · Add-on dGPU Combined (CPU + GPU)')] : []),
       getRamTask2GraphHtml('light'),
       getDiskTask2GraphHtml('light')
     ].filter(Boolean);
@@ -1202,18 +1469,32 @@ function buildPdfReportHtml() {
     `;
   })()}
 
-  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.4.2 • ${dateStr}</div>
+  <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.5.0 • ${dateStr}</div>
 </body>
 </html>`;
 }
 
 document.getElementById('btnRescan').addEventListener('click', async () => {
   if (!confirm('Clear all saved test results, graphs & scores and re-scan hardware from scratch?')) return;
+  if (gpuVramRunning) gpuVramAbortRequested = true;
+  if (gpuAuxTaskRunning) gpuAuxTaskRunning.abort = true;
+  if (_sessionSaveTimer) { clearTimeout(_sessionSaveTimer); _sessionSaveTimer = null; }
+  if (gpuProgHideTimer) { clearTimeout(gpuProgHideTimer); gpuProgHideTimer = null; }
+  if (gpuRunning) {
+    stopGpuBench(false, null, false, null, true);
+  }
+  if (cpuHeatTimer) {
+    fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
+    clearInterval(cpuHeatTimer);
+    cpuHeatTimer = null;
+    setCpuHeatLocked(false);
+  }
   try {
     await fetch('/api/reset-all', { method: 'POST' });
   } catch (_) {}
   try {
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem('flamelion_reopen_tab');
   } catch (_) {}
 
   // Reset in-memory state
@@ -1236,11 +1517,28 @@ document.getElementById('btnRescan').addEventListener('click', async () => {
     sessionGraphs[k] = [];
   });
   acStressStartBatPct = null;
+  acDischargeTicks = 0;
   acDrainReported = false;
+  gpuAutoStoppedReason = null;
+  peakGpuTemp = null;
+  peakSocTemp = null;
+  gpuActiveThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
+  cpuHeatThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
+  if (typeof resetGpuArtifactsFlag === 'function') {
+    resetGpuArtifactsFlag('igpu');
+    resetGpuArtifactsFlag('dgpu');
+  }
   const batWarn = document.getElementById('acDrainWarningBat');
   if (batWarn) {
     batWarn.textContent = '';
     batWarn.classList.add('hidden');
+  }
+  const phaseHud = document.getElementById('gpuPhaseHud');
+  if (phaseHud) phaseHud.textContent = `IDLE · 00:00 / ${formatMmSs(gpuBenchDurationSec)}`;
+  const scaleHud = document.getElementById('gpuScaleHud');
+  if (scaleHud) scaleHud.textContent = 'FBO 1280×720 · ALU 8× · 1 pass';
+  if (typeof updateGpuThermalStrip === 'function') {
+    updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, null);
   }
 
   // Clear all task texts, badges, graphs & breakdown strips
@@ -1254,7 +1552,18 @@ document.getElementById('btnRescan').addEventListener('click', async () => {
   });
   ['igpuTask1Breakdown', 'igpuTask3Breakdown', 'dgpuTask1Breakdown', 'dgpuTask3Breakdown'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.add('hidden');
+    if (el) {
+      el.innerHTML = '';
+      el.classList.add('hidden');
+    }
+  });
+  [
+    'igpuProgWrap', 'dgpuProgWrap', 'igpuTask3ProgWrap', 'dgpuTask3ProgWrap', 'cpuProgWrap',
+    'igpuTaskAProgWrap', 'igpuTaskBProgWrap', 'igpuTaskDProgWrap', 'igpuTaskFProgWrap',
+    'dgpuTaskAProgWrap', 'dgpuTaskBProgWrap', 'dgpuTaskDProgWrap', 'dgpuTaskFProgWrap'
+  ].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
   });
 
   // Clear Interactive, Physical & Board highlights/checkboxes
@@ -1303,7 +1612,7 @@ document.getElementById('btnExport').addEventListener('click', async () => {
     a.href = url;
     a.download = filename.replace('.pdf', '.html');
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 });
 
@@ -1385,21 +1694,41 @@ function renderLastTested() {
     }
   };
 
-  setEl('cpuLastTested', savedStressResults.cpuHeat);
+  setEl('cpuLastTested', savedStressResults.cpuHeat || savedStressResults.cpuBench);
   setEl('ramLastTested', savedStressResults.ramBench);
   setEl('diskLastTested', savedStressResults.diskBench);
 
   const gpuEl = document.getElementById('gpuLastTested');
   if (gpuEl) {
+    const dual = hasDualGpu(currentScan);
+    const singleDiscrete = !dual && typeof isSingleGpuDiscrete === 'function' && isSingleGpuDiscrete();
     const parts = [];
-    if (savedStressResults.gpuIgpu?.testedAt) parts.push(`iGPU: ${formatTestedAt(savedStressResults.gpuIgpu.testedAt)}`);
-    if (savedStressResults.gpuDgpu?.testedAt) parts.push(`dGPU: ${formatTestedAt(savedStressResults.gpuDgpu.testedAt)}`);
+    const igpuTs = Math.max(
+      savedStressResults.gpuIgpu?.testedAt || 0,
+      savedStressResults.gpuCombinedIgpu?.testedAt || 0,
+      savedStressResults.gpuVramIgpu?.testedAt || 0,
+      savedStressResults.gpuComputeIgpu?.testedAt || 0,
+      savedStressResults.gpuTransferIgpu?.testedAt || 0,
+      savedStressResults.gpuRenderIgpu?.testedAt || 0,
+      savedStressResults.gpuRepeatIgpu?.testedAt || 0
+    );
+    const dgpuTs = Math.max(
+      savedStressResults.gpuDgpu?.testedAt || 0,
+      savedStressResults.gpuCombinedDgpu?.testedAt || 0,
+      savedStressResults.gpuVramDgpu?.testedAt || 0,
+      savedStressResults.gpuComputeDgpu?.testedAt || 0,
+      savedStressResults.gpuTransferDgpu?.testedAt || 0,
+      savedStressResults.gpuRenderDgpu?.testedAt || 0,
+      savedStressResults.gpuRepeatDgpu?.testedAt || 0
+    );
+    if (igpuTs > 0) parts.push(`${dual ? 'iGPU' : (singleDiscrete ? 'dGPU' : 'GPU')}: ${formatTestedAt(igpuTs)}`);
+    if (dual && dgpuTs > 0) parts.push(`dGPU: ${formatTestedAt(dgpuTs)}`);
     if (!parts.length && savedStressResults.gpuStress?.testedAt) parts.push(formatTestedAt(savedStressResults.gpuStress.testedAt));
     gpuEl.textContent = parts.length ? `🕒 Last tested — ${parts.join(' • ')}` : '';
   }
 }
 
-async function reportStressResult(type, status, detail, testedAt, extra = {}) {
+async function reportStressResult(type, status, detail, testedAt, extra = {}, shouldSave = true) {
   savedStressResults[type] = {
     status,
     detail,
@@ -1407,7 +1736,7 @@ async function reportStressResult(type, status, detail, testedAt, extra = {}) {
     testedAt: testedAt || Date.now()
   };
   renderLastTested();
-  if (typeof saveSessionState === 'function') saveSessionState();
+  if (shouldSave && typeof saveSessionState === 'function') saveSessionState();
   try {
     const resp = await fetch('/api/stress-result', {
       method: 'POST',
@@ -1451,8 +1780,28 @@ function setTaskBadge(id, state, text) {
 }
 
 document.getElementById('btnClearCpu')?.addEventListener('click', () => {
-  clearStressTest(['cpuBench', 'cpuHeat'], () => {
+  if (cpuHeatTimer) return;
+  const clearTypes = ['cpuBench', 'cpuHeat'];
+  if (!savedStressResults.gpuCombinedIgpu && !savedStressResults.gpuCombinedDgpu) {
+    clearTypes.push('acDrain');
+  }
+  clearStressTest(clearTypes, () => {
     sessionResults.cpu = null;
+    sessionResults.cpuBench = 'Not Run';
+    sessionResults.cpuHeat = 'Not Run';
+    cpuHeatPeakTemp = null;
+    cpuHeatTempSamples = [];
+    cpuHeatThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
+    if (!savedStressResults.gpuCombinedIgpu && !savedStressResults.gpuCombinedDgpu) {
+      acStressStartBatPct = null;
+      acDischargeTicks = 0;
+      acDrainReported = false;
+      const batWarn = document.getElementById('acDrainWarningBat');
+      if (batWarn) {
+        batWarn.textContent = '';
+        batWarn.classList.add('hidden');
+      }
+    }
     sessionGraphs.cpuHeat = [];
     renderGraphInto('cpuTask2Graph', '');
     ['cpuTask1Result', 'cpuTask2Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
@@ -1462,38 +1811,96 @@ document.getElementById('btnClearCpu')?.addEventListener('click', () => {
 });
 
 function clearSingleGpuPanel(slotKey) {
-  const isDgpu = slotKey === 'dgpu';
-  const prefix = isDgpu ? 'dgpu' : 'igpu';
-  const typesToClear = isDgpu ? ['gpuDgpu', 'gpuVramDgpu'] : ['gpuIgpu', 'gpuStress', 'gpuVramIgpu', 'gpuVram'];
+  if (gpuRunning || gpuVramRunning) return;
+  const dual = hasDualGpu(currentScan);
+  const keys = GpuLogic.getSlotKeys(slotKey, dual);
+  const prefix = keys.uiPrefix;
+  const otherSlot = keys.panelSlot === 'dgpu' ? 'igpu' : 'dgpu';
+  const otherHasCombined = Boolean(gpuSlotStatus[otherSlot]?.task3 || savedStressResults[otherSlot === 'dgpu' ? 'gpuCombinedDgpu' : 'gpuCombinedIgpu']);
+  const typesToClear = [...keys.clearKeys];
+  if ((!dual || !otherHasCombined) && !typesToClear.includes('acDrain')) {
+    typesToClear.push('acDrain');
+  }
+  const clearingAcDrain = typesToClear.includes('acDrain');
+
   clearStressTest(typesToClear, () => {
-    if (isDgpu) {
-      sessionResults.gpuDgpu = null;
+    if (keys.panelSlot === 'dgpu') {
+      sessionResults.gpuDgpu = 'Not Run';
       gpuSlotStatus.dgpu = null;
       sessionGraphs.gpuDgpu = [];
       sessionGraphs.gpuCombinedDgpu = [];
     } else {
-      sessionResults.gpuIgpu = null;
+      sessionResults.gpuIgpu = 'Not Run';
       gpuSlotStatus.igpu = null;
       sessionGraphs.gpuIgpu = [];
       sessionGraphs.gpuCombinedIgpu = [];
+      if (!dual) {
+        sessionResults.gpuDgpu = 'Not Run';
+        gpuSlotStatus.dgpu = null;
+        sessionGraphs.gpuDgpu = [];
+        sessionGraphs.gpuCombinedDgpu = [];
+      }
     }
     if (!gpuSlotStatus.igpu && !gpuSlotStatus.dgpu) {
       sessionResults.gpu = null;
       sessionGraphs.gpuCombined = [];
     }
+    if (typeof resetGpuArtifactsFlag === 'function') {
+      resetGpuArtifactsFlag(keys.panelSlot);
+      if (!dual) resetGpuArtifactsFlag('dgpu');
+    }
+    gpuAutoStoppedReason = null;
+    if (keys.panelSlot === 'dgpu' || !dual) peakGpuTemp = null;
+    if (keys.panelSlot === 'igpu' || !dual) peakSocTemp = null;
+    gpuActiveThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
+
+    if (clearingAcDrain) {
+      acStressStartBatPct = null;
+      acDischargeTicks = 0;
+      acDrainReported = false;
+      const batWarn = document.getElementById('acDrainWarningBat');
+      if (batWarn) {
+        batWarn.textContent = '';
+        batWarn.classList.add('hidden');
+      }
+    }
+
+    const phaseHud = document.getElementById('gpuPhaseHud');
+    if (phaseHud) phaseHud.textContent = `IDLE · 00:00 / ${formatMmSs(gpuBenchDurationSec)}`;
+    if (typeof updateGpuThermalStrip === 'function') {
+      updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, null);
+    }
+
     renderGraphInto(`${prefix}Task1Graph`, '');
     renderGraphInto(`${prefix}Task3Graph`, '');
-    [`${prefix}Task1Result`, `${prefix}Task2Result`, `${prefix}Task3Result`].forEach(id => {
+    [
+      `${prefix}Task1Result`, `${prefix}Task2Result`, `${prefix}Task3Result`,
+      `${prefix}TaskAResult`, `${prefix}TaskBResult`, `${prefix}TaskDResult`, `${prefix}TaskFResult`
+    ].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.textContent = '';
     });
     [`${prefix}Task1Breakdown`, `${prefix}Task3Breakdown`].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.classList.add('hidden');
+      if (el) {
+        el.innerHTML = '';
+        el.classList.add('hidden');
+      }
+    });
+    [
+      `${prefix}ProgWrap`, `${prefix}Task3ProgWrap`,
+      `${prefix}TaskAProgWrap`, `${prefix}TaskBProgWrap`, `${prefix}TaskDProgWrap`, `${prefix}TaskFProgWrap`
+    ].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
     });
     setTaskBadge(`${prefix}Task1Badge`, 'untested', 'Untested');
     setTaskBadge(`${prefix}Task2Badge`, 'untested', 'Untested');
     setTaskBadge(`${prefix}Task3Badge`, 'untested', 'Untested');
+    setTaskBadge(`${prefix}TaskABadge`, 'untested', 'Untested');
+    setTaskBadge(`${prefix}TaskBBadge`, 'untested', 'Untested');
+    setTaskBadge(`${prefix}TaskDBadge`, 'untested', 'Untested');
+    setTaskBadge(`${prefix}TaskFBadge`, 'untested', 'Untested');
     if (typeof renderGpuSlotStrip === 'function') renderGpuSlotStrip();
   });
 }
@@ -1504,6 +1911,7 @@ document.getElementById('btnClearDgpu')?.addEventListener('click', () => clearSi
 document.getElementById('btnClearRam')?.addEventListener('click', () => {
   clearStressTest(['ramBench'], () => {
     sessionResults.ram = null;
+    sessionResults.ramBench = 'Not Run';
     sessionGraphs.ramDeep = [];
     renderGraphInto('ramTask2Graph', '');
     ['ramTask1Result', 'ramTask2Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
@@ -1515,6 +1923,7 @@ document.getElementById('btnClearRam')?.addEventListener('click', () => {
 document.getElementById('btnClearDisk')?.addEventListener('click', () => {
   clearStressTest(['diskBench', 'diskSustained', 'diskSurface'], () => {
     sessionResults.disk = null;
+    sessionResults.diskBench = 'Not Run';
     sessionGraphs.diskSustained = [];
     renderGraphInto('diskTask2Graph', '');
     ['diskTask1Result', 'diskTask2Result', 'diskTask3Result'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
@@ -1672,7 +2081,6 @@ async function runSurfaceVerify(sizeMB, btnEl) {
         : `✅ PASS — 0 bad blocks & low latency (Max ${res.maxLatencyMs}ms < 500ms) • Disk ဖတ်ရာမှာ ကောင်းမွန်ပါတယ်`;
     const surfData = `📊 Data: Scanned ${sizeMB}MB (1MB random blocks) • I/O Errors: ${res.ioErrors} • Avg Latency: ${res.avgLatencyMs}ms • Max Latency: ${res.maxLatencyMs}ms`;
     out.innerHTML = `<span style="color:${color};font-weight:700">${reasonTxt}</span><br><span class="muted">${surfData}</span>`;
-    sessionResults.diskBench = `${reasonTxt} | ${surfData}`;
     if (res.status === 'fail') setTaskBadge('diskTask3Badge', 'fail', '❌ Fail (-80)');
     else if (res.status === 'warn') setTaskBadge('diskTask3Badge', 'warn', '⚠ Warn (-35)');
     else setTaskBadge('diskTask3Badge', 'pass', '✅ Pass (-0)');
@@ -1737,50 +2145,157 @@ document.getElementById('btnRamDeepShop')?.addEventListener('click', (e) => runD
 document.getElementById('btnRamDeepHome')?.addEventListener('click', (e) => runDeepRam('home', e.currentTarget));
 document.getElementById('btnHeat300')?.addEventListener('click', () => startHeatStress(300));
 
-// --- Sustained CPU Heat Stress (30s / 60s) with smooth 1s progress bar & verdict ---
+// --- Sustained CPU Heat Stress (30s / 60s / 120s / 5m) with kill-switch & sustained temp ---
 let cpuHeatTimer = null;
+let cpuProgHideTimer = null;
 let cpuHeatStartMs = 0;
 let cpuHeatDurSec = 0;
 let cpuHeatPeakTemp = null;
 let cpuHeatLatestTemp = null;
 let cpuHeatLatestLoad = 0;
+let cpuHeatTempSamples = [];
+let cpuHeatThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
 
-function getThermalVerdict(peakC, label = 'Cooling') {
-  if (peakC === null) return { status: 'pass', color: '#34d399', text: `✅ PASS — Completed sustained load with 0 crashes (Temp sensor restricted)` };
-  if (peakC < 80) return { status: 'pass', color: '#34d399', text: `✅ PASS — Excellent ${label}: Peak ${peakC}°C stayed below 80°C • ကောင်းမွန်ပါတယ်` };
-  if (peakC <= 90) return { status: 'warn', color: '#fbbf24', text: `⚠️ WARN — Warm under load: Peak ${peakC}°C (80–90°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်` };
-  return { status: 'fail', color: '#fb7185', text: `❌ FAIL — Overheating detected: Peak ${peakC}°C exceeded 90°C • အပူလွန်နေပါတယ်` };
+function getThermalVerdict(peakC, label = 'Cooling', autoStopped = false) {
+  if (autoStopped || (typeof peakC === 'number' && peakC >= (GpuLogic.CPU_KILL_TEMP_C || 98))) {
+    const tStr = typeof peakC === 'number' ? `${peakC}°C` : '≥98°C';
+    return {
+      status: 'fail',
+      color: '#fb7185',
+      badge: '❌ Fail (-50)',
+      text: `❌ FAIL — Thermal Kill-Switch triggered (${tStr} ≥ 98°C) • အပူလွန်၍ အလိုအလျောက်ရပ်ထားပါသည်`
+    };
+  }
+  if (peakC === null) {
+    return {
+      status: 'pass',
+      color: '#34d399',
+      badge: '✅ Pass (-0)',
+      text: `✅ PASS — Completed sustained load with 0 crashes (Temp sensor restricted)`
+    };
+  }
+  if (peakC >= 95) {
+    return {
+      status: 'warn',
+      color: '#fbbf24',
+      badge: '⚠ Warn (-30)',
+      text: `⚠️ WARN — Severe heat / thermal throttling: Sustained ${peakC}°C (95–97°C) • အပူလွန်နေပါတယ်`
+    };
+  }
+  if (peakC >= 90) {
+    return {
+      status: 'warn',
+      color: '#fbbf24',
+      badge: '⚠ Warn (-15)',
+      text: `⚠️ WARN — Hot under load: Sustained ${peakC}°C (90–94°C) • ဖုန်ရှင်း/Thermal Paste လဲသင့်`
+    };
+  }
+  if (peakC >= 80) {
+    return {
+      status: 'pass',
+      color: '#34d399',
+      badge: '✅ Pass (-5)',
+      text: `✅ PASS — Warm / Normal sustained ${label}: Sustained ${peakC}°C (80–89°C)`
+    };
+  }
+  return {
+    status: 'pass',
+    color: '#34d399',
+    badge: '✅ Pass (-0)',
+    text: `✅ PASS — Excellent ${label}: Sustained ${peakC}°C stayed below 80°C • ကောင်းမွန်ပါတယ်`
+  };
 }
 
-function finishCpuHeatStress(stoppedManually = false) {
+function setCpuHeatLocked(locked) {
+  ['btnHeat30', 'btnHeat60', 'btnHeat120', 'btnHeat300', 'btnClearCpu'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(locked);
+  });
+  // Mutual exclusion with GPU Task G Combined Stress
+  const activeSlot = typeof getActiveGpuPanelSlot === 'function' ? getActiveGpuPanelSlot() : 'igpu';
+  ['igpu', 'dgpu'].forEach(sk => {
+    const combBtn = document.getElementById(sk === 'dgpu' ? 'btnDgpuCombinedStress' : 'btnIgpuCombinedStress');
+    if (combBtn) {
+      combBtn.disabled = Boolean(locked) || gpuRunning || gpuVramRunning || Boolean(gpuAuxTaskRunning) || activeSlot !== sk;
+    }
+  });
+}
+
+function finishCpuHeatStress(stoppedManually = false, autoStopped = false, autoStopReason = null) {
   if (cpuHeatTimer) { clearInterval(cpuHeatTimer); cpuHeatTimer = null; }
+  if (cpuProgHideTimer) { clearTimeout(cpuProgHideTimer); cpuProgHideTimer = null; }
+  setCpuHeatLocked(false);
+  if (!gpuRunning && !gpuAuxTaskRunning) {
+    try { window.flameLionAPI?.setStressActive?.(false); } catch (_) {}
+  }
+
   const stopBtn = document.getElementById('btnHeatStop');
   const progWrap = document.getElementById('cpuProgWrap');
   const progBar = document.getElementById('cpuProgBar');
   const out = document.getElementById('cpuTask2Result');
   if (stopBtn) stopBtn.style.display = 'none';
   if (progBar) progBar.style.width = '100%';
-  setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+  cpuProgHideTimer = setTimeout(() => {
+    cpuProgHideTimer = null;
+    if (progWrap) progWrap.style.display = 'none';
+  }, 1200);
+
   const elapsedSec = Math.min(cpuHeatDurSec, Math.max(1, Math.round((Date.now() - cpuHeatStartMs) / 1000)));
-  const v = getThermalVerdict(cpuHeatPeakTemp, 'CPU Cooling');
-  const prefix = stoppedManually ? '⏹ Stopped Early • ' : '';
-  const dataLine = `📊 Data: ${stoppedManually ? `Ran ${elapsedSec}/${cpuHeatDurSec}s` : `Duration ${cpuHeatDurSec}s`} • Peak Temp: ${cpuHeatPeakTemp !== null ? `${cpuHeatPeakTemp}°C` : 'N/A'} • Current Temp: ${cpuHeatLatestTemp !== null ? `${cpuHeatLatestTemp}°C` : 'N/A'} • Load: ${cpuHeatLatestLoad || 100}%`;
+  const safeCpuLoad = typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : 0;
+
+  // Manual early stop before 15s (without thermal auto-stop) -> Incomplete, do NOT post fake PASS
+  if (stoppedManually && !autoStopped && elapsedSec < 15) {
+    const incData = `📊 Data: Stopped at ${elapsedSec}/${cpuHeatDurSec}s • Peak Temp: ${cpuHeatPeakTemp !== null ? `${cpuHeatPeakTemp}°C` : 'N/A'} • Load: ${safeCpuLoad}%`;
+    if (out) out.innerHTML = `<span style="color:#94a3b8;font-weight:700">⏹ Stopped Early (Incomplete — run ≥15s)</span><br><span class="muted">${incData}</span>`;
+    setTaskBadge('cpuTask2Badge', 'idle', '⏹ Incomplete');
+    return;
+  }
+
+  let sustainedTempC = cpuHeatPeakTemp;
+  if (cpuHeatTempSamples.length > 0) {
+    const tailCount = Math.max(1, Math.ceil(cpuHeatTempSamples.length * 0.3));
+    const tail = cpuHeatTempSamples.slice(-tailCount);
+    sustainedTempC = Math.round(tail.reduce((a, b) => a + b, 0) / tail.length);
+  }
+  const evalTemp = autoStopped
+    ? Math.max(typeof cpuHeatPeakTemp === 'number' ? cpuHeatPeakTemp : 98, typeof sustainedTempC === 'number' ? sustainedTempC : 98)
+    : (typeof sustainedTempC === 'number' ? sustainedTempC : cpuHeatPeakTemp);
+
+  const v = getThermalVerdict(evalTemp, 'CPU Cooling', autoStopped);
+  const prefix = autoStopped
+    ? `🛑 Auto-Stopped (${autoStopReason || '≥98°C'}) • `
+    : (stoppedManually ? '⏹ Stopped Early • ' : '');
+  const dataLine = `📊 Data: ${stoppedManually || autoStopped ? `Ran ${elapsedSec}/${cpuHeatDurSec}s` : `Duration ${cpuHeatDurSec}s`} • Peak Temp: ${cpuHeatPeakTemp !== null ? `${cpuHeatPeakTemp}°C` : 'N/A'} • Sustained (Last 30%): ${sustainedTempC !== null ? `${sustainedTempC}°C` : 'N/A'} • Load: ${safeCpuLoad}%`;
   sessionResults.cpuHeat = `${prefix}${v.text} | ${dataLine}`;
   if (out) out.innerHTML = `<span style="color:${v.color};font-weight:700">${prefix}${v.text}</span><br><span class="muted">${dataLine}</span>`;
-  if (v.status === 'fail') setTaskBadge('cpuTask2Badge', 'fail', '❌ Fail (-35)');
-  else if (v.status === 'warn') setTaskBadge('cpuTask2Badge', 'warn', '⚠ Warn (-15)');
-  else setTaskBadge('cpuTask2Badge', 'pass', '✅ Pass (-0)');
-  reportStressResult('cpuHeat', v.status, cpuHeatPeakTemp !== null ? `Peak ${cpuHeatPeakTemp}°C` : 'Load OK (Temp N/A)');
+  setTaskBadge('cpuTask2Badge', v.status, v.badge);
+
+  const detailStr = autoStopped
+    ? `Kill-Switch (${autoStopReason || `Peak ${cpuHeatPeakTemp ?? '≥98'}°C`})`
+    : (cpuHeatPeakTemp !== null ? `Peak ${cpuHeatPeakTemp}°C • Sustained ${sustainedTempC ?? cpuHeatPeakTemp}°C` : 'Load OK (Temp N/A)');
+  reportStressResult('cpuHeat', v.status, detailStr, Date.now(), {
+    ...(typeof cpuHeatPeakTemp === 'number' ? { peakTempC: cpuHeatPeakTemp } : {}),
+    ...(typeof sustainedTempC === 'number' ? { sustainedTempC } : {}),
+    ...(autoStopped ? { thermalAutoStop: true } : {})
+  });
 }
 
 async function startHeatStress(durationSec) {
+  if (gpuRunning && gpuStressMode === 'combined') {
+    alert('GPU Task G (Combined CPU + GPU) is already running. Stop it before starting CPU Task 2.');
+    return;
+  }
   const out = document.getElementById('cpuTask2Result');
   const stopBtn = document.getElementById('btnHeatStop');
   const progWrap = document.getElementById('cpuProgWrap');
   const progBar = document.getElementById('cpuProgBar');
-  if (cpuHeatTimer) clearInterval(cpuHeatTimer);
+  if (cpuHeatTimer) { clearInterval(cpuHeatTimer); cpuHeatTimer = null; }
+  if (cpuProgHideTimer) { clearTimeout(cpuProgHideTimer); cpuProgHideTimer = null; }
   setTaskBadge('cpuTask2Badge', 'running', 'Running…');
-  cpuHeatPeakTemp = cpuHeatLatestTemp;
+  setCpuHeatLocked(true);
+  cpuHeatPeakTemp = typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null;
+  cpuHeatTempSamples = [];
+  cpuHeatThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
   cpuHeatDurSec = durationSec;
   cpuHeatStartMs = Date.now();
   sessionGraphs.cpuHeat = [];
@@ -1794,7 +2309,8 @@ async function startHeatStress(durationSec) {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-    stopBtn.style.display = 'inline-block';
+    try { window.flameLionAPI?.setStressActive?.(true); } catch (_) {}
+    if (stopBtn) stopBtn.style.display = 'inline-block';
     if (progWrap) progWrap.style.display = 'block';
     if (progBar) progBar.style.width = '2%';
 
@@ -1806,14 +2322,21 @@ async function startHeatStress(durationSec) {
       const elapsed = Math.min(durationSec, Math.floor((Date.now() - cpuHeatStartMs) / 1000));
       const pct = Math.min(100, Math.round((elapsed / durationSec) * 100));
       if (progBar) progBar.style.width = `${pct}%`;
+      if (typeof cpuHeatLatestTemp === 'number' && Number.isFinite(cpuHeatLatestTemp)) {
+        cpuHeatTempSamples.push(cpuHeatLatestTemp);
+        if (cpuHeatPeakTemp === null || cpuHeatLatestTemp > cpuHeatPeakTemp) {
+          cpuHeatPeakTemp = cpuHeatLatestTemp;
+        }
+      }
+      const safeLoad = typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : 0;
       const tempStr = cpuHeatLatestTemp !== null
         ? `Temp: ${cpuHeatLatestTemp}°C (Peak: ${cpuHeatPeakTemp ?? cpuHeatLatestTemp}°C)`
         : 'Reading Temp...';
-      out.innerHTML = `<span style="color:#10b981;font-weight:700">${spin[tick % spin.length]} ACTIVE</span> • ${elapsed}/${durationSec}s (${pct}%) • Load: ${cpuHeatLatestLoad || 100}% (${threads}T) • ${tempStr}`;
+      out.innerHTML = `<span style="color:#10b981;font-weight:700">${spin[tick % spin.length]} ACTIVE</span> • ${elapsed}/${durationSec}s (${pct}%) • Load: ${safeLoad}% (${threads}T) • ${tempStr}`;
       pushGraphPoint(sessionGraphs.cpuHeat, {
         t: elapsed,
         temp: typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null,
-        load: typeof cpuHeatLatestLoad === 'number' && cpuHeatLatestLoad > 0 ? cpuHeatLatestLoad : 100
+        load: safeLoad
       });
       renderGraphInto('cpuTask2Graph', getCpuTask2GraphHtml('dark'));
       if (elapsed >= durationSec) {
@@ -1821,6 +2344,7 @@ async function startHeatStress(durationSec) {
       }
     }, 1000);
   } catch (err) {
+    setCpuHeatLocked(false);
     out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — Heat stress failed: ${err.message}</span>`;
     setTaskBadge('cpuTask2Badge', 'fail', '❌ Error');
   }
@@ -1834,56 +2358,110 @@ document.getElementById('btnHeatStop')?.addEventListener('click', async () => {
   finishCpuHeatStress(true);
 });
 
-// --- Universal Adaptive GPU Stress Engine (Zero Model Hardcoding · Spec-Relative) ---
+// --- Full-Load GPU Stress & 7-Task Diagnostic Engine (v3.5.0-rev2 · Tasks A–G Deterministic Post-Run) ---
 let latestGpuTemp = null;
 let peakGpuTemp = null;
+let peakSocTemp = null;
 let latestGpuLoad = null;
 let latestGpuLoadSource = null;
+let latestGpuPowerW = null;
+let latestCpuPowerW = null;
+let latestBatteryDischargeW = null;
+let latestBatteryChargeW = null;
+let latestBatteryPowerW = null;
+let latestBatteryPct = null;
+let latestAcConnected = true;
+let lastTelemetrySeq = null;
+let lastBatterySeq = null;
 let gpuStartMs = 0;
-let gpuBenchDurationSec = 180;
+let gpuBenchDurationSec = 300;
 let gpuStressMode = 'gpu'; // 'gpu' | 'combined'
 let gpuActiveRenderer = '';
 let gpuRunning = false;
+let gpuVramRunning = false;
+let gpuVramAbortRequested = false;
+let gpuAuxTaskRunning = null; // { slotKey, taskId, abort: false } | null
+let isSwitchingGpu = false;
 let gpuStopRequested = false;
-let gpuArtifactsFlagged = false;
+let gpuRunToken = 0;
+let gpuPumpTimerId = null;
+let gpuProgHideTimer = null;
+let gpuActiveCleanup = null;
+let gpuActiveIsDgpu = false;
+let gpuActiveIsSoftware = false;
+let gpuActiveThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
+const gpuArtifactsFlagged = { igpu: false, dgpu: false };
 let gpuContextLostCount = 0;
 let gpuTdrSpikeCount = 0;
 let gpuFrameTimesMs = [];
+let gpuRunSamples = [];
 let gpuAutoStoppedReason = null;
-let gpuThroughputSamples = []; // { sec, workPerSec, frameMs }
 
-const GPU_RES_STEPS = [
-  [512, 256],
-  [1024, 512],
-  [1280, 720],
-  [1920, 1080],
-  [2560, 1440],
-  [3840, 2160]
-];
-
-function isDiscreteGpuName(name) {
-  return /nvidia|geforce|rtx|gtx|quadro|tesla|titan|radeon\s*rx|radeon\s*pro|firepro|arc\s*[a-z]\d|arc\s*pro/i.test(name || '');
+function isDiscreteGpuName(vendorOrModel, model = '') {
+  return Boolean(GpuLogic.isDiscreteGpu ? GpuLogic.isDiscreteGpu(vendorOrModel, model) : false);
 }
 
 function hasDualGpu(scan) {
-  const ctrls = scan?.graphics?.controllers || [];
-  const dgpuList = scan?.graphics?.dgpu || [];
-  const hasDgpu = dgpuList.length > 0 || ctrls.some(c => isDiscreteGpuName(c.model));
-  const hasIgpu = ctrls.some(c => !isDiscreteGpuName(c.model));
-  return hasDgpu && hasIgpu;
+  return Boolean(
+    GpuLogic.hasDualGpuControllers
+      ? GpuLogic.hasDualGpuControllers(scan?.graphics?.controllers || [], scan?.graphics?.dgpu || [])
+      : false
+  );
+}
+
+function isSingleGpuDiscrete() {
+  if (hasDualGpu(currentScan)) return false;
+  if (gpuActiveRenderer && GpuLogic.isSoftwareRenderer && GpuLogic.isSoftwareRenderer(gpuActiveRenderer)) {
+    return false;
+  }
+  const dgpuList = currentScan?.graphics?.dgpu || [];
+  if (dgpuList.length > 0) return true;
+  const ctrls = currentScan?.graphics?.controllers || [];
+  if (ctrls.some(c => c && isDiscreteGpuName(c.vendor, c.model))) return true;
+  return Boolean(gpuActiveRenderer && isDiscreteGpuName(gpuActiveRenderer));
+}
+
+function isActiveGpuDiscrete() {
+  if (!gpuActiveRenderer) gpuActiveRenderer = detectActiveWebGLRenderer();
+  if (GpuLogic.isSoftwareRenderer && GpuLogic.isSoftwareRenderer(gpuActiveRenderer)) return false;
+  if (hasDualGpu(currentScan)) {
+    return getActiveGpuPanelSlot() === 'dgpu';
+  }
+  return isSingleGpuDiscrete();
+}
+
+function notifyGpuStressState(active, slot = null, isDiscrete = false) {
+  return fetch('/api/gpu-stress-state', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active: Boolean(active), slot, isDiscrete: Boolean(isDiscrete) })
+  }).catch(() => {});
+}
+
+function resetGpuArtifactsFlag(slotKey) {
+  const key = slotKey === 'dgpu' ? 'dgpu' : 'igpu';
+  gpuArtifactsFlagged[key] = false;
+  const btn = document.getElementById(key === 'dgpu' ? 'btnDgpuFlagArtifacts' : 'btnIgpuFlagArtifacts');
+  if (btn) {
+    btn.classList.remove('btn-flag-active');
+    btn.textContent = '⚠ Screen Glitches / Lines';
+  }
 }
 
 const gpuSlotStatus = { igpu: null, dgpu: null };
 
 function detectActiveWebGLRenderer() {
+  let gl = null;
   try {
     const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+    gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
     if (!gl) return 'WebGL Unavailable';
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     return (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'WebGL GPU';
   } catch (_) {
     return 'WebGL GPU';
+  } finally {
+    try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {}
   }
 }
 
@@ -1896,33 +2474,45 @@ function formatMmSs(sec) {
 
 function updateGpuThermalStrip(gpuTemp, cpuTemp, autoStopped) {
   const strip = document.getElementById('gpuThermalStrip');
+  const tempLabelEl = document.getElementById('gpuTileTempLabel');
   const tempEl = document.getElementById('gpuTileTemp');
   const peakEl = document.getElementById('gpuTileTempPeak');
+  const monitorIsDgpu = gpuRunning ? gpuActiveIsDgpu : isActiveGpuDiscrete();
+  const displayTemp = monitorIsDgpu ? gpuTemp : cpuTemp;
+  const displayPeak = monitorIsDgpu ? peakGpuTemp : peakSocTemp;
+  const killTemp = monitorIsDgpu ? (GpuLogic.GPU_KILL_TEMP_C || 92) : (GpuLogic.CPU_KILL_TEMP_C || 98);
+  const warnTemp = monitorIsDgpu ? 85 : 90;
+
+  if (tempLabelEl) {
+    tempLabelEl.textContent = monitorIsDgpu ? 'GPU Temp' : 'CPU / SoC Die Temp';
+  }
   if (tempEl) {
-    tempEl.textContent = typeof gpuTemp === 'number' ? `${gpuTemp}°C` : 'N/A';
+    tempEl.textContent = typeof displayTemp === 'number' ? `${displayTemp}°C` : 'N/A';
     tempEl.className = 'gpu-tile-val' + (
-      typeof gpuTemp !== 'number' ? '' : gpuTemp >= 92 ? ' bad' : gpuTemp >= 85 ? ' warn' : ' good'
+      typeof displayTemp !== 'number' ? '' : displayTemp >= killTemp ? ' bad' : displayTemp >= warnTemp ? ' warn' : ' good'
     );
   }
   if (peakEl) {
-    peakEl.textContent = typeof peakGpuTemp === 'number' ? `Peak ${peakGpuTemp}°C · Kill ≥92°C` : 'Kill-Switch ≥92°C';
+    peakEl.textContent = typeof displayPeak === 'number'
+      ? `Peak ${displayPeak}°C · Kill ≥${killTemp}°C`
+      : `Kill-Switch ≥${killTemp}°C`;
   }
   if (!strip) return;
   if (autoStopped) {
     strip.className = 'gpu-thermal-strip thermal-rose';
     strip.textContent = `Thermal Kill-Switch Triggered (${autoStopped}) · Auto-Stopped`;
-  } else if (typeof gpuTemp === 'number' && gpuTemp >= 92) {
+  } else if (monitorIsDgpu && typeof gpuTemp === 'number' && gpuTemp >= killTemp) {
     strip.className = 'gpu-thermal-strip thermal-rose';
-    strip.textContent = `Thermal Kill-Switch (GPU ${gpuTemp}°C ≥ 92°C) · Auto-Stop`;
-  } else if (typeof cpuTemp === 'number' && cpuTemp >= 98) {
+    strip.textContent = `Thermal Kill-Switch (GPU ${gpuTemp}°C ≥ ${killTemp}°C) · Auto-Stop`;
+  } else if (typeof cpuTemp === 'number' && cpuTemp >= (GpuLogic.CPU_KILL_TEMP_C || 98)) {
     strip.className = 'gpu-thermal-strip thermal-rose';
-    strip.textContent = `Thermal Kill-Switch (CPU ${cpuTemp}°C ≥ 98°C) · Auto-Stop`;
-  } else if (typeof gpuTemp === 'number' && gpuTemp >= 85) {
+    strip.textContent = `Thermal Kill-Switch (${monitorIsDgpu ? 'CPU' : 'SoC'} ${cpuTemp}°C ≥ 98°C) · Auto-Stop`;
+  } else if (typeof displayTemp === 'number' && displayTemp >= warnTemp) {
     strip.className = 'gpu-thermal-strip thermal-amber';
-    strip.textContent = `Thermal Warning (GPU ${gpuTemp}°C ≥ 85°C) · Cooling Check Recommended`;
-  } else if (typeof gpuTemp === 'number') {
+    strip.textContent = `Thermal Warning (${monitorIsDgpu ? 'GPU' : 'SoC'} ${displayTemp}°C ≥ ${warnTemp}°C) · Cooling Check Recommended`;
+  } else if (typeof displayTemp === 'number') {
     strip.className = 'gpu-thermal-strip thermal-emerald';
-    strip.textContent = `Thermal Guard Active · Safe (${gpuTemp}°C)`;
+    strip.textContent = `Thermal Guard Active · ${monitorIsDgpu ? 'GPU' : 'SoC / CPU Die'} Safe (${displayTemp}°C)`;
   } else {
     strip.className = 'gpu-thermal-strip thermal-slate';
     strip.textContent = 'Temp Sensor N/A · Scored via Throughput Stability';
@@ -1938,11 +2528,14 @@ function getActiveGpuPanelSlot() {
 
 function getDetectedGpuModels() {
   const ctrls = currentScan?.graphics?.controllers || [];
-  const dgpuCtrl = ctrls.find(c => isDiscreteGpuName(c.model));
-  const igpuCtrl = ctrls.find(c => !isDiscreteGpuName(c.model));
+  const dgpuList = currentScan?.graphics?.dgpu || [];
+  const hwCtrls = ctrls.filter(c => c && !(GpuLogic.isSoftwareRenderer && GpuLogic.isSoftwareRenderer(`${c.vendor || ''} ${c.model || ''}`)));
+  const dgpuCtrl = hwCtrls.find(c => isDiscreteGpuName(c.vendor, c.model));
+  const igpuCtrl = hwCtrls.find(c => !isDiscreteGpuName(c.vendor, c.model));
   const fallbackActive = gpuActiveRenderer || detectActiveWebGLRenderer() || 'Integrated Graphics';
-  const igpuModel = igpuCtrl?.model || (!isDiscreteGpuName(fallbackActive) ? fallbackActive : (ctrls[0]?.model || 'Integrated Graphics'));
-  const dgpuModel = dgpuCtrl?.model || (isDiscreteGpuName(fallbackActive) ? fallbackActive : 'Discrete GPU');
+  const shortFallback = GpuLogic.formatShortRenderer ? GpuLogic.formatShortRenderer(fallbackActive) : fallbackActive;
+  const igpuModel = igpuCtrl?.model || (!isDiscreteGpuName(fallbackActive) ? shortFallback : (ctrls[0]?.model || 'Integrated Graphics'));
+  const dgpuModel = dgpuCtrl?.model || dgpuList[0]?.name || (isDiscreteGpuName(fallbackActive) ? shortFallback : 'Discrete GPU');
   return { igpuModel, dgpuModel };
 }
 
@@ -1959,26 +2552,85 @@ function renderGpuSlotStrip() {
   if (!gpuActiveRenderer) gpuActiveRenderer = detectActiveWebGLRenderer();
 
   const dual = hasDualGpu(currentScan);
+  const singleDiscrete = !dual && isSingleGpuDiscrete();
   const activeSlot = getActiveGpuPanelSlot();
+  const activeIsDiscrete = isActiveGpuDiscrete();
+  const isSw = Boolean(GpuLogic.isSoftwareRenderer && GpuLogic.isSoftwareRenderer(gpuActiveRenderer));
+  const shortRend = GpuLogic.formatShortRenderer ? GpuLogic.formatShortRenderer(gpuActiveRenderer) : gpuActiveRenderer;
   const { igpuModel, dgpuModel } = getDetectedGpuModels();
 
   if (rendererPill) {
-    rendererPill.className = 'gpu-renderer-pill ok';
-    rendererPill.textContent = `Active Monitor: ${gpuActiveRenderer}`;
+    rendererPill.title = gpuActiveRenderer;
+    if (isSw) {
+      rendererPill.className = 'gpu-renderer-pill fail';
+      rendererPill.textContent = `Monitoring: ⚠ Software Rasterizer Fallback · ${shortRend}`;
+    } else {
+      rendererPill.className = 'gpu-renderer-pill ok';
+      const monBadge = activeIsDiscrete ? '🚀 dGPU' : '🔋 iGPU';
+      rendererPill.textContent = `Monitoring: ${monBadge} · ${shortRend}`;
+    }
   }
 
-  // Update model names in panel headers
+  // Dynamic Panel 1 title & clear button for Single-dGPU vs Single-iGPU vs Dual-GPU
+  const igpuPanelLabel = document.getElementById('igpuPanelLabel');
+  const btnClearIgpu = document.getElementById('btnClearIgpu');
+  if (igpuPanelLabel) {
+    igpuPanelLabel.textContent = (!dual && singleDiscrete) ? '🚀 Discrete GPU' : '🔋 Built-in iGPU';
+  }
+  if (btnClearIgpu) {
+    btnClearIgpu.textContent = dual ? '🧹 Clear iGPU' : '🧹 Clear GPU';
+    btnClearIgpu.title = dual ? 'Clear Built-in iGPU saved results' : 'Clear GPU saved results';
+  }
+
   const igpuNameEl = document.getElementById('igpuModelName');
   const dgpuNameEl = document.getElementById('dgpuModelName');
-  if (igpuNameEl) igpuNameEl.textContent = dual ? igpuModel : (currentScan?.graphics?.controllers?.[0]?.model || gpuActiveRenderer || igpuModel);
+  if (igpuNameEl) {
+    igpuNameEl.textContent = dual
+      ? igpuModel
+      : (singleDiscrete ? dgpuModel : (currentScan?.graphics?.controllers?.[0]?.model || shortRend || igpuModel));
+  }
   if (dgpuNameEl) dgpuNameEl.textContent = dgpuModel;
+
+  // Dual-GPU Cap 80 subtle hint when dGPU is untested
+  const dgpuCapHint = document.getElementById('dgpuCapHint');
+  if (dgpuCapHint) {
+    dgpuCapHint.classList.toggle('hidden', !(dual && !gpuSlotStatus.dgpu));
+  }
+
+  // Merge all Tasks A-G (including Task C VRAM) per slot so any failure reflects in slot & header pills
+  const getMergedSlotSummary = (slotKey) => {
+    const slotData = gpuSlotStatus[slotKey];
+    const items = [];
+    if (slotData?.tasks && typeof slotData.tasks === 'object') {
+      Object.values(slotData.tasks).forEach(card => { if (card) items.push(card); });
+    }
+    if (slotData?.task1 && !slotData?.tasks?.E) items.push(slotData.task1);
+    if (slotData?.task3 && !slotData?.tasks?.G) items.push(slotData.task3);
+    if (slotData && !slotData.task1 && !slotData.task3 && !slotData.tasks && typeof slotData.score === 'number') {
+      items.push(slotData);
+    }
+    const keys = GpuLogic.getSlotKeys ? GpuLogic.getSlotKeys(slotKey, dual) : null;
+    if (keys) {
+      const savedKeys = [keys.computeKey, keys.transferKey, keys.vramKey, keys.renderKey, keys.stressKey, keys.repeatKey, keys.combinedKey];
+      for (const sk of savedKeys) {
+        if (sk && savedStressResults[sk]) {
+          items.push(savedStressResults[sk]);
+        }
+      }
+    }
+    if (!items.length) return null;
+    return GpuLogic.mergeGpuTaskResultsList ? GpuLogic.mergeGpuTaskResultsList(items) : items[0];
+  };
+
+  const mergedIgpu = getMergedSlotSummary('igpu');
+  const mergedDgpu = dual ? getMergedSlotSummary('dgpu') : null;
 
   // Combined GPU Score Pill
   if (combinedBadge) {
-    const iScore = typeof gpuSlotStatus.igpu?.score === 'number' ? gpuSlotStatus.igpu.score : null;
-    const dScore = typeof gpuSlotStatus.dgpu?.score === 'number' ? gpuSlotStatus.dgpu.score : null;
-    const iFailed = gpuSlotStatus.igpu?.status === 'fail' || iScore === 0;
-    const dFailed = gpuSlotStatus.dgpu?.status === 'fail' || dScore === 0;
+    const iScore = typeof mergedIgpu?.score === 'number' ? mergedIgpu.score : null;
+    const dScore = typeof mergedDgpu?.score === 'number' ? mergedDgpu.score : null;
+    const iFailed = mergedIgpu?.status === 'fail' || iScore === 0;
+    const dFailed = mergedDgpu?.status === 'fail' || dScore === 0;
     if (dual && iScore !== null && dScore !== null) {
       const comb = (iFailed || dFailed) && (iScore === 0 || dScore === 0) ? 0 : Math.min(iScore, dScore);
       const cls = (iFailed || dFailed) ? 'fail' : (comb >= 80 ? 'pass' : comb >= 55 ? 'warn' : 'fail');
@@ -1987,7 +2639,7 @@ function renderGpuSlotStrip() {
     } else if (dual && iScore !== null && dScore === null) {
       const comb = iFailed && iScore === 0 ? 0 : Math.min(iScore, 80);
       const cls = iFailed ? 'fail' : (comb >= 55 ? 'warn' : 'fail');
-      combinedBadge.textContent = `Cap 80 · dGPU Untested (${comb}/100)`;
+      combinedBadge.textContent = `Cap 80 · Test dGPU to lift (${comb}/100)`;
       combinedBadge.className = `gpu-score-pill ${cls}`;
     } else if (dScore !== null || iScore !== null) {
       const sc = dScore ?? iScore;
@@ -2001,7 +2653,6 @@ function renderGpuSlotStrip() {
     }
   }
 
-  // Update per-panel score pills, Active/Dimmed classes, and Switch buttons
   const panelIgpu = document.getElementById('gpuPanelIgpu');
   const panelDgpu = document.getElementById('gpuPanelDgpu');
 
@@ -2011,11 +2662,11 @@ function renderGpuSlotStrip() {
     panelEl.classList.toggle('dimmed', !isActive);
 
     const scorePill = document.getElementById(`${slotKey}ScorePill`);
-    const slotData = gpuSlotStatus[slotKey];
+    const slotMerged = slotKey === 'dgpu' ? mergedDgpu : mergedIgpu;
     if (scorePill) {
-      if (slotData && typeof slotData.score === 'number') {
-        const cls = slotData.status === 'fail' ? 'fail' : (slotData.score >= 80 ? 'pass' : slotData.score >= 55 ? 'warn' : 'fail');
-        scorePill.textContent = `${slotData.score}/100`;
+      if (slotMerged && typeof slotMerged.score === 'number') {
+        const cls = slotMerged.status === 'fail' ? 'fail' : (slotMerged.score >= 80 ? 'pass' : slotMerged.score >= 55 ? 'warn' : 'fail');
+        scorePill.textContent = `${slotMerged.score}/100`;
         scorePill.className = `gpu-score-pill ${cls}`;
       } else {
         scorePill.textContent = 'Untested';
@@ -2029,28 +2680,48 @@ function renderGpuSlotStrip() {
         switchWrap.innerHTML = `<span class="gpu-active-badge">● Active</span>`;
       } else if (dual) {
         const btnId = slotKey === 'dgpu' ? 'btnSwitchToDgpu' : 'btnSwitchToIgpu';
-        switchWrap.innerHTML = `<button type="button" id="${btnId}" class="btn-gpu-switch" title="Switch active GPU and relaunch">⇄ Switch</button>`;
-        document.getElementById(btnId)?.addEventListener('click', async () => {
-          if (window.flameLionAPI?.switchGpu) {
-            try { localStorage.setItem('flamelion_reopen_tab', 'cpugpu'); } catch (_) {}
-            if (typeof saveSessionState === 'function') {
-              await saveSessionState(true);
+        switchWrap.innerHTML = `<button type="button" id="${btnId}" class="btn-gpu-switch" title="Save session, switch active GPU, and relaunch">⇄ Switch &amp; Relaunch</button>`;
+        const swBtn = document.getElementById(btnId);
+        if (swBtn) {
+          swBtn.disabled = Boolean(gpuRunning || gpuVramRunning || gpuAuxTaskRunning);
+          swBtn.addEventListener('click', async () => {
+            if (gpuRunning || gpuVramRunning || gpuAuxTaskRunning || isSwitchingGpu) return;
+            if (window.flameLionAPI?.switchGpu) {
+              isSwitchingGpu = true;
+              swBtn.disabled = true;
+              swBtn.textContent = '⏳ Switching…';
+              try {
+                if (typeof saveSessionState === 'function') {
+                  await saveSessionState(true, { keepalive: false, reopenTab: 'cpugpu' });
+                }
+                const res = await window.flameLionAPI.switchGpu(slotKey);
+                if (res && res.ok === false) {
+                  throw new Error(res.error || 'GPU switch failed');
+                }
+              } catch (err) {
+                isSwitchingGpu = false;
+                swBtn.disabled = false;
+                swBtn.textContent = '⇄ Switch & Relaunch';
+                alert('GPU switch failed: ' + (err?.message || 'Unknown error'));
+              }
+            } else {
+              alert(`To test ${slotKey === 'dgpu' ? 'Add-on dGPU' : 'Built-in iGPU'} in browser mode, open Windows Settings → System → Display → Graphics, set your browser to ${slotKey === 'dgpu' ? 'High Performance' : 'Power Saving'}, and reload.`);
             }
-            window.flameLionAPI.switchGpu(slotKey);
-          } else {
-            alert(`To test ${slotKey === 'dgpu' ? 'Add-on dGPU' : 'Built-in iGPU'} in browser mode, switch the browser's GPU preference in Windows Settings → System → Display → Graphics and reload.`);
-          }
-        });
+          });
+        }
       } else {
         switchWrap.innerHTML = '';
       }
     }
 
-    // Disable Task 1/2/3 buttons on inactive panel; keep active panel enabled unless a stress test is running
     if (!isActive) {
       setPanelControlsDisabled(panelEl, true);
-    } else if (!gpuRunning) {
+    } else if (!gpuRunning && !gpuVramRunning && !gpuAuxTaskRunning) {
       setPanelControlsDisabled(panelEl, false);
+      if (cpuHeatTimer) {
+        const combBtn = document.getElementById(slotKey === 'dgpu' ? 'btnDgpuCombinedStress' : 'btnIgpuCombinedStress');
+        if (combBtn) combBtn.disabled = true;
+      }
     }
   };
 
@@ -2061,222 +2732,671 @@ function renderGpuSlotStrip() {
   if (dual) {
     updatePanel(panelDgpu, 'dgpu', activeSlot === 'dgpu');
   }
+  updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, gpuAutoStoppedReason);
 }
 
 // Per-GPU Panel Control Listeners (iGPU & dGPU)
-let gpuCombinedDurationSec = 60;
+let gpuCombinedDurationSec = 300;
 let activeRunSlot = 'igpu';
 
+// High-entropy deterministic 32-bit avalanche pattern for True Task 2 VRAM Check (0% DCC/CCS compressible)
+function vramPatternHash(chunkIdx, texIdx, x, y) {
+  let h = (Math.imul(chunkIdx + 1, 0x9E3779B1) ^ Math.imul(texIdx + 1, 0x85EBCA6B) ^ ((y << 10) | x)) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B);
+  h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function fillVramStagingBuffer(buf, chunkIdx, texIdx, inverted) {
+  const invMask = inverted ? 0xFF : 0x00;
+  const baseSeed = (Math.imul(chunkIdx + 1, 0x9E3779B1) ^ Math.imul(texIdx + 1, 0x85EBCA6B)) | 0;
+  let idx = 0;
+  for (let y = 0; y < 1024; y++) {
+    const yBits = y << 10;
+    for (let x = 0; x < 1024; x++) {
+      let h = (baseSeed ^ (yBits | x)) | 0;
+      h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B);
+      h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35);
+      h = (h ^ (h >>> 16)) >>> 0;
+      buf[idx++] = (h & 0xFF) ^ invMask;
+      buf[idx++] = ((h >>> 8) & 0xFF) ^ invMask;
+      buf[idx++] = ((h >>> 16) & 0xFF) ^ invMask;
+      buf[idx++] = 0xFF;
+    }
+  }
+}
+
+function compileAndLinkShader(gl, vsSrc, fsSrc) {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs, vsSrc);
+  gl.compileShader(vs);
+  if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(vs) || 'Vertex shader compile error';
+    try { gl.deleteShader(vs); } catch (_) {}
+    throw new Error(`VS: ${log}`);
+  }
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(fs, fsSrc);
+  gl.compileShader(fs);
+  if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(fs) || 'Fragment shader compile error';
+    try { gl.deleteShader(vs); gl.deleteShader(fs); } catch (_) {}
+    throw new Error(`FS: ${log}`);
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(prog) || 'Shader program link error';
+    try { gl.deleteShader(vs); gl.deleteShader(fs); gl.deleteProgram(prog); } catch (_) {}
+    throw new Error(`Link: ${log}`);
+  }
+  return { prog, vs, fs };
+}
+
+const gpuSlotDurations = { igpu: 300, dgpu: 300 };
+const gpuCombinedDurations = { igpu: 300, dgpu: 300 };
+
+function renderTaskCardSafe(card) {
+  if (window.FlameLionGpuTasks && typeof window.FlameLionGpuTasks.renderResultCardHtml === 'function') {
+    return window.FlameLionGpuTasks.renderResultCardHtml(card);
+  }
+  const st = String(card?.status || 'INCOMPLETE').toUpperCase();
+  const color = st === 'PASS' ? '#34d399' : st === 'WARN' ? '#fbbf24' : (st === 'FAIL' || st === 'ERROR') ? '#fb7185' : '#94a3b8';
+  const sc = typeof card?.score === 'number' ? ` (${card.score}/100)` : '';
+  return `<span style="color:${color};font-weight:700">${st}${sc} — ${card?.summary || ''}</span>${card?.reason ? `<br><span class="muted">${card.reason}</span>` : ''}`;
+}
+
+function setCardTaskBadge(badgeId, card) {
+  const st = String(card?.status || 'INCOMPLETE').toUpperCase();
+  const sc = typeof card?.score === 'number' ? ` (${card.score})` : '';
+  if (st === 'PASS') setTaskBadge(badgeId, 'pass', `✅ Pass${sc}`);
+  else if (st === 'WARN') setTaskBadge(badgeId, 'warn', `⚠ Warn${sc}`);
+  else if (st === 'FAIL' || st === 'ERROR') setTaskBadge(badgeId, 'fail', `❌ ${st === 'ERROR' ? 'Error' : 'Fail'}${sc}`);
+  else if (st === 'UNSUPPORTED') setTaskBadge(badgeId, 'idle', '⊘ Unsupported');
+  else setTaskBadge(badgeId, 'idle', '⏹ Incomplete');
+}
+
+function ensureSlotStatusObj(slotKey) {
+  if (!gpuSlotStatus[slotKey] || typeof gpuSlotStatus[slotKey] !== 'object') {
+    gpuSlotStatus[slotKey] = { tasks: {} };
+  }
+  if (!gpuSlotStatus[slotKey].tasks || typeof gpuSlotStatus[slotKey].tasks !== 'object') {
+    gpuSlotStatus[slotKey].tasks = {};
+  }
+  return gpuSlotStatus[slotKey];
+}
+
 ['igpu', 'dgpu'].forEach(slotKey => {
-  // Task 1 Duration Pills
+  // Task E Duration Pills (5m / 15m / 30m)
   document.querySelectorAll(`#${slotKey}DurationGroup .gpu-pill`).forEach(btn => {
     btn.addEventListener('click', () => {
-      if (gpuRunning || getActiveGpuPanelSlot() !== slotKey) return;
+      if (gpuRunning || gpuVramRunning || gpuAuxTaskRunning || getActiveGpuPanelSlot() !== slotKey) return;
       document.querySelectorAll(`#${slotKey}DurationGroup .gpu-pill`).forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      gpuBenchDurationSec = Number(btn.dataset.dur || 180);
+      const dur = Number(btn.dataset.dur || 300);
+      gpuSlotDurations[slotKey] = dur;
+      gpuBenchDurationSec = dur;
       const hud = document.getElementById('gpuPhaseHud');
       if (hud) hud.textContent = `IDLE · 00:00 / ${formatMmSs(gpuBenchDurationSec)}`;
     });
   });
 
-  // Task 1 Artifacts / Glitches Flag Button
+  // Task E Artifacts / Glitches Flag Button (per-slot isolated)
   const flagBtn = document.getElementById(slotKey === 'dgpu' ? 'btnDgpuFlagArtifacts' : 'btnIgpuFlagArtifacts');
   flagBtn?.addEventListener('click', () => {
     if (getActiveGpuPanelSlot() !== slotKey) return;
-    gpuArtifactsFlagged = !gpuArtifactsFlagged;
-    flagBtn.classList.toggle('btn-flag-active', gpuArtifactsFlagged);
-    flagBtn.textContent = gpuArtifactsFlagged ? '⚠ Glitches Flagged (-70)' : '⚠ Screen Glitches / Lines';
+    gpuArtifactsFlagged[slotKey] = !gpuArtifactsFlagged[slotKey];
+    flagBtn.classList.toggle('btn-flag-active', gpuArtifactsFlagged[slotKey]);
+    flagBtn.textContent = gpuArtifactsFlagged[slotKey] ? '⚠ Glitches Flagged (-70)' : '⚠ Screen Glitches / Lines';
   });
 
-  // Task 1 Start / Stop Button
+  // Task E Start / Stop Button (only stops its own mode!)
   const benchBtn = document.getElementById(slotKey === 'dgpu' ? 'btnDgpuBench' : 'btnIgpuBench');
   benchBtn?.addEventListener('click', () => {
-    if (getActiveGpuPanelSlot() !== slotKey) return;
+    if (getActiveGpuPanelSlot() !== slotKey || gpuVramRunning || gpuAuxTaskRunning) return;
     if (gpuRunning) {
-      stopGpuBench(false);
+      if (gpuStressMode === 'gpu' && activeRunSlot === slotKey) {
+        stopGpuBench(false);
+      }
       return;
     }
     const activeDurPill = document.querySelector(`#${slotKey}DurationGroup .gpu-pill.active`);
-    gpuBenchDurationSec = Number(activeDurPill?.dataset.dur || 180);
+    const dur = Number(activeDurPill?.dataset.dur || gpuSlotDurations[slotKey] || 300);
+    gpuSlotDurations[slotKey] = dur;
+    gpuBenchDurationSec = dur;
     gpuStressMode = 'gpu';
-    startGpuBenchForSlot(slotKey);
+    startGpuBenchForSlot(slotKey, 'gpu');
   });
 
-  // Task 2: Dedicated Video Memory (VRAM) Check
+  // Task C: VRAM Capacity & Integrity — Allocate vs Verify Separation, Abortable, Deferred OOM Safe
   const vramBtn = document.getElementById(slotKey === 'dgpu' ? 'btnDgpuVramCheck' : 'btnIgpuVramCheck');
   vramBtn?.addEventListener('click', async () => {
-    if (getActiveGpuPanelSlot() !== slotKey) return;
-    const vramKey = slotKey === 'dgpu' ? 'gpuVramDgpu' : 'gpuVramIgpu';
+    if (getActiveGpuPanelSlot() !== slotKey || gpuRunning || gpuAuxTaskRunning) return;
+    if (gpuVramRunning) {
+      gpuVramAbortRequested = true;
+      return;
+    }
+    const dual = hasDualGpu(currentScan);
+    const keys = GpuLogic.getSlotKeys(slotKey, dual);
+    const vramKey = keys.vramKey;
     const out = document.getElementById(`${slotKey}Task2Result`);
     const badgeId = `${slotKey}Task2Badge`;
-    if (vramBtn) vramBtn.disabled = true;
+    const targetIsDiscrete = slotKey === 'dgpu' || (!dual && isSingleGpuDiscrete());
+    const origVramLabel = vramBtn.textContent;
+
+    gpuVramRunning = true;
+    gpuVramAbortRequested = false;
+    vramBtn.textContent = '■ STOP';
+    setGpuDockLocked(true, slotKey, 'vram');
     setTaskBadge(badgeId, 'running', 'Running…');
-    if (out) out.textContent = '🧩 Allocating & verifying WebGL2 video memory buffers…';
+    if (out) out.textContent = '🧩 Step 1/3 · Preparing non-compressible VRAM verification pipeline…';
+
+    let gl = null;
+    let c = null;
+    let onVramContextLost = null;
+    let verifyTex = null;
+    let verifyFbo = null;
+    let verifyQuadBuf = null;
+    let verifyShader = null;
+    const chunks = [];
+
     try {
-      const c = document.createElement('canvas');
-      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctxOpts = {
+        antialias: false,
+        alpha: false,
+        depth: false,
+        stencil: false,
+        powerPreference: targetIsDiscrete ? 'high-performance' : 'low-power'
+      };
+      let isWebGL2 = true;
+      gl = c.getContext('webgl2', ctxOpts);
       if (!gl) {
-        if (out) out.innerHTML = '<span style="color:#fb7185">❌ WebGL unavailable — cannot verify VRAM</span>';
-        setTaskBadge(badgeId, 'fail', '❌ Fail (-70)');
-        await reportStressResult(vramKey, 'fail', 'WebGL unavailable for VRAM check');
+        isWebGL2 = false;
+        gl = c.getContext('webgl', ctxOpts) || c.getContext('experimental-webgl', ctxOpts);
+      }
+      if (!gl) {
+        const card = GpuLogic.analyzeTaskC ? GpuLogic.analyzeTaskC({ supported: false }) : { taskId: 'C', status: 'UNSUPPORTED', score: null, summary: 'WebGL unavailable for VRAM check' };
+        if (out) out.innerHTML = renderTaskCardSafe(card);
+        setCardTaskBadge(badgeId, card);
         return;
       }
+
+      let contextLost = false;
+      onVramContextLost = (e) => {
+        e.preventDefault();
+        contextLost = true;
+      };
+      c.addEventListener('webglcontextlost', onVramContextLost);
+
+      // Software Rasterizer Guard
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const vramRenderer = (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '';
+      const softwareRenderer = Boolean(GpuLogic.isSoftwareRenderer && GpuLogic.isSoftwareRenderer(vramRenderer));
+      if (softwareRenderer) {
+        const card = GpuLogic.analyzeTaskC({ supported: true, aborted: false, softwareRenderer: true });
+        if (out) out.innerHTML = renderTaskCardSafe(card);
+        setCardTaskBadge(badgeId, card);
+        ensureSlotStatusObj(slotKey).tasks.C = card;
+        renderGpuSlotStrip();
+        await reportStressResult(vramKey, 'fail', card.summary, Date.now(), {
+          score: card.score,
+          cap: card.cap ?? 25,
+          deductions: card.deductions,
+          flags: card.flags
+        });
+        return;
+      }
+
+      // Dynamic sizing (Golden Rule: 25% of dGPU VRAM [64..1024MB] or 5% of iGPU sharedVramGB [64..512MB])
       const controllers = currentScan?.graphics?.controllers || [];
       const dgpuList = currentScan?.graphics?.dgpu || [];
-      let detectedVramMB = 0;
-      if (slotKey === 'dgpu') {
-        const d0 = dgpuList[0] || controllers.find(c => isDiscreteGpuName(c.model));
-        detectedVramMB = d0?.vramMB || 0;
-      } else {
-        const ig = controllers.find(c => !isDiscreteGpuName(c.model)) || controllers[0];
-        detectedVramMB = ig?.vramMB || 0;
-      }
-      const chunkMB = 32; // 32MB per chunk (8 × 4MB WebGL2 RGBA 1024x1024 textures)
+      const chunkMB = 32;
       const texturesPerChunk = 8;
-      // Dynamically scale to 25% of detected VRAM, clamped safely to browser limits [64MB, 1024MB]
-      const targetMB = Math.max(64, Math.min(1024, Math.round((detectedVramMB * 0.25) / chunkMB) * chunkMB || 64));
+      let detectedVramMB = 0;
+      let targetMB = 64;
+      if (targetIsDiscrete) {
+        const d0 = dgpuList[0] || controllers.find(ctrl => isDiscreteGpuName(ctrl.vendor, ctrl.model));
+        detectedVramMB = Number(d0?.vramMB || 0);
+        if (detectedVramMB > 128) {
+          targetMB = Math.max(64, Math.min(1024, Math.round((detectedVramMB * 0.25) / chunkMB) * chunkMB || 64));
+        }
+      } else {
+        const ig = controllers.find(ctrl => ctrl && !isDiscreteGpuName(ctrl.vendor, ctrl.model)) || controllers[0];
+        const sharedVramGB = Number(ig?.sharedVramGB || 0);
+        const igVramMB = Number(ig?.vramMB || 0);
+        if (sharedVramGB > 0) {
+          detectedVramMB = Math.round(sharedVramGB * 1024);
+          targetMB = Math.max(64, Math.min(512, Math.round((detectedVramMB * 0.05) / chunkMB) * chunkMB || 64));
+        } else if (igVramMB > 128) {
+          detectedVramMB = igVramMB;
+          targetMB = Math.max(64, Math.min(512, Math.round((igVramMB * 0.25) / chunkMB) * chunkMB || 64));
+        }
+      }
       const targetChunks = Math.max(2, Math.floor(targetMB / chunkMB));
-      const texData = new Uint8Array(1024 * 1024 * 4);
-      texData.fill(0xA5);
-      const textures = [];
+
+      gl.disable(gl.BLEND);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+
+      const internalFmt = isWebGL2 ? gl.RGBA8 : gl.RGBA;
+
+      verifyTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, verifyTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+      verifyFbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, verifyFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, verifyTex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('Verification FBO incomplete');
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+
+      const verifyVs = isWebGL2
+        ? `#version 300 es
+           in vec2 aPos;
+           void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`
+        : `attribute vec2 aPos;
+           void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+      const verifyFs = isWebGL2
+        ? `#version 300 es
+           precision highp float;
+           uniform sampler2D uTex;
+           out vec4 fragColor;
+           void main() {
+             ivec2 p = ivec2(floor(gl_FragCoord.xy));
+             int qx = p.x >= 32 ? 1 : 0;
+             int qy = p.y >= 32 ? 1 : 0;
+             int lx = p.x - qx * 32;
+             int ly = p.y - qy * 32;
+             int srcX = qx * 512 + lx * 16;
+             int srcY = qy * 512 + ly * 16;
+             fragColor = texelFetch(uTex, ivec2(srcX, srcY), 0);
+           }`
+        : `precision highp float;
+           uniform sampler2D uTex;
+           void main() {
+             vec2 p = floor(gl_FragCoord.xy);
+             float qx = step(32.0, p.x);
+             float qy = step(32.0, p.y);
+             float lx = p.x - qx * 32.0;
+             float ly = p.y - qy * 32.0;
+             float srcX = qx * 512.0 + lx * 16.0;
+             float srcY = qy * 512.0 + ly * 16.0;
+             gl_FragColor = texture2D(uTex, vec2((srcX + 0.5) / 1024.0, (srcY + 0.5) / 1024.0));
+           }`;
+      verifyShader = compileAndLinkShader(gl, verifyVs, verifyFs);
+      gl.useProgram(verifyShader.prog);
+      verifyQuadBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, verifyQuadBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+      const posLoc = gl.getAttribLocation(verifyShader.prog, 'aPos');
+      gl.enableVertexAttribArray(posLoc);
+      gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+      const uVerifyTex = gl.getUniformLocation(verifyShader.prog, 'uTex');
+      gl.uniform1i(uVerifyTex, 0);
+
+      while (gl.getError() !== gl.NO_ERROR) {}
+
+      const stagingBuf = new Uint8Array(1024 * 1024 * 4);
+      const readBuf = new Uint8Array(64 * 64 * 4);
+      const yieldTick = () => new Promise(resolve => setTimeout(resolve, 0));
+
       let allocatedChunks = 0;
       let oomReached = false;
+      let deferredOomInVerify = false;
       let fatalErrors = 0;
-      try {
-        for (let ch = 0; ch < targetChunks; ch++) {
-          let chunkOk = true;
-          for (let j = 0; j < texturesPerChunk; j++) {
-            const tex = gl.createTexture();
-            gl.bindTexture(gl.TEXTURE_2D, tex);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1024, 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
+      let readbackMismatches = 0;
+
+      // STEP 1 (Allocate Phase): Async simultaneous upload with partial-chunk OOM rollback & error drain
+      for (let ch = 0; ch < targetChunks; ch++) {
+        if (out) out.textContent = `🧩 Step 1/3 · Uploading high-entropy VRAM chunk ${ch + 1}/${targetChunks} (${(ch + 1) * chunkMB}/${targetMB} MB)…`;
+        await yieldTick();
+        if (gpuVramAbortRequested) break;
+        if (contextLost || gl.isContextLost()) {
+          contextLost = true;
+          break;
+        }
+        const chunkTextures = [];
+        let chunkOk = true;
+        for (let j = 0; j < texturesPerChunk; j++) {
+          fillVramStagingBuffer(stagingBuf, ch, j, false);
+          const tex = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, 1024, 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, stagingBuf);
+          const err = gl.getError();
+          if (err === gl.OUT_OF_MEMORY) {
+            try { gl.deleteTexture(tex); } catch (_) {}
+            oomReached = true;
+            chunkOk = false;
+            break;
+          } else if (err !== gl.NO_ERROR) {
+            try { gl.deleteTexture(tex); } catch (_) {}
+            fatalErrors++;
+            chunkOk = false;
+            break;
+          }
+          chunkTextures.push({ tex, chunkIdx: ch, texIdx: j });
+        }
+        if (!chunkOk) {
+          chunkTextures.forEach(item => { try { gl.deleteTexture(item.tex); } catch (_) {} });
+          while (gl.getError() !== gl.NO_ERROR) {}
+          break;
+        }
+        chunks.push(chunkTextures);
+        allocatedChunks++;
+      }
+
+      const verifyTextureReadback = (item, inverted) => {
+        if (contextLost || gl.isContextLost()) {
+          contextLost = true;
+          return 'lost';
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, verifyFbo);
+        gl.viewport(0, 0, 64, 64);
+        gl.useProgram(verifyShader.prog);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, item.tex);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, readBuf);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+        if (gl.isContextLost()) {
+          contextLost = true;
+          return 'lost';
+        }
+        const err = gl.getError();
+        if (err === gl.OUT_OF_MEMORY) {
+          deferredOomInVerify = true;
+          oomReached = true;
+          while (gl.getError() !== gl.NO_ERROR) {}
+          return 'oom';
+        } else if (err !== gl.NO_ERROR) {
+          fatalErrors++;
+          return 'err';
+        }
+
+        const invMask = inverted ? 0xFF : 0x00;
+        let off = 0;
+        for (let py = 0; py < 64; py++) {
+          const qy = py >= 32 ? 1 : 0;
+          const srcY = qy * 512 + (py - qy * 32) * 16;
+          for (let px = 0; px < 64; px++) {
+            const qx = px >= 32 ? 1 : 0;
+            const srcX = qx * 512 + (px - qx * 32) * 16;
+            const h = vramPatternHash(item.chunkIdx, item.texIdx, srcX, srcY);
+            const expR = (h & 0xFF) ^ invMask;
+            const expG = ((h >>> 8) & 0xFF) ^ invMask;
+            const expB = ((h >>> 16) & 0xFF) ^ invMask;
+            if (readBuf[off] !== expR || readBuf[off + 1] !== expG || readBuf[off + 2] !== expB || readBuf[off + 3] !== 0xFF) {
+              readbackMismatches++;
+            }
+            off += 4;
+          }
+        }
+        return 'ok';
+      };
+
+      // STEP 2 (Verify Phase): Residency draw + FBO readPixels byte verification
+      if (!gpuVramAbortRequested && !contextLost && allocatedChunks > 0) {
+        let hitDeferredOom = false;
+        for (let ch = 0; ch < chunks.length; ch++) {
+          if (out) out.textContent = `🧩 Step 2/3 · Verifying bit-exact FBO readback (${ch + 1}/${chunks.length} chunks)…`;
+          await yieldTick();
+          if (gpuVramAbortRequested) break;
+          if (contextLost || gl.isContextLost()) { contextLost = true; break; }
+          for (const item of chunks[ch]) {
+            const st = verifyTextureReadback(item, false);
+            if (st === 'oom') { hitDeferredOom = true; break; }
+            if (contextLost || readbackMismatches > 100) break;
+          }
+          if (hitDeferredOom || contextLost || readbackMismatches > 100) break;
+        }
+      }
+
+      // STEP 3 (Inverted-Bit Verify): Overwrite up to 4 representative chunks; stop cleanly on OOM
+      if (!gpuVramAbortRequested && !contextLost && !deferredOomInVerify && allocatedChunks > 0 && readbackMismatches === 0) {
+        const repSet = new Set([
+          0,
+          Math.floor((allocatedChunks - 1) / 3),
+          Math.floor(((allocatedChunks - 1) * 2) / 3),
+          allocatedChunks - 1
+        ]);
+        const repIndices = Array.from(repSet).filter(idx => idx >= 0 && idx < chunks.length);
+        let hitStep3Oom = false;
+        for (let r = 0; r < repIndices.length; r++) {
+          const chIdx = repIndices[r];
+          if (out) out.textContent = `🧩 Step 3/3 · Verifying inverted bit-flip pass (${r + 1}/${repIndices.length} chunks)…`;
+          await yieldTick();
+          if (gpuVramAbortRequested) break;
+          if (contextLost || gl.isContextLost()) { contextLost = true; break; }
+          for (const item of chunks[chIdx]) {
+            if (gpuVramAbortRequested) break;
+            if (contextLost || gl.isContextLost()) { contextLost = true; break; }
+            fillVramStagingBuffer(stagingBuf, item.chunkIdx, item.texIdx, true);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, item.tex);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, 1024, gl.RGBA, gl.UNSIGNED_BYTE, stagingBuf);
             const err = gl.getError();
+            gl.bindTexture(gl.TEXTURE_2D, null);
             if (err === gl.OUT_OF_MEMORY) {
-              try { gl.deleteTexture(tex); } catch (_) {}
+              deferredOomInVerify = true;
               oomReached = true;
-              chunkOk = false;
+              while (gl.getError() !== gl.NO_ERROR) {}
+              hitStep3Oom = true;
               break;
             } else if (err !== gl.NO_ERROR) {
-              try { gl.deleteTexture(tex); } catch (_) {}
               fatalErrors++;
-              chunkOk = false;
-              break;
+              continue;
             }
-            textures.push(tex);
+            const st = verifyTextureReadback(item, true);
+            if (st === 'oom') { hitStep3Oom = true; break; }
+            if (contextLost || readbackMismatches > 100) break;
           }
-          if (!chunkOk) break;
-          allocatedChunks++;
+          if (hitStep3Oom || gpuVramAbortRequested || contextLost || readbackMismatches > 100) break;
         }
-        gl.finish();
-      } finally {
-        textures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
       }
-      const testedMB = allocatedChunks * chunkMB;
-      const totalVramLabel = detectedVramMB > 0 ? `${detectedVramMB}MB` : `${targetMB}MB`;
-      const ratioStr = `${testedMB}MB / ${totalVramLabel}`;
-      if ((fatalErrors > 0 || oomReached) && allocatedChunks === 0) {
-        if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — VRAM allocation failed on first 32MB chunk (-70, Max 20, Overall ≤50)</span><br><span class="muted">📊 Data: Verified 0MB / ${totalVramLabel} (Target ${targetMB}MB in ${chunkMB}MB chunks) • WebGL Errors: ${fatalErrors + (oomReached ? 1 : 0)}</span>`;
-        setTaskBadge(badgeId, 'fail', '❌ Fail (-70)');
-        await reportStressResult(vramKey, 'fail', `VRAM Allocation Failure (0MB / ${totalVramLabel})`);
-      } else if (fatalErrors > 0 || allocatedChunks < targetChunks / 2) {
-        if (out) out.innerHTML = `<span style="color:#fbbf24;font-weight:700">⚠️ WARN — Partial VRAM allocation (${ratioStr}${oomReached ? ', browser OOM limit reached' : ''})</span><br><span class="muted">📊 Data: Verified ${ratioStr} (${allocatedChunks}/${targetChunks} × ${chunkMB}MB chunks) • WebGL Errors: ${fatalErrors}</span>`;
-        setTaskBadge(badgeId, 'warn', '⚠ Warn (-15)');
-        await reportStressResult(vramKey, 'warn', `Partial VRAM (${ratioStr} verified)`);
-      } else {
-        if (out) out.innerHTML = `<span style="color:#34d399;font-weight:700">✅ PASS — Verified ${ratioStr} with 0 errors</span><br><span class="muted">📊 Data: Verified ${ratioStr} (${allocatedChunks}/${targetChunks} × ${chunkMB}MB WebGL2 chunks${oomReached ? ', capped safely at browser limit' : ''}) • WebGL Errors: 0</span>`;
-        setTaskBadge(badgeId, 'pass', '✅ Pass (-0)');
-        await reportStressResult(vramKey, 'pass', `VRAM OK (${ratioStr}, 0 errors)`);
+
+      const card = GpuLogic.analyzeTaskC({
+        supported: true,
+        aborted: gpuVramAbortRequested,
+        softwareRenderer: false,
+        allocatedChunks,
+        targetChunks,
+        chunkMB,
+        detectedVramMB,
+        targetMB,
+        readbackMismatches,
+        fatalErrors,
+        oomReached,
+        deferredOomInVerify,
+        contextLost
+      });
+
+      if (out) out.innerHTML = renderTaskCardSafe(card);
+      setCardTaskBadge(badgeId, card);
+
+      // Do NOT post result when aborted (INCOMPLETE)
+      if (!gpuVramAbortRequested && card.status !== 'INCOMPLETE' && card.status !== 'UNSUPPORTED') {
+        ensureSlotStatusObj(slotKey).tasks.C = card;
+        renderGpuSlotStrip();
+        const normStatus = (card.status === 'ERROR' || card.status === 'FAIL') ? 'fail' : card.status === 'WARN' ? 'warn' : 'pass';
+        await reportStressResult(vramKey, normStatus, card.summary, Date.now(), {
+          ...(typeof card.score === 'number' ? { score: card.score } : {}),
+          ...(typeof card.cap === 'number' ? { cap: card.cap } : {}),
+          ...(Array.isArray(card.deductions) ? { deductions: card.deductions } : {}),
+          ...(card.flags && Object.keys(card.flags).length ? { flags: card.flags } : {})
+        });
       }
     } catch (err) {
-      if (out) out.innerHTML = `<span style="color:#fb7185">❌ VRAM Check Error: ${err.message}</span>`;
-      setTaskBadge(badgeId, 'fail', '❌ Fail (-70)');
-      await reportStressResult(vramKey, 'fail', `VRAM Error: ${err.message}`);
+      if (!gpuVramAbortRequested) {
+        if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — VRAM Check Error: ${err.message}</span>`;
+        setTaskBadge(badgeId, 'fail', '❌ Fail (-70)');
+        await reportStressResult(vramKey, 'fail', `VRAM Error: ${err.message}`, Date.now(), { cap: 20, flags: { vramFail: true } });
+      }
     } finally {
-      if (vramBtn) vramBtn.disabled = getActiveGpuPanelSlot() !== slotKey;
+      try {
+        chunks.forEach(arr => arr.forEach(item => { try { gl?.deleteTexture(item.tex); } catch (_) {} }));
+        if (verifyTex) gl?.deleteTexture(verifyTex);
+        if (verifyFbo) gl?.deleteFramebuffer(verifyFbo);
+        if (verifyQuadBuf) gl?.deleteBuffer(verifyQuadBuf);
+        if (verifyShader) {
+          gl?.deleteProgram(verifyShader.prog);
+          gl?.deleteShader(verifyShader.vs);
+          gl?.deleteShader(verifyShader.fs);
+        }
+        if (c && onVramContextLost) c.removeEventListener('webglcontextlost', onVramContextLost);
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch (_) {}
+      gpuVramRunning = false;
+      gpuVramAbortRequested = false;
+      vramBtn.textContent = origVramLabel;
+      setGpuDockLocked(false, slotKey, 'vram');
     }
   });
 
-  // Task 3: Combined CPU + GPU Duration Pills
-  document.querySelectorAll(`#${slotKey}CombinedDurGroup .gpu-pill`).forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (gpuRunning || getActiveGpuPanelSlot() !== slotKey) return;
-      document.querySelectorAll(`#${slotKey}CombinedDurGroup .gpu-pill`).forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      gpuCombinedDurationSec = Number(btn.dataset.cdur || 60);
+  // Tasks A, B, D, F — Single-Concern GPU Diagnostic Runners (via window.FlameLionGpuTasks)
+  const auxTaskSpecs = [
+    { taskId: 'A', btnId: slotKey === 'dgpu' ? 'btnDgpuTaskA' : 'btnIgpuTaskA', keyProp: 'computeKey', mode: 'taskA', run: (opts) => window.FlameLionGpuTasks?.runTaskACompute?.(opts) },
+    { taskId: 'B', btnId: slotKey === 'dgpu' ? 'btnDgpuTaskB' : 'btnIgpuTaskB', keyProp: 'transferKey', mode: 'taskB', run: (opts) => window.FlameLionGpuTasks?.runTaskBTransfer?.(opts) },
+    { taskId: 'D', btnId: slotKey === 'dgpu' ? 'btnDgpuTaskD' : 'btnIgpuTaskD', keyProp: 'renderKey', mode: 'taskD', run: (opts) => window.FlameLionGpuTasks?.runTaskDRender?.(opts) },
+    { taskId: 'F', btnId: slotKey === 'dgpu' ? 'btnDgpuTaskF' : 'btnIgpuTaskF', keyProp: 'repeatKey', mode: 'taskF', run: (opts) => window.FlameLionGpuTasks?.runTaskFRepeated?.(opts) }
+  ];
+
+  auxTaskSpecs.forEach(spec => {
+    const btn = document.getElementById(spec.btnId);
+    btn?.addEventListener('click', async () => {
+      if (getActiveGpuPanelSlot() !== slotKey || gpuRunning || gpuVramRunning) return;
+      if (gpuAuxTaskRunning) {
+        if (gpuAuxTaskRunning.slotKey === slotKey && gpuAuxTaskRunning.taskId === spec.taskId) {
+          gpuAuxTaskRunning.abort = true;
+        }
+        return;
+      }
+      if (!window.FlameLionGpuTasks) {
+        alert('GPU task runner module (gpu-tasks.js) is not loaded.');
+        return;
+      }
+      const dual = hasDualGpu(currentScan);
+      const keys = GpuLogic.getSlotKeys(slotKey, dual);
+      const isDgpu = slotKey === 'dgpu' || (!dual && isSingleGpuDiscrete());
+      const out = document.getElementById(`${slotKey}Task${spec.taskId}Result`);
+      const badgeId = `${slotKey}Task${spec.taskId}Badge`;
+      const progWrap = document.getElementById(`${slotKey}Task${spec.taskId}ProgWrap`);
+      const progBar = document.getElementById(`${slotKey}Task${spec.taskId}ProgBar`);
+      const origLabel = btn.textContent;
+
+      gpuAuxTaskRunning = { slotKey, taskId: spec.taskId, abort: false };
+      btn.textContent = '■ STOP';
+      setGpuDockLocked(true, slotKey, spec.mode);
+      setTaskBadge(badgeId, 'running', 'Running…');
+      if (progWrap) progWrap.style.display = 'block';
+      if (progBar) progBar.style.width = '2%';
+      if (out) out.textContent = `⏳ Running Task ${spec.taskId}…`;
+
+      notifyGpuStressState(true, slotKey, isDgpu);
+      try { window.flameLionAPI?.setStressActive?.(true); } catch (_) {}
+
+      try {
+        const card = await spec.run({
+          isDgpu,
+          shouldAbort: () => Boolean(!gpuAuxTaskRunning || gpuAuxTaskRunning.abort),
+          onProgress: (pct, msg) => {
+            if (progBar && typeof pct === 'number') progBar.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+            if (out && msg) out.textContent = msg;
+          },
+          getTemps: () => ({ gpuTemp: latestGpuTemp, cpuTemp: cpuHeatLatestTemp })
+        });
+        if (card) {
+          if (out) out.innerHTML = renderTaskCardSafe(card);
+          setCardTaskBadge(badgeId, card);
+          const st = String(card.status || '').toUpperCase();
+          if (st === 'PASS' || st === 'WARN' || st === 'FAIL' || st === 'ERROR') {
+            ensureSlotStatusObj(slotKey).tasks[spec.taskId] = card;
+            renderGpuSlotStrip();
+            const normStatus = (st === 'ERROR' || st === 'FAIL') ? 'fail' : st === 'WARN' ? 'warn' : 'pass';
+            const backendKey = keys[spec.keyProp];
+            if (backendKey) {
+              await reportStressResult(backendKey, normStatus, card.summary, Date.now(), {
+                ...(typeof card.score === 'number' ? { score: card.score } : {}),
+                ...(typeof card.cap === 'number' ? { cap: card.cap } : {}),
+                ...(Array.isArray(card.deductions) ? { deductions: card.deductions } : {}),
+                ...(card.flags && Object.keys(card.flags).length ? { flags: card.flags } : {})
+              });
+            }
+          }
+        }
+      } catch (err) {
+        if (out) out.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ ERROR — Task ${spec.taskId} failed: ${err?.message || err}</span>`;
+        setTaskBadge(badgeId, 'fail', '❌ Error');
+      } finally {
+        gpuAuxTaskRunning = null;
+        btn.textContent = origLabel;
+        if (progWrap) setTimeout(() => { if (!gpuAuxTaskRunning) progWrap.style.display = 'none'; }, 1000);
+        setGpuDockLocked(false, slotKey, spec.mode);
+        if (!gpuRunning) {
+          notifyGpuStressState(false, null, false);
+          if (!cpuHeatTimer) {
+            try { window.flameLionAPI?.setStressActive?.(false); } catch (_) {}
+          }
+        }
+      }
     });
   });
 
-  // Task 3: Combined CPU + GPU Start/Stop Button
+  // Task G: Combined CPU + GPU Duration Pills (5m / 15m / 30m)
+  document.querySelectorAll(`#${slotKey}CombinedDurGroup .gpu-pill`).forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (gpuRunning || gpuVramRunning || gpuAuxTaskRunning || getActiveGpuPanelSlot() !== slotKey) return;
+      document.querySelectorAll(`#${slotKey}CombinedDurGroup .gpu-pill`).forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const dur = Number(btn.dataset.cdur || 300);
+      gpuCombinedDurations[slotKey] = dur;
+      gpuCombinedDurationSec = dur;
+    });
+  });
+
+  // Task G: Combined CPU + GPU Start/Stop Button (only stops its own mode!)
   const combBtn = document.getElementById(slotKey === 'dgpu' ? 'btnDgpuCombinedStress' : 'btnIgpuCombinedStress');
   combBtn?.addEventListener('click', () => {
-    if (getActiveGpuPanelSlot() !== slotKey) return;
+    if (getActiveGpuPanelSlot() !== slotKey || gpuVramRunning || gpuAuxTaskRunning) return;
     if (gpuRunning) {
-      stopGpuBench(false);
+      if (gpuStressMode === 'combined' && activeRunSlot === slotKey) {
+        stopGpuBench(false);
+      }
+      return;
+    }
+    if (cpuHeatTimer) {
+      alert('CPU Task 2 is currently running. Stop it before starting Combined CPU + GPU stress.');
       return;
     }
     const activeDurPill = document.querySelector(`#${slotKey}CombinedDurGroup .gpu-pill.active`);
-    gpuCombinedDurationSec = Number(activeDurPill?.dataset.cdur || 60);
+    const dur = Number(activeDurPill?.dataset.cdur || gpuCombinedDurations[slotKey] || 300);
+    gpuCombinedDurations[slotKey] = dur;
+    gpuCombinedDurationSec = dur;
     gpuStressMode = 'combined';
     gpuBenchDurationSec = gpuCombinedDurationSec;
-    startGpuBenchForSlot(slotKey);
+    startGpuBenchForSlot(slotKey, 'combined');
   });
 });
-
-function computeAdaptiveGpuScore({ peakTemp, stabilityPct, contextLost, tdrSpikes, autoStopped, artifactsFlagged }) {
-  const deductions = [];
-  let cap = null;
-  const flags = {};
-
-  if (typeof peakTemp === 'number') {
-    if (peakTemp >= 95 || autoStopped) {
-      deductions.push({ label: `Thermal ≥95°C / Auto-Stop`, points: 50 });
-      cap = Math.min(cap ?? 100, 40);
-    } else if (peakTemp >= 90) {
-      deductions.push({ label: `Peak ${peakTemp}°C (90–94°C)`, points: 30 });
-      cap = Math.min(cap ?? 100, 65);
-    } else if (peakTemp >= 85) {
-      deductions.push({ label: `Peak ${peakTemp}°C (85–89°C)`, points: 15 });
-      cap = Math.min(cap ?? 100, 85);
-    } else if (peakTemp >= 75) {
-      deductions.push({ label: `Peak ${peakTemp}°C (75–84°C)`, points: 5 });
-    }
-  } else if (autoStopped) {
-    deductions.push({ label: 'Thermal Kill-Switch', points: 50 });
-    cap = Math.min(cap ?? 100, 40);
-  }
-
-  const dropPct = typeof stabilityPct === 'number' ? Math.max(0, 100 - stabilityPct) : 0;
-  if (dropPct > 35) {
-    deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 45 });
-    cap = Math.min(cap ?? 100, 45);
-  } else if (tdrSpikes >= 5) {
-    deductions.push({ label: `Frame Freeze / TDR Spikes (${tdrSpikes}×)`, points: 45 });
-    cap = Math.min(cap ?? 100, 45);
-  } else if (dropPct >= 20) {
-    deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 25 });
-    cap = Math.min(cap ?? 100, 70);
-  } else if (dropPct >= 10) {
-    deductions.push({ label: `Throughput Drop -${dropPct}%`, points: 10 });
-  }
-
-  if (contextLost > 0) {
-    deductions.push({ label: 'WebGL Context Lost / TDR', points: 50 });
-    cap = Math.min(cap ?? 100, 35);
-  }
-
-  if (artifactsFlagged) {
-    deductions.push({ label: 'Artifacts Flagged', points: 70 });
-    cap = Math.min(cap ?? 100, 20);
-    flags.artifacts = true;
-  }
-
-  let score = 100;
-  for (const d of deductions) score -= d.points;
-  if (cap !== null) score = Math.min(score, cap);
-  score = Math.max(0, Math.min(100, Math.round(score)));
-  const status = score >= 80 ? 'pass' : score >= 55 ? 'warn' : 'fail';
-  return { score, status, deductions, cap, flags };
-}
 
 function renderGpuBreakdownStrip(result, targetId = 'gpuScoreBreakdown') {
   const el = document.getElementById(targetId);
@@ -2284,42 +3404,111 @@ function renderGpuBreakdownStrip(result, targetId = 'gpuScoreBreakdown') {
   el.classList.remove('hidden');
   const chips = [
     `<span class="gpu-chip">Start 100</span>`,
-    ...result.deductions.map(d => `<span class="gpu-chip deduct">-${d.points} ${d.label}</span>`),
-    ...(result.cap !== null ? [`<span class="gpu-chip cap">Cap ${result.cap}</span>`] : []),
+    ...(result.deductions || []).map(d => `<span class="gpu-chip deduct">-${d.points} ${d.label}</span>`),
+    ...(result.cap !== null && result.cap !== undefined ? [`<span class="gpu-chip cap">Cap ${result.cap}</span>`] : []),
     `<span class="gpu-chip final">Final: ${result.score}/100</span>`
   ];
   el.innerHTML = chips.join(' → ');
 }
 
-function setGpuDockLocked(locked, slotKey = activeRunSlot) {
+function setGpuDockLocked(locked, slotKey = activeRunSlot, mode = gpuStressMode) {
   const prefix = slotKey === 'dgpu' ? 'dgpu' : 'igpu';
+  const capPrefix = prefix === 'dgpu' ? 'Dgpu' : 'Igpu';
+  const isActivePanel = getActiveGpuPanelSlot() === prefix;
   document.querySelectorAll(`#${prefix}DurationGroup .gpu-pill, #${prefix}CombinedDurGroup .gpu-pill`).forEach(b => {
-    b.disabled = locked || getActiveGpuPanelSlot() !== prefix;
+    b.disabled = Boolean(locked) || !isActivePanel;
   });
-  const vram = document.getElementById(prefix === 'dgpu' ? 'btnDgpuVramCheck' : 'btnIgpuVramCheck');
-  if (vram) vram.disabled = locked || getActiveGpuPanelSlot() !== prefix;
+
+  const btnMap = {
+    taskA: document.getElementById(`btn${capPrefix}TaskA`),
+    taskB: document.getElementById(`btn${capPrefix}TaskB`),
+    vram: document.getElementById(`btn${capPrefix}VramCheck`),
+    taskD: document.getElementById(`btn${capPrefix}TaskD`),
+    gpu: document.getElementById(`btn${capPrefix}Bench`),
+    taskF: document.getElementById(`btn${capPrefix}TaskF`),
+    combined: document.getElementById(`btn${capPrefix}CombinedStress`)
+  };
+
+  if (locked) {
+    Object.entries(btnMap).forEach(([k, btn]) => {
+      if (btn) btn.disabled = (k !== mode);
+    });
+  } else {
+    Object.entries(btnMap).forEach(([k, btn]) => {
+      if (!btn) return;
+      btn.disabled = !isActivePanel || (k === 'combined' && Boolean(cpuHeatTimer));
+    });
+  }
+
+  // Lock Clear & Switch buttons during any active GPU operation
+  ['btnClearIgpu', 'btnClearDgpu', 'btnSwitchToDgpu', 'btnSwitchToIgpu'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(locked);
+  });
+
+  // Mutual exclusion between GPU Task G Combined Stress and CPU Task 2
+  if (mode === 'combined' || !locked) {
+    ['btnHeat30', 'btnHeat60', 'btnHeat120', 'btnHeat300', 'btnClearCpu'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = Boolean((locked && mode === 'combined') || cpuHeatTimer);
+    });
+  }
 }
 
-function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwitch = false) {
-  if (!gpuRunning && !gpuAnimId) return;
+function getGpuProgressElements(panelSlot, isCombined) {
+  return {
+    progWrap: document.getElementById(isCombined ? `${panelSlot}Task3ProgWrap` : `${panelSlot}ProgWrap`),
+    progBar: document.getElementById(isCombined ? `${panelSlot}Task3ProgBar` : `${panelSlot}ProgBar`)
+  };
+}
+
+function stopGpuBench(completedNaturally = false, autoStopReason = null, isThermalKillSwitch = false, killSource = null, abortSilent = false) {
+  if (!gpuRunning && !gpuAnimId && !gpuPumpTimerId) return;
+  gpuRunToken++;
   gpuRunning = false;
   gpuStopRequested = true;
   if (gpuAnimId) {
     cancelAnimationFrame(gpuAnimId);
     gpuAnimId = null;
   }
+  if (gpuPumpTimerId) {
+    clearTimeout(gpuPumpTimerId);
+    gpuPumpTimerId = null;
+  }
+  if (gpuProgHideTimer) {
+    clearTimeout(gpuProgHideTimer);
+    gpuProgHideTimer = null;
+  }
+  if (abortSilent && typeof _sessionSaveTimer !== 'undefined' && _sessionSaveTimer) {
+    clearTimeout(_sessionSaveTimer);
+    _sessionSaveTimer = null;
+  }
+  if (typeof gpuActiveCleanup === 'function') {
+    const fn = gpuActiveCleanup;
+    gpuActiveCleanup = null;
+    try { fn(); } catch (_) {}
+  }
+
   const isCombinedRun = gpuStressMode === 'combined';
   if (isCombinedRun) {
     fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
   }
+  notifyGpuStressState(false, null, false);
+  if (!cpuHeatTimer && !gpuAuxTaskRunning) {
+    try { window.flameLionAPI?.setStressActive?.(false); } catch (_) {}
+  }
+
   const panelSlot = activeRunSlot === 'dgpu' ? 'dgpu' : 'igpu';
-  setGpuDockLocked(false, panelSlot);
+  const dual = hasDualGpu(currentScan);
+  const keys = GpuLogic.getSlotKeys(panelSlot, dual);
+  const isDgpu = gpuActiveIsDgpu;
+  setGpuDockLocked(false, panelSlot, isCombinedRun ? 'combined' : 'gpu');
 
   const benchBtn = document.getElementById(panelSlot === 'dgpu' ? 'btnDgpuBench' : 'btnIgpuBench');
   const combBtn = document.getElementById(panelSlot === 'dgpu' ? 'btnDgpuCombinedStress' : 'btnIgpuCombinedStress');
-  const progWrap = document.getElementById(`${panelSlot}ProgWrap`);
-  const progBar = document.getElementById(`${panelSlot}ProgBar`);
+  const { progWrap, progBar } = getGpuProgressElements(panelSlot, isCombinedRun);
   const fpsOut = document.getElementById(isCombinedRun ? `${panelSlot}Task3Result` : `${panelSlot}Task1Result`);
+  const activeBadgeId = isCombinedRun ? `${panelSlot}Task3Badge` : `${panelSlot}Task1Badge`;
   const phaseHud = document.getElementById('gpuPhaseHud');
 
   if (benchBtn) {
@@ -2330,126 +3519,196 @@ function stopGpuBench(completed = false, autoStopReason = null, isThermalKillSwi
     combBtn.textContent = '⚡ Run Combined CPU + GPU';
     combBtn.classList.remove('btn-stop-rose');
   }
-  if (progBar) progBar.style.width = '100%';
-  setTimeout(() => { if (progWrap) progWrap.style.display = 'none'; }, 1200);
+
+  const restoreTaskMode = () => {
+    if (isCombinedRun) {
+      gpuStressMode = 'gpu';
+      const activeDurPill = document.querySelector(`#${panelSlot}DurationGroup .gpu-pill.active`);
+      if (activeDurPill) gpuBenchDurationSec = Number(activeDurPill.dataset.dur || gpuSlotDurations[panelSlot] || 300);
+    }
+  };
+
+  if (abortSilent) {
+    gpuFrameTimesMs = [];
+    gpuRunSamples = [];
+    if (progWrap) progWrap.style.display = 'none';
+    if (phaseHud) phaseHud.textContent = `IDLE · 00:00 / ${formatMmSs(gpuBenchDurationSec)}`;
+    restoreTaskMode();
+    return;
+  }
+
+  if (progBar) progBar.style.width = completedNaturally ? '100%' : progBar.style.width;
+  gpuProgHideTimer = setTimeout(() => {
+    gpuProgHideTimer = null;
+    if (progWrap) progWrap.style.display = 'none';
+  }, 1200);
+
   if (isThermalKillSwitch && autoStopReason) {
     gpuAutoStoppedReason = autoStopReason;
     updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, autoStopReason);
   }
   if (phaseHud) {
-    phaseHud.textContent = autoStopReason ? 'AUTO-STOPPED' : (completed ? 'COMPLETED' : 'STOPPED');
+    phaseHud.textContent = autoStopReason ? 'AUTO-STOPPED' : (completedNaturally ? 'COMPLETED' : 'STOPPED');
   }
 
-  // Compute locked-soak throughput stability % (first 25% vs last 25% of constant-load soak)
-  let stabilityPct = 100;
-  if (gpuThroughputSamples.length >= 6) {
-    const sliceLen = Math.max(2, Math.floor(gpuThroughputSamples.length / 4));
-    const baselineArr = gpuThroughputSamples.slice(0, sliceLen);
-    const tailArr = gpuThroughputSamples.slice(-sliceLen);
-    const baseAvg = baselineArr.reduce((a, b) => a + b.workPerSec, 0) / baselineArr.length;
-    const tailAvg = tailArr.reduce((a, b) => a + b.workPerSec, 0) / tailArr.length;
-    if (baseAvg > 0) {
-      stabilityPct = Math.max(0, Math.min(100, Math.round((tailAvg / baseAvg) * 100)));
+  const elapsedSec = Math.max(0, (performance.now() - gpuStartMs) / 1000);
+  const samplesCopy = gpuRunSamples.slice();
+  gpuFrameTimesMs = [];
+  gpuRunSamples = [];
+
+  const slotArtifacts = Boolean(gpuArtifactsFlagged[panelSlot]);
+  const manualStop = !completedNaturally && !isThermalKillSwitch && gpuContextLostCount === 0 && !autoStopReason;
+
+  const analyzeInput = {
+    supported: true,
+    manualStop,
+    autoStopped: Boolean(isThermalKillSwitch),
+    autoStopReason: autoStopReason || null,
+    killSource: killSource || null,
+    contextLost: gpuContextLostCount,
+    softwareRenderer: gpuActiveIsSoftware,
+    artifactsFlagged: slotArtifacts,
+    isDgpu,
+    durationPresetSec: gpuBenchDurationSec,
+    elapsedSec,
+    samples: samplesCopy
+  };
+
+  const card = isCombinedRun
+    ? GpuLogic.analyzeTaskG({
+        ...analyzeInput,
+        gpuOnlyMedianFps: gpuSlotStatus[panelSlot]?.task1?.medianFps
+          ?? gpuSlotStatus[panelSlot]?.tasks?.E?.metrics?.medianFps
+          ?? null,
+        acDrainDetected: acDrainReported,
+        acDrainDetail: savedStressResults.acDrain?.detail || null,
+        acBatteryDropPct: (typeof acStressStartBatPct === 'number' && typeof latestBatteryPct === 'number')
+          ? Math.max(0, acStressStartBatPct - latestBatteryPct)
+          : 0,
+        maxBatteryDischargeOnAcW: samplesCopy.reduce((m, s) => (
+          s.acConnected && typeof s.batteryDischargeW === 'number'
+            ? (m === null ? s.batteryDischargeW : Math.max(m, s.batteryDischargeW))
+            : m
+        ), null)
+      })
+    : GpuLogic.analyzeTaskE(analyzeInput);
+
+  // Route CPU thermal kill-switch on dGPU Task G to cpuHeat without overwriting a worse CPU fault
+  if (card.flags?.cpuThermalStop && isDgpu) {
+    const existingCpu = savedStressResults.cpuHeat;
+    const cpuHasWorse = Boolean(existingCpu?.thermalShutdown || existingCpu?.wheaError || existingCpu?.crash);
+    if (!cpuHasWorse) {
+      const cpuPeak = typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null;
+      reportStressResult('cpuHeat', 'fail', `CPU Thermal Kill-Switch (${autoStopReason || '≥98°C'})`, Date.now(), {
+        ...(cpuPeak !== null ? { peakTempC: cpuPeak, sustainedTempC: cpuPeak } : {}),
+        thermalAutoStop: true,
+        killSource: 'cpu'
+      });
     }
   }
 
-  const isDgpu = panelSlot === 'dgpu' || isDiscreteGpuName(gpuActiveRenderer);
-  const targetLabel = isDgpu ? 'Add-on dGPU' : 'Built-in iGPU';
-  const scored = computeAdaptiveGpuScore({
-    peakTemp: isDgpu ? peakGpuTemp : null,
-    stabilityPct,
-    contextLost: gpuContextLostCount,
-    tdrSpikes: gpuTdrSpikeCount,
-    autoStopped: Boolean(isThermalKillSwitch),
-    artifactsFlagged: gpuArtifactsFlagged
-  });
-
-  renderGpuBreakdownStrip(scored, isCombinedRun ? `${panelSlot}Task3Breakdown` : `${panelSlot}Task1Breakdown`);
-
-  let onePctLowFps = null;
-  if (gpuFrameTimesMs.length >= 20) {
-    const sorted = [...gpuFrameTimesMs].sort((a, b) => a - b);
-    const p99Idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99));
-    const p99Ms = sorted[p99Idx];
-    if (p99Ms > 0) onePctLowFps = Math.round(1000 / p99Ms);
-  }
-
-  const slotKey = hasDualGpu(currentScan) ? (isDgpu ? 'dgpu' : 'igpu') : 'igpu';
-  const prevSlot = gpuSlotStatus[slotKey];
-  const effectiveScore = (isCombinedRun && prevSlot && typeof prevSlot.score === 'number')
-    ? Math.min(prevSlot.score, scored.score)
-    : scored.score;
-  const effectiveStatus = effectiveScore >= 80 ? 'pass' : effectiveScore >= 55 ? 'warn' : 'fail';
-  const tempStr = (isDgpu && peakGpuTemp !== null) ? ` • Peak ${peakGpuTemp}°C` : '';
-  const low1Str = onePctLowFps !== null ? ` • 1% Low ${onePctLowFps} FPS` : '';
-  const summaryDetail = `${targetLabel} ${effectiveScore}/100 • Stability ${stabilityPct}%${low1Str}${tempStr}`;
-  gpuSlotStatus[slotKey] = {
-    status: effectiveStatus,
-    score: effectiveScore,
-    renderer: gpuActiveRenderer || targetLabel,
-    stabilityPct,
-    onePctLowFps
-  };
-  if (slotKey === 'dgpu') sessionResults.gpuDgpu = summaryDetail;
-  else sessionResults.gpuIgpu = summaryDetail;
-
-  renderGpuSlotStrip();
-  const activeBadgeId = isCombinedRun ? `${panelSlot}Task3Badge` : `${panelSlot}Task1Badge`;
-  const avgFps = gpuThroughputSamples.length
-    ? Math.round(gpuThroughputSamples.reduce((a, b) => a + (b.fps || (1000 / Math.max(b.frameMs || 33, 1))), 0) / gpuThroughputSamples.length)
-    : null;
-  const avgFrameMs = gpuThroughputSamples.length
-    ? (gpuThroughputSamples.reduce((a, b) => a + (b.frameMs || 0), 0) / gpuThroughputSamples.length).toFixed(1)
-    : null;
-  const reasonText = scored.deductions.length
-    ? scored.deductions.map(d => `${d.label} (-${d.points})`).join(', ')
-    : `Stable throughput (${stabilityPct}% ≥ 90%), 0 freezes/TDR${(isDgpu && peakGpuTemp !== null) ? `, Peak ${peakGpuTemp}°C < 75°C` : ''}`;
-  const dataParts = [
-    gpuActiveRenderer || targetLabel,
-    ...(avgFps !== null ? [`Avg ${avgFps} FPS (${avgFrameMs} ms/frame)`] : []),
-    ...(onePctLowFps !== null ? [`1% Low ${onePctLowFps} FPS`] : []),
-    `Stability ${stabilityPct}%`,
-    `GPU Temp: ${peakGpuTemp !== null ? `Peak ${peakGpuTemp}°C` : 'N/A'}`,
-    ...(isCombinedRun ? [`CPU Temp: ${cpuHeatLatestTemp !== null ? `${cpuHeatLatestTemp}°C` : 'N/A'}`] : []),
-    ...(gpuTdrSpikeCount > 0 ? [`Freezes/TDR: ${gpuTdrSpikeCount}×`] : [])
-  ];
+  // Render Unified Result Card
   if (fpsOut) {
-    const verdictColor = scored.status === 'pass' ? '#34d399' : scored.status === 'warn' ? '#fbbf24' : '#fb7185';
-    const verdictPrefix = scored.status === 'pass' ? '✅ PASS' : scored.status === 'warn' ? '⚠️ WARN' : '❌ FAIL';
-    fpsOut.innerHTML = `<span style="color:${verdictColor};font-weight:700">${verdictPrefix} — ${scored.score}/100 · Reason: ${reasonText}</span><br><span class="muted">📊 Data: ${dataParts.join(' • ')}</span>`;
+    let html = renderTaskCardSafe(card);
+    if (card.flags?.cpuThermalStop && isDgpu) {
+      html += `<div class="muted" style="margin-top:4px;color:#fbbf24;">⚠ Stopped early by CPU ≥98°C Kill-Switch (routed to CPU score; dGPU remained safe)</div>`;
+    }
+    fpsOut.innerHTML = html;
   }
-  if (scored.status === 'pass') setTaskBadge(activeBadgeId, 'pass', `✅ Pass (${scored.score}/100)`);
-  else if (scored.status === 'warn') setTaskBadge(activeBadgeId, 'warn', `⚠ Warn (${scored.score}/100)`);
-  else setTaskBadge(activeBadgeId, 'fail', `❌ Fail (${scored.score}/100)`);
+  setCardTaskBadge(activeBadgeId, card);
 
-  if (isCombinedRun) {
-    gpuStressMode = 'gpu';
-    const activeDurPill = document.querySelector(`#${panelSlot}DurationGroup .gpu-pill.active`);
-    if (activeDurPill) gpuBenchDurationSec = Number(activeDurPill.dataset.dur || 180);
+  // INCOMPLETE / UNSUPPORTED: do NOT post a fake PASS and do NOT overwrite prior completed results
+  const cardStatus = String(card.status || 'INCOMPLETE').toUpperCase();
+  if (cardStatus === 'INCOMPLETE' || cardStatus === 'UNSUPPORTED') {
+    restoreTaskMode();
+    renderGpuSlotStrip();
+    return;
   }
 
-  reportStressResult(isDgpu ? 'gpuDgpu' : 'gpuIgpu', scored.status, summaryDetail, Date.now(), {
-    score: scored.score,
-    cap: scored.cap,
-    deductions: scored.deductions,
-    peakTempC: peakGpuTemp,
-    flags: scored.flags
+  renderGpuBreakdownStrip(card, isCombinedRun ? `${panelSlot}Task3Breakdown` : `${panelSlot}Task1Breakdown`);
+
+  const normStatus = (cardStatus === 'ERROR' || cardStatus === 'FAIL') ? 'fail' : cardStatus === 'WARN' ? 'warn' : 'pass';
+  const slotPeakTemp = isDgpu
+    ? (card.metrics?.peakGpuTemp ?? peakGpuTemp)
+    : (card.metrics?.peakCpuTemp ?? peakSocTemp);
+  const medianFps = card.metrics?.medianFps ?? null;
+  const onePctLowFps = card.metrics?.onePctLowFps ?? null;
+  const avgFrameMs = card.metrics?.medianFrameTimeMs ?? null;
+  const targetLabel = isDgpu ? (dual ? 'Add-on dGPU' : 'Discrete GPU') : 'Built-in iGPU';
+
+  const prevSlot = gpuSlotStatus[keys.panelSlot] || {};
+  const prevTasks = (prevSlot.tasks && typeof prevSlot.tasks === 'object') ? { ...prevSlot.tasks } : {};
+  prevTasks[isCombinedRun ? 'G' : 'E'] = card;
+
+  const taskObj = {
+    status: normStatus,
+    score: card.score,
+    cap: card.cap,
+    deductions: card.deductions,
+    flags: card.flags,
+    peakTempC: slotPeakTemp,
+    medianFps,
+    avgFps: medianFps,
+    avgFrameMs,
+    onePctLowFps,
+    detail: card.summary,
+    testedAt: Date.now()
+  };
+
+  const nextTask1 = isCombinedRun ? (prevSlot.task1 || null) : taskObj;
+  const nextTask3 = isCombinedRun ? taskObj : (prevSlot.task3 || null);
+  const merged = GpuLogic.mergeGpuTaskResultsList(Object.values(prevTasks)) || taskObj;
+
+  gpuSlotStatus[keys.panelSlot] = {
+    status: merged.status,
+    score: merged.score,
+    cap: merged.cap,
+    deductions: merged.deductions,
+    flags: merged.flags,
+    renderer: gpuActiveRenderer || targetLabel,
+    peakTempC: merged.peakTempC,
+    medianFps: medianFps ?? prevSlot.medianFps ?? null,
+    avgFps: medianFps ?? prevSlot.avgFps ?? null,
+    avgFrameMs: avgFrameMs ?? prevSlot.avgFrameMs ?? null,
+    onePctLowFps: onePctLowFps ?? prevSlot.onePctLowFps ?? null,
+    detail: merged.detail || card.summary,
+    task1: nextTask1,
+    task3: nextTask3,
+    tasks: prevTasks
+  };
+
+  sessionResults[keys.sessionResultKey] = card.summary;
+  renderGpuSlotStrip();
+  restoreTaskMode();
+
+  const reportKey = isCombinedRun ? keys.combinedKey : keys.stressKey;
+  reportStressResult(reportKey, normStatus, card.summary, Date.now(), {
+    score: card.score,
+    cap: card.cap,
+    deductions: card.deductions,
+    peakTempC: slotPeakTemp,
+    flags: card.flags
   });
 }
 
-function startGpuBenchForSlot(slotKey) {
+function startGpuBenchForSlot(slotKey, mode = 'gpu') {
   if (gpuRunning) {
     stopGpuBench(false);
     return;
   }
+  if (gpuVramRunning || gpuAuxTaskRunning) return;
+
+  const runToken = ++gpuRunToken;
   activeRunSlot = slotKey === 'dgpu' ? 'dgpu' : 'igpu';
+  gpuStressMode = mode === 'combined' ? 'combined' : 'gpu';
+  const dual = hasDualGpu(currentScan);
+  const keys = GpuLogic.getSlotKeys(activeRunSlot, dual);
   const isCombined = gpuStressMode === 'combined';
   const benchBtn = document.getElementById(activeRunSlot === 'dgpu' ? 'btnDgpuBench' : 'btnIgpuBench');
   const combBtn = document.getElementById(activeRunSlot === 'dgpu' ? 'btnDgpuCombinedStress' : 'btnIgpuCombinedStress');
   const fpsOut = document.getElementById(isCombined ? `${activeRunSlot}Task3Result` : `${activeRunSlot}Task1Result`);
-  setTaskBadge(isCombined ? `${activeRunSlot}Task3Badge` : `${activeRunSlot}Task1Badge`, 'running', 'Running…');
-  const progWrap = document.getElementById(`${activeRunSlot}ProgWrap`);
-  const progBar = document.getElementById(`${activeRunSlot}ProgBar`);
+  const activeBadgeId = isCombined ? `${activeRunSlot}Task3Badge` : `${activeRunSlot}Task1Badge`;
+  const { progWrap, progBar } = getGpuProgressElements(activeRunSlot, isCombined);
   const phaseHud = document.getElementById('gpuPhaseHud');
   const scaleHud = document.getElementById('gpuScaleHud');
   const frameTile = document.getElementById('gpuTileFrame');
@@ -2457,18 +3716,58 @@ function startGpuBenchForSlot(slotKey) {
   const stabTile = document.getElementById('gpuTileStability');
   const breakdownEl = document.getElementById(isCombined ? `${activeRunSlot}Task3Breakdown` : `${activeRunSlot}Task1Breakdown`);
 
+  if (gpuProgHideTimer) {
+    clearTimeout(gpuProgHideTimer);
+    gpuProgHideTimer = null;
+  }
+
+  const abortGpuInit = (errMsg, cleanupFn = null) => {
+    if (typeof cleanupFn === 'function') {
+      try { cleanupFn(); } catch (_) {}
+    }
+    gpuRunning = false;
+    gpuStopRequested = false;
+    gpuActiveCleanup = null;
+    if (isCombined) {
+      fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
+      gpuStressMode = 'gpu';
+    }
+    notifyGpuStressState(false, null, false);
+    if (!cpuHeatTimer && !gpuAuxTaskRunning) {
+      try { window.flameLionAPI?.setStressActive?.(false); } catch (_) {}
+    }
+    setGpuDockLocked(false, activeRunSlot, isCombined ? 'combined' : 'gpu');
+    if (benchBtn) {
+      benchBtn.textContent = '🔥 Start GPU Stress';
+      benchBtn.classList.remove('btn-stop-rose');
+    }
+    if (combBtn) {
+      combBtn.textContent = '⚡ Run Combined CPU + GPU';
+      combBtn.classList.remove('btn-stop-rose');
+    }
+    if (progWrap) progWrap.style.display = 'none';
+    if (fpsOut) fpsOut.innerHTML = `<span style="color:#fb7185;font-weight:700">❌ FAIL — ${errMsg}</span>`;
+    setTaskBadge(activeBadgeId, 'fail', '❌ Fail (Init)');
+  };
+
+  setTaskBadge(activeBadgeId, 'running', 'Running…');
   gpuRunning = true;
   gpuStopRequested = false;
   gpuContextLostCount = 0;
   gpuTdrSpikeCount = 0;
   gpuFrameTimesMs = [];
+  gpuRunSamples = [];
   gpuAutoStoppedReason = null;
-  gpuThroughputSamples = [];
-  peakGpuTemp = latestGpuTemp;
+  peakGpuTemp = null;
+  peakSocTemp = null;
+  gpuActiveThermalState = { gpuHighTicks: 0, cpuHighTicks: 0 };
   gpuStartMs = performance.now();
 
-  if (breakdownEl) breakdownEl.classList.add('hidden');
-  setGpuDockLocked(true, activeRunSlot);
+  if (breakdownEl) {
+    breakdownEl.innerHTML = '';
+    breakdownEl.classList.add('hidden');
+  }
+  setGpuDockLocked(true, activeRunSlot, isCombined ? 'combined' : 'gpu');
   if (isCombined && combBtn) {
     combBtn.textContent = '■ STOP';
     combBtn.classList.add('btn-stop-rose');
@@ -2479,7 +3778,61 @@ function startGpuBenchForSlot(slotKey) {
   if (progWrap) progWrap.style.display = 'block';
   if (progBar) progBar.style.width = '2%';
 
-  if (gpuStressMode === 'combined') {
+  let canvas = document.getElementById('gpuCanvas');
+  if (!canvas) {
+    abortGpuInit('GPU preview canvas element missing.');
+    return;
+  }
+  if (canvas.width !== 640) canvas.width = 640;
+  if (canvas.height !== 360) canvas.height = 360;
+
+  const expectedDiscrete = activeRunSlot === 'dgpu' || (!dual && isSingleGpuDiscrete());
+  const ctxOpts = {
+    antialias: false,
+    alpha: false,
+    depth: false,
+    stencil: false,
+    powerPreference: expectedDiscrete ? 'high-performance' : 'low-power'
+  };
+
+  let gl = canvas.getContext('webgl2', ctxOpts);
+  let isWebGL2 = Boolean(gl && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext);
+  if (!gl) {
+    isWebGL2 = false;
+    gl = canvas.getContext('webgl', ctxOpts) || canvas.getContext('experimental-webgl', ctxOpts);
+  }
+  if (gl && gl.isContextLost()) {
+    const freshCanvas = document.createElement('canvas');
+    freshCanvas.id = 'gpuCanvas';
+    freshCanvas.width = 640;
+    freshCanvas.height = 360;
+    freshCanvas.className = canvas.className;
+    canvas.replaceWith(freshCanvas);
+    canvas = freshCanvas;
+    gl = canvas.getContext('webgl2', ctxOpts);
+    isWebGL2 = Boolean(gl && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext);
+    if (!gl) {
+      isWebGL2 = false;
+      gl = canvas.getContext('webgl', ctxOpts) || canvas.getContext('experimental-webgl', ctxOpts);
+    }
+  }
+
+  if (!gl) {
+    abortGpuInit('WebGL unavailable on this system (cannot run 3D GPU stress).');
+    return;
+  }
+
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  gpuActiveRenderer = (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'WebGL GPU';
+  gpuActiveIsSoftware = Boolean(GpuLogic.isSoftwareRenderer && GpuLogic.isSoftwareRenderer(gpuActiveRenderer));
+  gpuActiveIsDgpu = gpuActiveIsSoftware
+    ? false
+    : (activeRunSlot === 'dgpu' || (!dual && isSingleGpuDiscrete()) || isDiscreteGpuName(gpuActiveRenderer));
+
+  notifyGpuStressState(true, activeRunSlot, gpuActiveIsDgpu);
+  try { window.flameLionAPI?.setStressActive?.(true); } catch (_) {}
+
+  if (isCombined) {
     const logicalCores = currentScan?.cpu?.cores || navigator.hardwareConcurrency || 4;
     const reserveThreads = Math.max(1, Math.min(2, Math.floor(logicalCores * 0.15)));
     fetch('/api/stress/cpu/start', {
@@ -2489,57 +3842,47 @@ function startGpuBenchForSlot(slotKey) {
     }).catch(() => {});
   }
 
-  const canvas = document.getElementById('gpuCanvas');
-  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' })
-    || canvas.getContext('webgl', { antialias: false, powerPreference: 'high-performance' });
-
-  if (!gl) {
-    if (fpsOut) fpsOut.textContent = 'WebGL unavailable on this system.';
-    stopGpuBench(false);
-    return;
-  }
-
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-    gpuContextLostCount++;
-    stopGpuBench(false, 'WebGL Context Lost / TDR');
-  }, { once: true });
-
-  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  gpuActiveRenderer = (dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'WebGL GPU';
-  const gpuGraphSlot = activeRunSlot;
   const gpuGraphElId = isCombined ? `${activeRunSlot}Task3Graph` : `${activeRunSlot}Task1Graph`;
   if (isCombined) {
-    sessionGraphs[gpuGraphSlot === 'dgpu' ? 'gpuCombinedDgpu' : 'gpuCombinedIgpu'] = [];
+    sessionGraphs[keys.graphTask3Key] = [];
     sessionGraphs.gpuCombined = [];
   } else {
-    sessionGraphs[gpuGraphSlot === 'dgpu' ? 'gpuDgpu' : 'gpuIgpu'] = [];
+    sessionGraphs[keys.graphTask1Key] = [];
   }
   renderGraphInto(gpuGraphElId, '');
   renderGpuSlotStrip();
 
-  // Unbounded ALU fragment shader (no recompile needed as uIterations scales 8 -> 4096+)
-  const vsSrc = `
+  const commonVsSrc = `
     attribute vec2 aPos;
     varying vec2 vUv;
-    void main() { vUv = aPos; gl_Position = vec4(aPos, 0.0, 1.0); }
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
   `;
-  const fsSrc = `
+  const stressFsSrc = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
+    #else
+    precision mediump float;
+    #endif
     varying vec2 vUv;
     uniform float uTime;
     uniform vec2 uRes;
     uniform int uIterations;
+    uniform sampler2D uPrevTex;
 
     void main() {
-      vec2 uv = vUv;
+      vec2 uv = vUv * 2.0 - 1.0;
       uv.x *= uRes.x / max(uRes.y, 1.0);
+      vec4 prev = texture2D(uPrevTex, vUv);
       vec3 p = vec3(uv * 1.6, sin(uTime * 0.6) * 0.5);
+      p += (prev.rgb - 0.5) * 0.08;
       vec3 acc = vec3(0.0);
-      for (int i = 0; i < 8192; i++) {
+      for (int i = 0; i < 1024; i++) {
         if (i >= uIterations) break;
         p = abs(p) / max(dot(p, p), 0.15) - vec3(0.85, 0.92, 0.78);
-        float a = uTime * 0.03 + float(i) * 0.015;
+        float a = uTime * 0.03 + float(i) * 0.015 + p.z * 0.35;
         float c = cos(a), s = sin(a);
         p.xy = mat2(c, -s, s, c) * p.xy;
         acc += vec3(p.x * p.y, p.y * p.z, p.z * p.x) * 0.002;
@@ -2548,225 +3891,455 @@ function startGpuBenchForSlot(slotKey) {
       gl_FragColor = vec4(col, 1.0);
     }
   `;
+  const blitFsSrc = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    void main() {
+      gl_FragColor = texture2D(uTex, vUv);
+    }
+  `;
 
-  const compile = (type, src) => {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    return s;
+  let stressShader = null;
+  let blitShader = null;
+  let quadBuf = null;
+  const fbos = [null, null];
+  const texs = [null, null];
+  const inFlight = [];
+  const pendingTimerQueries = [];
+
+  const onContextLost = (e) => {
+    e.preventDefault();
+    if (runToken !== gpuRunToken || !gpuRunning) return;
+    gpuContextLostCount++;
+    stopGpuBench(false, 'WebGL Context Lost / TDR', false, null);
   };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
-  gl.linkProgram(prog);
-  gl.useProgram(prog);
+  canvas.addEventListener('webglcontextlost', onContextLost);
 
-  const quad = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, 'aPos');
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-
-  const uTime = gl.getUniformLocation(prog, 'uTime');
-  const uRes = gl.getUniformLocation(prog, 'uRes');
-  const uIterations = gl.getUniformLocation(prog, 'uIterations');
-
-  // Optional progressive VRAM texture allocation check
-  const vramTextures = [];
-  if (document.getElementById('gpuVramCheck')?.checked) {
+  const cleanupResources = () => {
+    try { canvas.removeEventListener('webglcontextlost', onContextLost); } catch (_) {}
+    while (inFlight.length > 0) {
+      const item = inFlight.shift();
+      try { if (isWebGL2 && item?.sync) gl.deleteSync(item.sync); } catch (_) {}
+    }
+    while (pendingTimerQueries.length > 0) {
+      const q = pendingTimerQueries.shift();
+      try { if (isWebGL2 && q) gl.deleteQuery(q); } catch (_) {}
+    }
+    for (let k = 0; k < 2; k++) {
+      try { if (fbos[k]) gl.deleteFramebuffer(fbos[k]); } catch (_) {}
+      try { if (texs[k]) gl.deleteTexture(texs[k]); } catch (_) {}
+      fbos[k] = null;
+      texs[k] = null;
+    }
+    try { if (quadBuf) gl.deleteBuffer(quadBuf); } catch (_) {}
     try {
-      const texData = new Uint8Array(1024 * 1024 * 4);
-      for (let i = 0; i < 16; i++) {
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1024, 1024, 0, gl.RGBA, gl.UNSIGNED_BYTE, texData);
-        vramTextures.push(tex);
+      if (stressShader) {
+        gl.deleteProgram(stressShader.prog);
+        gl.deleteShader(stressShader.vs);
+        gl.deleteShader(stressShader.fs);
+      }
+      if (blitShader) {
+        gl.deleteProgram(blitShader.prog);
+        gl.deleteShader(blitShader.vs);
+        gl.deleteShader(blitShader.fs);
       }
     } catch (_) {}
-  }
+  };
 
-  // Cold-start parameters (safe for Intel UHD / Celeron, scales up smoothly for RTX 5090)
+  const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
   const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 2048;
-  const probePixel = new Uint8Array(4);
-  let resIdx = 0;
-  let iterations = 8;
-  let passes = 1;
-  let lastScaleMs = performance.now();
-  let lastStepDownMs = 0;
-  let lastSecMs = performance.now();
-  let prevFrameNow = 0;
-  let secFrames = 0;
-  let secWork = 0;
-  let emaFrameMs = 16.7;
-  let baselineWork = null;
-  let soakLocked = false;
+  const fboW = Math.min(GpuLogic.GPU_FBO_WIDTH || 1280, maxTex, maxRb);
+  const fboH = Math.min(GpuLogic.GPU_FBO_HEIGHT || 720, maxTex, maxRb);
+  const internalFmt = isWebGL2 ? gl.RGBA8 : gl.RGBA;
 
-  function renderFrame() {
-    if (!gpuRunning || gpuStopRequested) {
-      vramTextures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
-      return;
-    }
-    const now = performance.now();
-    const rafDeltaMs = prevFrameNow ? (now - prevFrameNow) : 16.7;
-    prevFrameNow = now;
+  try {
+    stressShader = compileAndLinkShader(gl, commonVsSrc, stressFsSrc);
+    blitShader = compileAndLinkShader(gl, commonVsSrc, blitFsSrc);
 
-    const elapsedSec = (now - gpuStartMs) / 1000;
-    if (elapsedSec >= gpuBenchDurationSec) {
-      vramTextures.forEach(t => { try { gl.deleteTexture(t); } catch (_) {} });
-      stopGpuBench(true);
-      return;
+    const quad = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
+    quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+    const seedBytes = new Uint8Array(fboW * fboH * 4);
+    for (let i = 0; i < seedBytes.length; i += 4) {
+      const p = i >>> 2;
+      seedBytes[i] = (p * 37 + 64) & 0xFF;
+      seedBytes[i + 1] = (p * 73 + 128) & 0xFF;
+      seedBytes[i + 2] = (p * 113 + 192) & 0xFF;
+      seedBytes[i + 3] = 255;
     }
 
-    const [rw, rh] = GPU_RES_STEPS[resIdx];
-    const w = Math.min(rw, maxRb);
-    const h = Math.min(rh, maxRb);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
+    gl.disable(gl.BLEND);
+    for (let k = 0; k < 2; k++) {
+      texs[k] = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texs[k]);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, fboW, fboH, 0, gl.RGBA, gl.UNSIGNED_BYTE, k === 0 ? seedBytes : null);
 
-    const isTuneTick = (now - lastScaleMs) >= 500;
-    const t0 = performance.now();
-    gl.viewport(0, 0, w, h);
-    gl.uniform1f(uTime, elapsedSec);
-    gl.uniform2f(uRes, w, h);
-    gl.uniform1i(uIterations, iterations);
-    for (let p = 0; p < passes; p++) {
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
-    if (isTuneTick) {
-      // Lightweight 1x1 readPixels forces ANGLE/D3D11 GPU completion so measuredGpuMs is never fake 0.1ms
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probePixel);
-    } else {
-      gl.flush();
-    }
-    const measuredGpuMs = performance.now() - t0;
-    const effectiveFrameMs = Math.max(measuredGpuMs, rafDeltaMs);
-    // Outlier-safe rolling average (0.85/0.15 + 120ms clamp) so a single Windows OS hiccup cannot trick step-down
-    // Raw effectiveFrameMs is still recorded untouched for 1% Low FPS and >500ms TDR guard
-    emaFrameMs = emaFrameMs * 0.85 + Math.min(effectiveFrameMs, 120) * 0.15;
-    const currentFps = 1000 / Math.max(emaFrameMs, 1);
-
-    const isWarmup = elapsedSec < 3;
-    // One-way latch: lock soak once >= 15s AND target load (>=22ms) is reached, or at 25s max ramp cap
-    if (!soakLocked && ((elapsedSec >= 15 && emaFrameMs >= 22) || elapsedSec >= 25)) {
-      soakLocked = true;
-    }
-    const isLockedSoak = soakLocked;
-
-    // 0-3s Shader/Optimus Warmup Window: exclude from 1% Low FPS, peakFrameTime, and TDR/step-down
-    if (!isWarmup) {
-      if (gpuFrameTimesMs.length < 60000) gpuFrameTimesMs.push(effectiveFrameMs);
-      // True Severe Freeze / Near-TDR Guard (>500ms) — ignores normal Windows ~200-400ms OS hiccups
-      if (effectiveFrameMs > 500) {
-        gpuTdrSpikeCount++;
-        if (isLockedSoak) {
-          if (passes > 1) passes--;
-          else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.8));
-          else if (resIdx > 0) resIdx--;
-        } else {
-          iterations = Math.max(8, Math.round(iterations * 0.75));
-          if (passes > 1) passes--;
-        }
-        lastScaleMs = now;
-      } else if (!isLockedSoak) {
-        // Phase 1 (3-25s RAMPING): step down ONLY when rolling average emaFrameMs is high (>55ms)
-        if (emaFrameMs > 55) {
-          if (now - lastStepDownMs >= 300) {
-            if (passes > 1) passes--;
-            else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.8));
-            else if (resIdx > 0) resIdx--;
-            lastStepDownMs = now;
-            lastScaleMs = now;
-          }
-        } else if (isTuneTick) {
-          // Closed-loop auto-scale every 500ms toward 25-45 ms/frame (90-100% GPU load)
-          if (emaFrameMs < 22) {
-            if (iterations < 4096) {
-              iterations = Math.min(4096, Math.round(iterations * 1.55) + 8);
-            } else if (resIdx < GPU_RES_STEPS.length - 1 && GPU_RES_STEPS[resIdx + 1][0] <= maxRb) {
-              resIdx++;
-            } else if (passes < 16) {
-              passes++;
-            }
-          } else if (emaFrameMs > 45) {
-            if (passes > 1) passes--;
-            else if (iterations > 8) iterations = Math.max(8, Math.round(iterations * 0.8));
-            else if (resIdx > 0) resIdx--;
-          }
-          lastScaleMs = now;
-        }
+      fbos[k] = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos[k]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texs[k], 0);
+      const fbStatus = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (fbStatus !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error(`Offscreen FBO #${k} incomplete (0x${fbStatus.toString(16)})`);
       }
     }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  } catch (err) {
+    abortGpuInit(`GPU shader/FBO initialization failed: ${err.message}`, cleanupResources);
+    return;
+  }
 
-    secFrames++;
-    secWork += (w * h * iterations * passes) / 1e6;
+  gpuActiveCleanup = cleanupResources;
 
+  const stressPosLoc = gl.getAttribLocation(stressShader.prog, 'aPos');
+  const uTime = gl.getUniformLocation(stressShader.prog, 'uTime');
+  const uRes = gl.getUniformLocation(stressShader.prog, 'uRes');
+  const uIterations = gl.getUniformLocation(stressShader.prog, 'uIterations');
+  const uPrevTex = gl.getUniformLocation(stressShader.prog, 'uPrevTex');
+
+  const blitPosLoc = gl.getAttribLocation(blitShader.prog, 'aPos');
+  const uBlitTex = gl.getUniformLocation(blitShader.prog, 'uTex');
+
+  // Validate EXT_disjoint_timer_query_webgl2 and clear sticky GPU_DISJOINT_EXT once at init
+  let timerExt = null;
+  if (isWebGL2) {
+    try {
+      const rawExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+      if (rawExt && typeof gl.getQuery === 'function') {
+        const counterBits = gl.getQuery(rawExt.TIME_ELAPSED_EXT, rawExt.QUERY_COUNTER_BITS_EXT);
+        if (typeof counterBits === 'number' && counterBits > 0) {
+          gl.getParameter(rawExt.GPU_DISJOINT_EXT); // clear sticky idle P-state disjoint flag
+          timerExt = rawExt;
+        }
+      }
+    } catch (_) {
+      timerExt = null;
+    }
+  }
+
+  // Fixed full-load workload (NO realtime scaler / NO soak-lock controller!)
+  const iterations = gpuActiveIsDgpu ? 256 : 128;
+  const passes = gpuActiveIsDgpu ? 2 : 1;
+  let lastSecMs = performance.now();
+  let secFrames = 0;
+  let secFrameMsSum = 0;
+  let secFrameMsCount = 0;
+  let secErrors = 0;
+  let writeIdx = 1;
+  let lastFinalTexIdx = null;
+  let completedFrameSeq = 0;
+  let lastBlittedSeq = -1;
+  const shortRend = GpuLogic.formatShortRenderer ? GpuLogic.formatShortRenderer(gpuActiveRenderer) : gpuActiveRenderer;
+  const tdrThresholdMs = GpuLogic.GPU_TDR_FRAME_MS || 500;
+
+  function updateLiveStatsIfDue(now, elapsedSec) {
     const pct = Math.min(100, Math.round((elapsedSec / gpuBenchDurationSec) * 100));
     if (progBar) progBar.style.width = `${pct}%`;
 
-    if (now - lastSecMs >= 1000) {
-      const workPerSec = secWork;
-      // Only record throughput samples after workload lock
-      if (isLockedSoak) {
-        gpuThroughputSamples.push({ sec: Math.floor(elapsedSec), workPerSec, frameMs: emaFrameMs, fps: secFrames });
-        if (baselineWork === null) {
-          baselineWork = workPerSec;
-        }
-      }
-      const curStab = baselineWork && baselineWork > 0
-        ? Math.max(0, Math.min(100, Math.round((workPerSec / baselineWork) * 100)))
-        : 100;
+    const dtSec = (now - lastSecMs) / 1000;
+    if (dtSec < 1.0) return;
 
-      const phase = !isLockedSoak ? 'RAMPING' : (curStab < 85 ? 'THROTTLING' : 'SOAK (LOCKED)');
-      if (phaseHud) phaseHud.textContent = `${phase} · ${formatMmSs(elapsedSec)} / ${formatMmSs(gpuBenchDurationSec)}`;
-      if (scaleHud) scaleHud.textContent = `FBO ${w}×${h} · ALU ${iterations}× · ${passes} pass${passes > 1 ? 'es' : ''}${isLockedSoak ? ' · LOCKED' : ''}`;
-      if (frameTile) {
-        frameTile.textContent = `${emaFrameMs.toFixed(1)} ms`;
-        frameTile.className = 'gpu-tile-val' + (emaFrameMs > 100 ? ' bad' : (emaFrameMs >= 25 && emaFrameMs <= 45) ? ' good' : ' warn');
-      }
-      if (fpsTile) fpsTile.textContent = `${secFrames} FPS · Target 25–45 ms`;
-      if (stabTile) {
-        stabTile.textContent = `${curStab}%`;
-        stabTile.className = 'gpu-tile-val' + (curStab >= 90 ? ' good' : curStab >= 80 ? ' warn' : ' bad');
-      }
-      if (fpsOut) {
-        const tempNote = latestGpuTemp !== null ? ` • GPU ${latestGpuTemp}°C` : '';
-        fpsOut.textContent = `🔥 ${phase} (${pct}%) • ${gpuActiveRenderer} • ${emaFrameMs.toFixed(1)} ms/frame • ALU ${iterations}×${tempNote}`;
-      }
-      if (elapsedSec >= 5) {
-        const pt = {
-          t: Math.floor(elapsedSec),
-          fps: secFrames,
-          frameMs: Math.round(emaFrameMs * 10) / 10,
-          temp: typeof latestGpuTemp === 'number' ? latestGpuTemp : null,
-          load: typeof latestGpuLoad === 'number' ? latestGpuLoad : null,
-          cpuTemp: typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null,
-          cpuLoad: typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : null
-        };
-        if (gpuStressMode === 'combined') {
-          const combArr = gpuGraphSlot === 'dgpu' ? sessionGraphs.gpuCombinedDgpu : sessionGraphs.gpuCombinedIgpu;
-          pushGraphPoint(combArr, pt);
-          pushGraphPoint(sessionGraphs.gpuCombined, pt);
-          renderGraphInto(`${gpuGraphSlot}Task3Graph`, getGpuTask3GraphHtml(gpuGraphSlot, 'dark'));
-        } else {
-          const gpuArr = gpuGraphSlot === 'dgpu' ? sessionGraphs.gpuDgpu : sessionGraphs.gpuIgpu;
-          pushGraphPoint(gpuArr, pt);
-          renderGraphInto(`${gpuGraphSlot}Task1Graph`, getGpuTaskGraphHtml(gpuGraphSlot, 'dark'));
-        }
-      }
-      secFrames = 0;
-      secWork = 0;
-      lastSecMs = now;
+    const fpsVal = Math.round((secFrames / dtSec) * 10) / 10;
+    const avgFrameMs = secFrameMsCount > 0
+      ? Math.round((secFrameMsSum / secFrameMsCount) * 10) / 10
+      : (fpsVal > 0 ? Math.round((1000 / fpsVal) * 10) / 10 : 0);
+
+    const activeTemp = gpuActiveIsDgpu ? latestGpuTemp : cpuHeatLatestTemp;
+
+    // Record full 1s telemetry sample for offline post-run analyzer (analyzeTaskE / analyzeTaskG)
+    gpuRunSamples.push({
+      timestamp: Date.now(),
+      elapsedSec: Math.round(elapsedSec * 10) / 10,
+      fps: fpsVal,
+      frameTimeMs: avgFrameMs,
+      gpuTemp: typeof latestGpuTemp === 'number' ? latestGpuTemp : null,
+      cpuTemp: typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null,
+      gpuClockMhz: null,
+      gpuLoad: typeof latestGpuLoad === 'number' ? latestGpuLoad : null,
+      cpuLoad: typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : null,
+      gpuPowerW: typeof latestGpuPowerW === 'number' ? latestGpuPowerW : null,
+      cpuPowerW: typeof latestCpuPowerW === 'number' ? latestCpuPowerW : null,
+      batteryDischargeW: typeof latestBatteryDischargeW === 'number' ? latestBatteryDischargeW : null,
+      batteryChargeW: typeof latestBatteryChargeW === 'number' ? latestBatteryChargeW : null,
+      batteryPowerW: typeof latestBatteryPowerW === 'number' ? latestBatteryPowerW : null,
+      acConnected: Boolean(latestAcConnected),
+      batteryPct: typeof latestBatteryPct === 'number' ? latestBatteryPct : null,
+      errors: secErrors,
+      contextLost: gpuContextLostCount > 0
+    });
+
+    const phaseLabel = isCombined ? 'FULL LOAD (CPU+GPU)' : 'FULL LOAD';
+    if (phaseHud) phaseHud.textContent = `${phaseLabel} · ${formatMmSs(elapsedSec)} / ${formatMmSs(gpuBenchDurationSec)}`;
+    if (scaleHud) scaleHud.textContent = `Fixed FBO ${fboW}×${fboH} · ALU ${iterations}× · ${passes} pass${passes > 1 ? 'es' : ''}`;
+    if (frameTile) {
+      frameTile.textContent = `${avgFrameMs.toFixed(1)} ms`;
+      frameTile.className = 'gpu-tile-val' + (avgFrameMs > 100 ? ' bad' : ' good');
+    }
+    if (fpsTile) fpsTile.textContent = `${Math.round(fpsVal)} FPS · Fixed Full Load`;
+    if (stabTile) {
+      stabTile.textContent = `${gpuRunSamples.length}s`;
+      stabTile.className = 'gpu-tile-val';
+    }
+    if (fpsOut) {
+      const tempNote = typeof activeTemp === 'number'
+        ? ` • ${gpuActiveIsDgpu ? 'dGPU' : 'SoC'} ${activeTemp}°C`
+        : '';
+      fpsOut.textContent = `🔥 ${phaseLabel} (${pct}%) • ${shortRend} • ${Math.round(fpsVal)} FPS (${avgFrameMs.toFixed(1)} ms)${tempNote}`;
     }
 
-    // Yield between frames so STOP button & UI remain 100% responsive
-    gpuAnimId = requestAnimationFrame(() => setTimeout(renderFrame, 0));
+    if (elapsedSec >= 1) {
+      const pt = {
+        t: Math.floor(elapsedSec),
+        fps: Math.round(fpsVal),
+        frameMs: avgFrameMs,
+        temp: typeof activeTemp === 'number' ? activeTemp : null,
+        load: typeof latestGpuLoad === 'number' ? latestGpuLoad : null,
+        cpuTemp: typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null,
+        cpuLoad: typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : null,
+        gpuPowerW: typeof latestGpuPowerW === 'number' ? latestGpuPowerW : null,
+        cpuPowerW: typeof latestCpuPowerW === 'number' ? latestCpuPowerW : null,
+        batteryDischargeW: typeof latestBatteryDischargeW === 'number' ? latestBatteryDischargeW : null
+      };
+      if (isCombined) {
+        pushGraphPoint(sessionGraphs[keys.graphTask3Key], pt);
+        pushGraphPoint(sessionGraphs.gpuCombined, pt);
+        renderGraphInto(`${activeRunSlot}Task3Graph`, getGpuTask3GraphHtml(activeRunSlot, 'dark'));
+      } else {
+        pushGraphPoint(sessionGraphs[keys.graphTask1Key], pt);
+        renderGraphInto(`${activeRunSlot}Task1Graph`, getGpuTaskGraphHtml(activeRunSlot, 'dark'));
+      }
+    }
+
+    secFrames = 0;
+    secFrameMsSum = 0;
+    secFrameMsCount = 0;
+    secErrors = 0;
+    lastSecMs = now;
   }
 
-  gpuAnimId = requestAnimationFrame(renderFrame);
+  function blitLatestToCanvas() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(blitShader.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(blitPosLoc);
+    gl.vertexAttribPointer(blitPosLoc, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texs[lastFinalTexIdx]);
+    gl.uniform1i(uBlitTex, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  function drawOffscreenPasses(timeSec) {
+    gl.useProgram(stressShader.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.enableVertexAttribArray(stressPosLoc);
+    gl.vertexAttribPointer(stressPosLoc, 2, gl.FLOAT, false, 0, 0);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(uPrevTex, 0);
+    gl.uniform2f(uRes, fboW, fboH);
+    gl.uniform1f(uTime, timeSec);
+    gl.uniform1i(uIterations, iterations);
+    for (let p = 0; p < passes; p++) {
+      const readIdx = 1 - writeIdx;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbos[writeIdx]);
+      gl.bindTexture(gl.TEXTURE_2D, texs[readIdx]);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      lastFinalTexIdx = writeIdx;
+      writeIdx = readIdx;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  if (isWebGL2) {
+    // WebGL2 Decoupled Double-Buffered gl.fenceSync Compute Pump + Deduplicated Direct rAF Blit
+    const maxInFlight = 2;
+    let hasValidTimer = false;
+    let prevCompletedAt = 0;
+
+    function pump() {
+      if (runToken !== gpuRunToken || !gpuRunning || gpuStopRequested) return;
+      if (gl.isContextLost()) {
+        gpuContextLostCount++;
+        stopGpuBench(false, 'WebGL Context Lost / TDR', false, null);
+        return;
+      }
+
+      const now = performance.now();
+      const elapsedSec = (now - gpuStartMs) / 1000;
+      if (elapsedSec >= gpuBenchDurationSec) {
+        stopGpuBench(true);
+        return;
+      }
+
+      // 1. Drain ALL ready timer queries into drainedTimerMs[] (no overwrite or double-count!)
+      const drainedTimerMs = [];
+      if (timerExt && pendingTimerQueries.length > 0) {
+        if (gl.getQueryParameter(pendingTimerQueries[0], gl.QUERY_RESULT_AVAILABLE)) {
+          const disjoint = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+          if (disjoint) {
+            while (pendingTimerQueries.length > 0) {
+              try { gl.deleteQuery(pendingTimerQueries.shift()); } catch (_) {}
+            }
+          } else {
+            while (pendingTimerQueries.length > 0 && gl.getQueryParameter(pendingTimerQueries[0], gl.QUERY_RESULT_AVAILABLE)) {
+              const q = pendingTimerQueries.shift();
+              const timerNs = gl.getQueryParameter(q, gl.QUERY_RESULT);
+              try { gl.deleteQuery(q); } catch (_) {}
+              if (typeof timerNs === 'number' && Number.isFinite(timerNs) && timerNs > 0) {
+                hasValidTimer = true;
+                drainedTimerMs.push(timerNs / 1e6);
+              }
+            }
+          }
+        }
+      }
+
+      let timerSpikeThisTick = false;
+      for (const qMs of drainedTimerMs) {
+        secFrameMsSum += qMs;
+        secFrameMsCount++;
+        if (gpuFrameTimesMs.length < 60000) gpuFrameTimesMs.push(qMs);
+        if (qMs > tdrThresholdMs) {
+          gpuTdrSpikeCount++;
+          timerSpikeThisTick = true;
+        }
+      }
+
+      // 2. Non-blocking harvest of all completed syncs
+      let harvestedCount = 0;
+      let firstDone = null;
+      while (inFlight.length > 0) {
+        const status = gl.clientWaitSync(inFlight[0].sync, 0, 0);
+        if (status === gl.WAIT_FAILED) {
+          gpuContextLostCount++;
+          stopGpuBench(false, 'WebGL Sync Failed / TDR', false, null);
+          return;
+        }
+        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+          const done = inFlight.shift();
+          try { gl.deleteSync(done.sync); } catch (_) {}
+          if (!firstDone) firstDone = done;
+          harvestedCount++;
+          completedFrameSeq++;
+          secFrames++;
+        } else {
+          break;
+        }
+      }
+
+      if (harvestedCount > 0) {
+        const completedNow = performance.now();
+        const wallFrameMs = prevCompletedAt
+          ? (completedNow - prevCompletedAt) / harvestedCount
+          : (completedNow - firstDone.submittedAt) / harvestedCount;
+        prevCompletedAt = completedNow;
+
+        if (!hasValidTimer) {
+          secFrameMsSum += wallFrameMs * harvestedCount;
+          secFrameMsCount += harvestedCount;
+          for (let k = 0; k < harvestedCount; k++) {
+            if (gpuFrameTimesMs.length < 60000) gpuFrameTimesMs.push(wallFrameMs);
+          }
+        }
+        if (wallFrameMs > tdrThresholdMs && !timerSpikeThisTick) {
+          gpuTdrSpikeCount++;
+          if (hasValidTimer && gpuFrameTimesMs.length < 60000) {
+            gpuFrameTimesMs.push(wallFrameMs);
+          }
+        }
+      }
+
+      // 3. Immediate refill while inFlight < maxInFlight
+      while (inFlight.length < maxInFlight) {
+        const subNow = performance.now();
+        const subElapsed = (subNow - gpuStartMs) / 1000;
+        let q = null;
+        if (timerExt && pendingTimerQueries.length < 4) {
+          q = gl.createQuery();
+          if (q) gl.beginQuery(timerExt.TIME_ELAPSED_EXT, q);
+        }
+        drawOffscreenPasses(subElapsed);
+        if (q && timerExt) {
+          gl.endQuery(timerExt.TIME_ELAPSED_EXT);
+          pendingTimerQueries.push(q);
+        }
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        if (!sync) {
+          gpuContextLostCount++;
+          stopGpuBench(false, 'WebGL Fence Allocation Failed', false, null);
+          return;
+        }
+        inFlight.push({ sync, submittedAt: subNow });
+      }
+
+      updateLiveStatsIfDue(now, elapsedSec);
+      gpuPumpTimerId = setTimeout(pump, 4);
+    }
+
+    function renderBlit() {
+      if (runToken !== gpuRunToken || !gpuRunning || gpuStopRequested) return;
+      if (!gl.isContextLost() && lastFinalTexIdx !== null && completedFrameSeq !== lastBlittedSeq) {
+        blitLatestToCanvas();
+        lastBlittedSeq = completedFrameSeq;
+      }
+      gpuAnimId = requestAnimationFrame(renderBlit);
+    }
+
+    pump();
+    gpuAnimId = requestAnimationFrame(renderBlit);
+  } else {
+    // WebGL1 Fallback: Fixed 1280x720 gl.RGBA Ping-Pong FBO + Direct rAF + gl.flush() (ZERO readPixels stalls!)
+    let prevFrameNow = 0;
+
+    function renderWebGL1Frame() {
+      if (runToken !== gpuRunToken || !gpuRunning || gpuStopRequested) return;
+      if (gl.isContextLost()) {
+        gpuContextLostCount++;
+        stopGpuBench(false, 'WebGL Context Lost / TDR', false, null);
+        return;
+      }
+
+      const now = performance.now();
+      const rafDeltaMs = prevFrameNow ? (now - prevFrameNow) : 16.7;
+      prevFrameNow = now;
+      const elapsedSec = (now - gpuStartMs) / 1000;
+      if (elapsedSec >= gpuBenchDurationSec) {
+        stopGpuBench(true);
+        return;
+      }
+
+      drawOffscreenPasses(elapsedSec);
+      if (lastFinalTexIdx !== null) {
+        blitLatestToCanvas();
+      }
+      gl.flush();
+
+      secFrames++;
+      secFrameMsSum += rafDeltaMs;
+      secFrameMsCount++;
+      if (gpuFrameTimesMs.length < 60000) gpuFrameTimesMs.push(rafDeltaMs);
+      if (rafDeltaMs > tdrThresholdMs) {
+        gpuTdrSpikeCount++;
+      }
+
+      updateLiveStatsIfDue(now, elapsedSec);
+      gpuAnimId = requestAnimationFrame(renderWebGL1Frame);
+    }
+
+    gpuAnimId = requestAnimationFrame(renderWebGL1Frame);
+  }
 }
 
 // --- Interactive Tests ---
@@ -2860,7 +4433,7 @@ function playTone(panValue) {
 document.getElementById('btnToneL').addEventListener('click', () => playTone(-1));
 document.getElementById('btnToneR').addEventListener('click', () => playTone(1));
 
-// Mic Test
+// Mic Test (throttled ~20fps DOM update, clean stop guard)
 document.getElementById('btnMicTest').addEventListener('click', async () => {
   if (micStream) return stopMediaStreams();
   try {
@@ -2871,14 +4444,25 @@ document.getElementById('btnMicTest').addEventListener('click', async () => {
     analyser.fftSize = 256;
     src.connect(analyser);
     const data = new Uint8Array(analyser.frequencyBinCount);
+    const micBar = document.getElementById('micLevel');
     document.getElementById('micStatus').textContent = 'Mic active — speak to see level';
-    const tick = () => {
-      analyser.getByteFrequencyData(data);
-      const avg = data.reduce((a, b) => a + b, 0) / data.length;
-      document.getElementById('micLevel').style.width = `${Math.min(100, avg * 2.2)}%`;
+    let lastMicDraw = 0;
+    const tick = (ts) => {
+      if (!micStream) {
+        micAnimId = null;
+        return;
+      }
+      if (!lastMicDraw || (ts - lastMicDraw) >= 50) {
+        lastMicDraw = ts || performance.now();
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+        if (micBar) micBar.style.width = `${Math.min(100, avg * 2.2)}%`;
+      }
       micAnimId = requestAnimationFrame(tick);
     };
-    tick();
+    micAnimId = requestAnimationFrame(tick);
   } catch (err) {
     document.getElementById('micStatus').textContent = 'Mic unavailable: ' + err.message;
   }
@@ -2940,16 +4524,15 @@ document.getElementById('btnCamStart').addEventListener('click', async () => {
 });
 document.getElementById('btnCamStop').addEventListener('click', stopMediaStreams);
 
-let latestGpuPowerW = null;
-let latestCpuPowerW = null;
-
 // Session Persistence across App Close/Reopen & 1-Click GPU Switch relaunches
 const SESSION_STORAGE_KEY = 'flamelion_session_v1';
 
 const TASK_RESULT_IDS = [
   'cpuTask1Result', 'cpuTask2Result',
   'igpuTask1Result', 'igpuTask2Result', 'igpuTask3Result',
+  'igpuTaskAResult', 'igpuTaskBResult', 'igpuTaskDResult', 'igpuTaskFResult',
   'dgpuTask1Result', 'dgpuTask2Result', 'dgpuTask3Result',
+  'dgpuTaskAResult', 'dgpuTaskBResult', 'dgpuTaskDResult', 'dgpuTaskFResult',
   'ramTask1Result', 'ramTask2Result',
   'diskTask1Result', 'diskTask2Result', 'diskTask3Result'
 ];
@@ -2957,10 +4540,80 @@ const TASK_RESULT_IDS = [
 const TASK_BADGE_IDS = [
   'cpuTask1Badge', 'cpuTask2Badge',
   'igpuTask1Badge', 'igpuTask2Badge', 'igpuTask3Badge',
+  'igpuTaskABadge', 'igpuTaskBBadge', 'igpuTaskDBadge', 'igpuTaskFBadge',
   'dgpuTask1Badge', 'dgpuTask2Badge', 'dgpuTask3Badge',
+  'dgpuTaskABadge', 'dgpuTaskBBadge', 'dgpuTaskDBadge', 'dgpuTaskFBadge',
   'ramTask1Badge', 'ramTask2Badge',
   'diskTask1Badge', 'diskTask2Badge', 'diskTask3Badge'
 ];
+
+const TASK_BREAKDOWN_IDS = [
+  'igpuTask1Breakdown', 'igpuTask3Breakdown',
+  'dgpuTask1Breakdown', 'dgpuTask3Breakdown'
+];
+
+function sanitizeSavedHtml(html) {
+  if (typeof html !== 'string' || !html) return '';
+  const ALLOWED_TAGS = new Set(['DIV', 'SPAN', 'BR', 'STRONG', 'EM', 'B', 'I', 'SMALL', 'CODE']);
+  const ALLOWED_STYLE_PROPS = new Set([
+    'color', 'font-weight', 'background', 'background-color',
+    'border', 'border-color', 'border-radius', 'padding', 'margin', 'margin-top', 'margin-bottom'
+  ]);
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+
+  const cleanNode = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return document.createTextNode(node.nodeValue || '');
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'SVG' || tag === 'OBJECT' || tag === 'EMBED') {
+      return null;
+    }
+    if (!ALLOWED_TAGS.has(tag)) {
+      const frag = document.createDocumentFragment();
+      for (const child of Array.from(node.childNodes)) {
+        const cleaned = cleanNode(child);
+        if (cleaned) frag.appendChild(cleaned);
+      }
+      return frag;
+    }
+    const el = document.createElement(tag.toLowerCase());
+    if (node.hasAttribute('class')) {
+      const cls = String(node.getAttribute('class') || '').replace(/[^a-zA-Z0-9_\-\s]/g, '').trim();
+      if (cls) el.setAttribute('class', cls);
+    }
+    if (node.hasAttribute('style')) {
+      const rawStyle = String(node.getAttribute('style') || '');
+      if (!/javascript:|expression\s*\(|url\s*\(/i.test(rawStyle)) {
+        const safeDecls = [];
+        for (const decl of rawStyle.split(';')) {
+          const idx = decl.indexOf(':');
+          if (idx <= 0) continue;
+          const prop = decl.slice(0, idx).trim().toLowerCase();
+          const val = decl.slice(idx + 1).trim();
+          if (ALLOWED_STYLE_PROPS.has(prop) && val && !/[<>()]/.test(val)) {
+            safeDecls.push(`${prop}:${val}`);
+          }
+        }
+        if (safeDecls.length) el.setAttribute('style', safeDecls.join(';'));
+      }
+    }
+    for (const child of Array.from(node.childNodes)) {
+      const cleaned = cleanNode(child);
+      if (cleaned) el.appendChild(cleaned);
+    }
+    return el;
+  };
+
+  const out = document.createElement('div');
+  for (const child of Array.from(tpl.content.childNodes)) {
+    const cleaned = cleanNode(child);
+    if (cleaned) out.appendChild(cleaned);
+  }
+  return out.innerHTML;
+}
 
 function collectPhysicalFlags() {
   const flags = {};
@@ -2979,13 +4632,23 @@ function collectBoardResults() {
 }
 
 let _sessionSaveTimer = null;
+let sessionRestored = false;
 
-function buildSessionPayload() {
+function buildSessionPayload(opts = {}) {
   const taskTexts = {};
+  const taskHtml = {};
   TASK_RESULT_IDS.forEach(id => {
     const el = document.getElementById(id);
     if (el && el.textContent) {
       taskTexts[id] = el.textContent;
+      taskHtml[id] = el.innerHTML;
+    }
+  });
+  const taskBreakdowns = {};
+  TASK_BREAKDOWN_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden') && el.innerHTML) {
+      taskBreakdowns[id] = el.innerHTML;
     }
   });
   const taskBadges = {};
@@ -3000,6 +4663,8 @@ function buildSessionPayload() {
   });
   return {
     taskTexts,
+    taskHtml,
+    taskBreakdowns,
     taskBadges,
     sessionResults,
     gpuSlotStatus,
@@ -3007,8 +4672,39 @@ function buildSessionPayload() {
     sessionGraphs,
     physicalFlags: collectPhysicalFlags(),
     boardResults: collectBoardResults(),
+    ...(opts.reopenTab ? { reopenTab: opts.reopenTab } : {}),
     savedAt: Date.now()
   };
+}
+
+function trimPayloadForBeacon(payload, maxBytes = 56000) {
+  const utf8Len = (s) => new TextEncoder().encode(s).length;
+  let json = JSON.stringify(payload);
+  if (utf8Len(json) <= maxBytes) return payload;
+
+  const trimmed = { ...payload, sessionGraphs: {} };
+  for (const [k, arr] of Object.entries(payload.sessionGraphs || {})) {
+    if (!Array.isArray(arr)) {
+      trimmed.sessionGraphs[k] = [];
+      continue;
+    }
+    const stride = Math.max(2, Math.ceil(arr.length / 40));
+    trimmed.sessionGraphs[k] = arr.filter((_, idx) => idx % stride === 0 || idx === arr.length - 1);
+  }
+  json = JSON.stringify(trimmed);
+  if (utf8Len(json) <= maxBytes) return trimmed;
+
+  // Step 2: empty graphs
+  for (const k of Object.keys(trimmed.sessionGraphs)) {
+    trimmed.sessionGraphs[k] = [];
+  }
+  json = JSON.stringify(trimmed);
+  if (utf8Len(json) <= maxBytes) return trimmed;
+
+  // Step 3: drop taskHtml & taskBreakdowns if still over 56 KiB UTF-8
+  trimmed.taskHtml = {};
+  trimmed.taskBreakdowns = {};
+  return trimmed;
 }
 
 function postSessionToDisk(payload, keepalive = false) {
@@ -3020,9 +4716,9 @@ function postSessionToDisk(payload, keepalive = false) {
   }).catch(() => {});
 }
 
-function saveSessionState(immediate = false) {
+function saveSessionState(immediate = false, opts = {}) {
   try {
-    const payload = buildSessionPayload();
+    const payload = buildSessionPayload(opts);
     try {
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
     } catch (_) {}
@@ -3031,7 +4727,9 @@ function saveSessionState(immediate = false) {
         clearTimeout(_sessionSaveTimer);
         _sessionSaveTimer = null;
       }
-      return postSessionToDisk(payload, true);
+      const useKeepalive = Boolean(opts.keepalive);
+      const finalPayload = opts.trimForBeacon ? trimPayloadForBeacon(payload) : payload;
+      return postSessionToDisk(finalPayload, useKeepalive);
     }
     if (_sessionSaveTimer) clearTimeout(_sessionSaveTimer);
     _sessionSaveTimer = setTimeout(() => {
@@ -3043,12 +4741,13 @@ function saveSessionState(immediate = false) {
 }
 
 window.addEventListener('beforeunload', () => {
-  saveSessionState(true);
+  if (!sessionRestored || isSwitchingGpu) return;
+  saveSessionState(true, { keepalive: true, trimForBeacon: true });
 });
 
 async function restoreSessionState() {
+  let parsed = null;
   try {
-    let parsed = null;
     try {
       const resp = await fetch('/api/session');
       if (resp.ok) {
@@ -3067,6 +4766,7 @@ async function restoreSessionState() {
       }
     }
     if (!parsed || typeof parsed !== 'object') return;
+
     if (parsed.sessionResults && typeof parsed.sessionResults === 'object') {
       Object.assign(sessionResults, parsed.sessionResults);
       if (parsed.sessionResults.interactive && typeof parsed.sessionResults.interactive === 'object') {
@@ -3079,21 +4779,40 @@ async function restoreSessionState() {
     if (parsed.gpuSlotStatus && typeof parsed.gpuSlotStatus === 'object') {
       gpuSlotStatus.igpu = parsed.gpuSlotStatus.igpu ? { ...parsed.gpuSlotStatus.igpu } : null;
       gpuSlotStatus.dgpu = parsed.gpuSlotStatus.dgpu ? { ...parsed.gpuSlotStatus.dgpu } : null;
+      // Single-GPU migration: guard on currentScan != null so failed fetchScan() never wipes dgpu
+      if (currentScan && !hasDualGpu(currentScan) && !gpuSlotStatus.igpu && gpuSlotStatus.dgpu) {
+        gpuSlotStatus.igpu = { ...gpuSlotStatus.dgpu };
+        gpuSlotStatus.dgpu = null;
+      }
     }
     if (parsed.savedStressResults && typeof parsed.savedStressResults === 'object') {
-      if (!gpuSlotStatus.igpu && parsed.savedStressResults.gpuIgpu && typeof parsed.savedStressResults.gpuIgpu.score === 'number') {
+      const ssr = parsed.savedStressResults;
+      const mergedIgpu = GpuLogic.mergeGpuTaskResults ? GpuLogic.mergeGpuTaskResults(ssr.gpuIgpu, ssr.gpuCombinedIgpu) : (ssr.gpuIgpu || ssr.gpuCombinedIgpu);
+      const mergedDgpu = GpuLogic.mergeGpuTaskResults ? GpuLogic.mergeGpuTaskResults(ssr.gpuDgpu, ssr.gpuCombinedDgpu) : (ssr.gpuDgpu || ssr.gpuCombinedDgpu);
+      if (!gpuSlotStatus.igpu && mergedIgpu) {
         gpuSlotStatus.igpu = {
-          status: parsed.savedStressResults.gpuIgpu.status,
-          score: parsed.savedStressResults.gpuIgpu.score,
-          renderer: parsed.savedStressResults.gpuIgpu.detail || 'Built-in iGPU'
+          ...mergedIgpu,
+          renderer: mergedIgpu.detail || 'Built-in iGPU',
+          task1: ssr.gpuIgpu || null,
+          task3: ssr.gpuCombinedIgpu || null
         };
       }
-      if (!gpuSlotStatus.dgpu && parsed.savedStressResults.gpuDgpu && typeof parsed.savedStressResults.gpuDgpu.score === 'number') {
-        gpuSlotStatus.dgpu = {
-          status: parsed.savedStressResults.gpuDgpu.status,
-          score: parsed.savedStressResults.gpuDgpu.score,
-          renderer: parsed.savedStressResults.gpuDgpu.detail || 'Add-on dGPU'
-        };
+      if (!gpuSlotStatus.dgpu && mergedDgpu) {
+        if (hasDualGpu(currentScan)) {
+          gpuSlotStatus.dgpu = {
+            ...mergedDgpu,
+            renderer: mergedDgpu.detail || 'Add-on dGPU',
+            task1: ssr.gpuDgpu || null,
+            task3: ssr.gpuCombinedDgpu || null
+          };
+        } else if (!gpuSlotStatus.igpu) {
+          gpuSlotStatus.igpu = {
+            ...mergedDgpu,
+            renderer: mergedDgpu.detail || 'Discrete GPU',
+            task1: ssr.gpuDgpu || null,
+            task3: ssr.gpuCombinedDgpu || null
+          };
+        }
       }
     }
     if (parsed.sessionGraphs && typeof parsed.sessionGraphs === 'object') {
@@ -3105,17 +4824,30 @@ async function restoreSessionState() {
     }
     renderAllSavedGraphs();
 
-    // Restore all 10 task result texts
-    if (parsed.taskTexts && typeof parsed.taskTexts === 'object') {
-      TASK_RESULT_IDS.forEach(id => {
+    // Restore rich task HTML safely (fallback to plain taskTexts)
+    TASK_RESULT_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (parsed.taskHtml && typeof parsed.taskHtml[id] === 'string' && parsed.taskHtml[id]) {
+        el.innerHTML = sanitizeSavedHtml(parsed.taskHtml[id]);
+      } else if (parsed.taskTexts && typeof parsed.taskTexts[id] === 'string') {
+        el.textContent = parsed.taskTexts[id];
+      }
+    });
+
+    // Restore GPU score breakdown chips safely
+    if (parsed.taskBreakdowns && typeof parsed.taskBreakdowns === 'object') {
+      TASK_BREAKDOWN_IDS.forEach(id => {
         const el = document.getElementById(id);
-        if (el && typeof parsed.taskTexts[id] === 'string') {
-          el.textContent = parsed.taskTexts[id];
+        const savedHtml = parsed.taskBreakdowns[id];
+        if (el && typeof savedHtml === 'string' && savedHtml) {
+          el.innerHTML = sanitizeSavedHtml(savedHtml);
+          el.classList.remove('hidden');
         }
       });
     }
 
-    // Restore all 10 task badges
+    // Restore all task badges
     const hasSavedBadges = parsed.taskBadges && typeof parsed.taskBadges === 'object';
     if (hasSavedBadges) {
       TASK_BADGE_IDS.forEach(id => {
@@ -3201,19 +4933,33 @@ async function restoreSessionState() {
       }
     }
 
-    // Sync restored stress results back to backend so Overall Score includes both iGPU & dGPU
+    // Sync restored stress results back to backend (shouldSave = false to avoid mid-loop disk truncation!)
     if (parsed.savedStressResults && typeof parsed.savedStressResults === 'object') {
       for (const [type, item] of Object.entries(parsed.savedStressResults)) {
         if (item && item.status) {
           const ts = item.testedAt || parsed.savedAt || Date.now();
           savedStressResults[type] = { ...item, testedAt: ts };
-          await reportStressResult(type, item.status, item.detail || '', ts, {
-            score: item.score,
-            cap: item.cap,
-            deductions: item.deductions,
-            peakTempC: item.peakTempC,
-            flags: item.flags
-          });
+          const extra = {};
+          if (typeof item.score === 'number') extra.score = item.score;
+          if (typeof item.cap === 'number') extra.cap = item.cap;
+          if (Array.isArray(item.deductions)) extra.deductions = item.deductions;
+          if (typeof item.peakTempC === 'number') extra.peakTempC = item.peakTempC;
+          if (typeof item.sustainedTempC === 'number') extra.sustainedTempC = item.sustainedTempC;
+          if (typeof item.clockDropPct === 'number') extra.clockDropPct = item.clockDropPct;
+          if (item.thermalAutoStop) extra.thermalAutoStop = true;
+          if (item.thermalShutdown) extra.thermalShutdown = true;
+          if (item.crash) extra.crash = true;
+          if (item.wheaError) extra.wheaError = true;
+          if (item.flags && typeof item.flags === 'object') extra.flags = item.flags;
+          await reportStressResult(type, item.status, item.detail || '', ts, extra, false);
+        }
+      }
+      if (savedStressResults.acDrain) {
+        acDrainReported = true;
+        const batWarn = document.getElementById('acDrainWarningBat');
+        if (batWarn) {
+          batWarn.textContent = `⚡ ${savedStressResults.acDrain.detail || 'AC Power Drain Detected (-15, Max 85)'}`;
+          batWarn.classList.remove('hidden');
         }
       }
       if (!hasSavedBadges) {
@@ -3227,6 +4973,8 @@ async function restoreSessionState() {
         restoreBadge('dgpuTask1Badge', savedStressResults.gpuDgpu);
         restoreBadge('igpuTask2Badge', savedStressResults.gpuVramIgpu || savedStressResults.gpuVram);
         restoreBadge('dgpuTask2Badge', savedStressResults.gpuVramDgpu);
+        restoreBadge('igpuTask3Badge', savedStressResults.gpuCombinedIgpu);
+        restoreBadge('dgpuTask3Badge', savedStressResults.gpuCombinedDgpu);
         restoreBadge('ramTask1Badge', savedStressResults.ramBench);
         restoreBadge('diskTask1Badge', savedStressResults.diskBench);
         restoreBadge('diskTask2Badge', savedStressResults.diskSustained);
@@ -3234,14 +4982,23 @@ async function restoreSessionState() {
       }
     }
     if (typeof renderLastTested === 'function') renderLastTested();
-  } catch (_) {}
+  } catch (_) {
+  } finally {
+    sessionRestored = true;
+  }
 
-  // Auto-reopen CPU & GPU Stress tab after 1-click Dual-GPU relaunch
+  // Auto-reopen target tab after 1-click Dual-GPU relaunch (persisted in session.json, port-independent!)
   try {
-    const reopen = localStorage.getItem('flamelion_reopen_tab');
-    if (reopen) {
-      localStorage.removeItem('flamelion_reopen_tab');
+    let reopen = (parsed && typeof parsed.reopenTab === 'string') ? parsed.reopenTab : null;
+    if (!reopen) {
+      reopen = localStorage.getItem('flamelion_reopen_tab');
+    }
+    if (reopen && /^[a-z]+$/.test(reopen)) {
+      try { localStorage.removeItem('flamelion_reopen_tab'); } catch (_) {}
       document.querySelector(`.nav-btn[data-tab="${reopen}"]`)?.click();
+      if (parsed && parsed.reopenTab) {
+        saveSessionState(false); // Clear one-shot reopenTab flag on disk cleanly
+      }
     }
   } catch (_) {}
 }
@@ -3300,79 +5057,191 @@ document.querySelectorAll('#boardFlagsGrid input[data-board-flag]').forEach(cb =
   cb.addEventListener('change', () => syncBoardFlags(true));
 });
 
-// AC Charger Drain Tracker (detects >=2% battery drop while plugged in under CPU/GPU stress)
+// AC Charger Drain Tracker (detects >=2% continuous drop OR >=5W sustained discharge for 3 ticks while plugged in)
 let acStressStartBatPct = null;
+let acDischargeTicks = 0;
 let acDrainReported = false;
+
+function triggerAcDrainWarning(detailStr, bannerMsg) {
+  if (acDrainReported) return;
+  acDrainReported = true;
+  const batWarn = document.getElementById('acDrainWarningBat');
+  if (batWarn) {
+    batWarn.textContent = bannerMsg;
+    batWarn.classList.remove('hidden');
+  }
+  reportStressResult('acDrain', 'warn', detailStr);
+}
+
+// Re-sync active GPU stress state on Socket.IO reconnect
+socket.on('connect', () => {
+  if (gpuRunning) {
+    notifyGpuStressState(true, activeRunSlot, gpuActiveIsDgpu);
+  } else if (gpuAuxTaskRunning) {
+    const dual = hasDualGpu(currentScan);
+    const isDgpu = gpuAuxTaskRunning.slotKey === 'dgpu' || (!dual && isSingleGpuDiscrete());
+    notifyGpuStressState(true, gpuAuxTaskRunning.slotKey, isDgpu);
+  }
+});
 
 // Socket.IO live telemetry
 socket.on('hardware:live', (t) => {
   document.getElementById('liveCpu').textContent = `${t.cpuLoad}%`;
-  document.getElementById('liveTemp').textContent = t.cpuTemp ? `${t.cpuTemp}°C` : (t.gpuTemp ? `GPU ${t.gpuTemp}°C` : 'N/A');
+  document.getElementById('liveTemp').textContent = typeof t.cpuTemp === 'number' ? `${t.cpuTemp}°C` : (typeof t.gpuTemp === 'number' ? `GPU ${t.gpuTemp}°C` : 'N/A');
   document.getElementById('liveRam').textContent = `${t.memUsedPercent}%`;
   document.getElementById('livePwr').textContent = t.acConnected
     ? (typeof t.batteryChargeRateW === 'number' ? `AC ${t.batteryChargeRateW}W` : 'AC')
     : (t.batteryPercent !== null ? `${t.batteryPercent}%${typeof t.batteryDischargeRateW === 'number' ? ` (${t.batteryDischargeRateW}W)` : ''}` : 'AC');
 
+  // Fresh sequence gating (prevents stale PS snapshots from double-tripping 2-tick thermal / 3-tick AC drain debounces)
+  const isFreshTelemetry = (t.telemetrySeq == null || t.telemetrySeq !== lastTelemetrySeq);
+  if (t.telemetrySeq != null) lastTelemetrySeq = t.telemetrySeq;
+  const isFreshBattery = (t.batterySeq == null || t.batterySeq !== lastBatterySeq);
+  if (t.batterySeq != null) lastBatterySeq = t.batterySeq;
+
+  // Track power & battery globals (explicit null clearing — never hold stale values!)
+  latestAcConnected = Boolean(t.acConnected);
+  latestBatteryPct = typeof t.batteryPercent === 'number' ? t.batteryPercent : null;
+  latestBatteryDischargeW = typeof t.batteryDischargeRateW === 'number' ? t.batteryDischargeRateW : null;
+  latestBatteryChargeW = typeof t.batteryChargeRateW === 'number' ? t.batteryChargeRateW : null;
+  latestBatteryPowerW = latestBatteryDischargeW !== null
+    ? -latestBatteryDischargeW
+    : (latestBatteryChargeW !== null ? latestBatteryChargeW : null);
+
   const stressActive = Boolean(cpuHeatTimer || gpuRunning);
-  if (stressActive && t.acConnected && typeof t.batteryPercent === 'number') {
-    if (acStressStartBatPct === null) {
-      acStressStartBatPct = t.batteryPercent;
-    } else if (!acDrainReported && (acStressStartBatPct - t.batteryPercent) >= 2) {
-      acDrainReported = true;
-      const drop = acStressStartBatPct - t.batteryPercent;
-      const msg = `⚡ AC Power Drain Warning (Undersized / Knockoff Charger) — Battery dropped -${drop}% while plugged in under stress (-15, Max 85)`;
-      const batWarn = document.getElementById('acDrainWarningBat');
-      if (batWarn) {
-        batWarn.textContent = msg;
-        batWarn.classList.remove('hidden');
+  if (stressActive && t.acConnected) {
+    if (isFreshBattery) {
+      if (typeof t.batteryPercent === 'number') {
+        if (acStressStartBatPct === null) {
+          acStressStartBatPct = t.batteryPercent;
+        } else if (!acDrainReported && (acStressStartBatPct - t.batteryPercent) >= (GpuLogic.AC_DRAIN_DROP_PCT || 2)) {
+          const drop = acStressStartBatPct - t.batteryPercent;
+          triggerAcDrainWarning(
+            `AC Power Drain (-${drop}% on AC)`,
+            `⚡ AC Power Drain Warning (Undersized / Knockoff Charger) — Battery dropped -${drop}% while plugged in under stress (-15, Max 85)`
+          );
+        }
       }
-      reportStressResult('acDrain', 'warn', `AC Power Drain (-${drop}% on AC)`);
+      if (!t.isCharging && t.isDischarging !== false && typeof t.batteryDischargeRateW === 'number' && t.batteryDischargeRateW >= (GpuLogic.AC_DRAIN_DISCHARGE_W || 5)) {
+        acDischargeTicks++;
+        if (!acDrainReported && acDischargeTicks >= (GpuLogic.AC_DRAIN_DEBOUNCE_TICKS || 3)) {
+          const rateW = Math.round(t.batteryDischargeRateW * 10) / 10;
+          triggerAcDrainWarning(
+            `AC Power Drain (-${rateW}W discharging on AC)`,
+            `⚡ AC Power Drain Warning (Undersized / Knockoff Charger) — Battery discharging at ${rateW}W while plugged into AC (-15, Max 85)`
+          );
+        }
+      } else {
+        acDischargeTicks = 0;
+      }
     }
-  } else if (!stressActive) {
+  } else {
     acStressStartBatPct = null;
+    acDischargeTicks = 0;
   }
 
-  cpuHeatLatestLoad = t.cpuLoad || 0;
+  cpuHeatLatestLoad = typeof t.cpuLoad === 'number' ? t.cpuLoad : 0;
   if (typeof t.cpuTemp === 'number') {
     cpuHeatLatestTemp = t.cpuTemp;
     if (cpuHeatTimer && (cpuHeatPeakTemp === null || t.cpuTemp > cpuHeatPeakTemp)) {
       cpuHeatPeakTemp = t.cpuTemp;
     }
+    if (gpuRunning && !gpuActiveIsDgpu && (peakSocTemp === null || t.cpuTemp > peakSocTemp)) {
+      peakSocTemp = t.cpuTemp;
+    }
+  } else if (t.cpuTemp === null) {
+    cpuHeatLatestTemp = null;
   }
+
   if (typeof t.cpuPowerW === 'number') latestCpuPowerW = t.cpuPowerW;
+  else if (t.cpuPowerW === null) latestCpuPowerW = null;
+
   if (typeof t.gpuTemp === 'number') {
     latestGpuTemp = t.gpuTemp;
-    if (peakGpuTemp === null || t.gpuTemp > peakGpuTemp) peakGpuTemp = t.gpuTemp;
+    if (gpuRunning && gpuActiveIsDgpu && (peakGpuTemp === null || t.gpuTemp > peakGpuTemp)) {
+      peakGpuTemp = t.gpuTemp;
+    }
+  } else if (t.gpuTemp === null) {
+    latestGpuTemp = null;
   }
-  const activeIsIgpu = Boolean(gpuActiveRenderer) && !isDiscreteGpuName(gpuActiveRenderer);
-  if (activeIsIgpu && typeof t.igpuLoad === 'number') {
-    latestGpuLoad = t.igpuLoad;
-    latestGpuLoadSource = t.igpuLoadSource || 'Win PDH';
+
+  const monitorIsDgpu = gpuRunning ? gpuActiveIsDgpu : isActiveGpuDiscrete();
+  const dual = hasDualGpu(currentScan);
+  if (!monitorIsDgpu) {
+    if (typeof t.igpuLoad === 'number') {
+      latestGpuLoad = t.igpuLoad;
+      latestGpuLoadSource = t.igpuLoadSource || 'Win PDH';
+    } else if (!dual && typeof t.gpuLoad === 'number') {
+      latestGpuLoad = t.gpuLoad;
+      latestGpuLoadSource = t.gpuLoadSource || latestGpuLoadSource;
+    } else {
+      latestGpuLoad = null;
+      latestGpuLoadSource = t.igpuLoadSource || '--';
+    }
   } else {
-    if (typeof t.gpuLoad === 'number') latestGpuLoad = t.gpuLoad;
+    latestGpuLoad = typeof t.gpuLoad === 'number' ? t.gpuLoad : null;
     if (t.gpuLoadSource) latestGpuLoadSource = t.gpuLoadSource;
   }
-  if (typeof t.gpuPowerW === 'number') latestGpuPowerW = t.gpuPowerW;
 
-  // Update Adaptive GPU Telemetry Tiles & Thermal Kill-Switch Strip
+  if (typeof t.gpuPowerW === 'number') latestGpuPowerW = t.gpuPowerW;
+  else if (t.gpuPowerW === null) latestGpuPowerW = null;
+
+  // Update GPU Load tile
   const loadTile = document.getElementById('gpuTileLoad');
   const loadSrc = document.getElementById('gpuLoadSrc');
   if (loadTile) {
     loadTile.textContent = typeof latestGpuLoad === 'number' ? `${latestGpuLoad}%` : '--%';
     loadTile.className = 'gpu-tile-val' + (
-      typeof latestGpuLoad !== 'number' ? '' : (latestGpuLoad >= 85 && latestGpuLoad <= 99) ? ' good' : ' warn'
+      typeof latestGpuLoad !== 'number' ? '' : (latestGpuLoad >= 85) ? ' good' : ' warn'
     );
   }
   if (loadSrc) loadSrc.textContent = latestGpuLoadSource || '--';
 
+  // Update Power Telemetry tile (#gpuTilePower / #gpuTilePowerSub) — never guessed, N/A when unavailable
+  const powerTile = document.getElementById('gpuTilePower');
+  const powerSub = document.getElementById('gpuTilePowerSub');
+  if (powerTile) {
+    const pParts = [];
+    if (typeof latestGpuPowerW === 'number') pParts.push(`GPU ${Math.round(latestGpuPowerW)}W`);
+    if (typeof latestCpuPowerW === 'number') pParts.push(`CPU ${Math.round(latestCpuPowerW)}W`);
+    if (typeof latestBatteryDischargeW === 'number' && latestBatteryDischargeW > 0) {
+      pParts.push(`Bat -${Math.round(latestBatteryDischargeW)}W`);
+    } else if (typeof latestBatteryChargeW === 'number' && latestBatteryChargeW > 0) {
+      pParts.push(`Bat +${Math.round(latestBatteryChargeW)}W`);
+    }
+    powerTile.textContent = pParts.length ? pParts.join(' · ') : 'N/A';
+  }
+  if (powerSub) {
+    powerSub.textContent = latestAcConnected
+      ? (latestBatteryPct !== null ? `AC Connected · ${latestBatteryPct}%` : 'AC Connected')
+      : (latestBatteryPct !== null ? `On Battery · ${latestBatteryPct}%` : 'On Battery');
+  }
+
   updateGpuThermalStrip(latestGpuTemp, cpuHeatLatestTemp, gpuAutoStoppedReason);
 
-  // Thermal Kill-Switch Auto-Stop (>= 92°C GPU or >= 98°C CPU)
-  if (gpuRunning) {
-    if (typeof latestGpuTemp === 'number' && latestGpuTemp >= 92) {
-      stopGpuBench(false, `GPU ${latestGpuTemp}°C ≥ 92°C`, true);
-    } else if (typeof cpuHeatLatestTemp === 'number' && cpuHeatLatestTemp >= 98) {
-      stopGpuBench(false, `CPU ${cpuHeatLatestTemp}°C ≥ 98°C`, true);
+  // Debounced Thermal Kill-Switch State Machine — ONLY advance on fresh telemetry ticks using live t.gpuTemp / t.cpuTemp
+  if (isFreshTelemetry && gpuRunning && GpuLogic.updateThermalKillState) {
+    const ks = GpuLogic.updateThermalKillState(gpuActiveThermalState, {
+      gpuTemp: (gpuActiveIsDgpu && typeof t.gpuTemp === 'number') ? t.gpuTemp : null,
+      cpuTemp: typeof t.cpuTemp === 'number' ? t.cpuTemp : null,
+      isDgpu: gpuActiveIsDgpu
+    });
+    gpuActiveThermalState = ks.state;
+    if (ks.triggered) {
+      stopGpuBench(false, ks.reason, true, ks.killSource);
+    }
+  }
+
+  if (isFreshTelemetry && cpuHeatTimer && GpuLogic.updateThermalKillState) {
+    const cpuKs = GpuLogic.updateThermalKillState(cpuHeatThermalState, {
+      gpuTemp: null,
+      cpuTemp: typeof t.cpuTemp === 'number' ? t.cpuTemp : null,
+      isDgpu: false
+    });
+    cpuHeatThermalState = cpuKs.state;
+    if (cpuKs.triggered) {
+      fetch('/api/stress/cpu/stop', { method: 'POST' }).catch(() => {});
+      finishCpuHeatStress(false, true, cpuKs.reason);
     }
   }
 });

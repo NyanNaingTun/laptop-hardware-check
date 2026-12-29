@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v3.4.2</div>
+          <div class="brand-sub">Portable Inspector v3.5.0</div>
         </div>
       </div>
 
@@ -152,7 +152,7 @@
               <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
               <div id="cpuTask2Result" class="bench-out"></div>
               <div id="cpuTask2Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: &lt;80°C (-0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-30, Max 65) / Shutdown (-50, Overall ≤50)</div>
+              <div class="task-rules-footer">🟢 Pass: &lt;80°C (-0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: 95–97°C (-30, Max 65) / Kill-Switch ≥98°C (-50, Max 40) / Shutdown (-50, Overall ≤50)</div>
             </div>
 
             <div id="cpuLastTested" class="last-tested muted"></div>
@@ -169,19 +169,19 @@
 
             <!-- Shared Live 3D Preview Monitor Bar -->
             <div id="gpuMonitorBar" class="gpu-monitor-bar">
-              <div id="gpuRendererPill" class="gpu-renderer-pill ok">Active Monitor: Detecting…</div>
+              <div id="gpuRendererPill" class="gpu-renderer-pill ok">Monitoring: Detecting…</div>
             </div>
 
             <!-- 2-Column Split Stage: Shared Preview Canvas + 2x2 Telemetry Tiles -->
             <div class="gpu-split-stage">
               <div class="gpu-stage-left">
                 <div id="gpuCanvasWrap" class="gpu-canvas-wrap">
-                  <canvas id="gpuCanvas" width="640" height="260" class="gpu-canvas"></canvas>
-                  <div id="gpuPhaseHud" class="gpu-hud gpu-hud-tl">IDLE · 00:00 / 03:00</div>
-                  <div id="gpuScaleHud" class="gpu-hud gpu-hud-bl">FBO 512×256 · ALU 8× · 1 pass</div>
+                  <canvas id="gpuCanvas" width="640" height="360" class="gpu-canvas"></canvas>
+                  <div id="gpuPhaseHud" class="gpu-hud gpu-hud-tl">IDLE · 00:00 / 05:00</div>
+                  <div id="gpuScaleHud" class="gpu-hud gpu-hud-bl">Full-Load Offscreen 1280×720 · Record &amp; Judge Post-Run</div>
                 </div>
                 <div id="gpuThermalStrip" class="gpu-thermal-strip thermal-slate">
-                  Temp Sensor N/A · Scored via Throughput Stability
+                  Temp Sensor N/A · Auto-Stop ONLY at Dangerous Temp (≥92°C dGPU / ≥98°C SoC)
                 </div>
               </div>
               <div class="gpu-stage-right">
@@ -189,20 +189,20 @@
                   <div class="gpu-tile">
                     <div class="gpu-tile-label">GPU Load % <span id="gpuLoadSrc" class="gpu-tile-src">--</span></div>
                     <div id="gpuTileLoad" class="gpu-tile-val">--%</div>
-                    <div class="gpu-tile-sub">Target 85–95%</div>
+                    <div class="gpu-tile-sub">Target 85–100%</div>
                   </div>
                   <div class="gpu-tile">
                     <div class="gpu-tile-label">Frame Time</div>
                     <div id="gpuTileFrame" class="gpu-tile-val">-- ms</div>
-                    <div id="gpuTileFps" class="gpu-tile-sub">Target 25–45 ms</div>
+                    <div id="gpuTileFps" class="gpu-tile-sub">Live FPS / Frame Time</div>
                   </div>
                   <div class="gpu-tile">
-                    <div class="gpu-tile-label">Throughput Stability</div>
-                    <div id="gpuTileStability" class="gpu-tile-val">--%</div>
-                    <div id="gpuTileStabilitySub" class="gpu-tile-sub">vs 15s locked soak</div>
+                    <div class="gpu-tile-label">Power Telemetry</div>
+                    <div id="gpuTilePower" class="gpu-tile-val">N/A</div>
+                    <div id="gpuTilePowerSub" class="gpu-tile-sub">GPU / CPU / Bat W · AC</div>
                   </div>
                   <div class="gpu-tile">
-                    <div class="gpu-tile-label">GPU Temp</div>
+                    <div id="gpuTileTempLabel" class="gpu-tile-label">GPU Temp</div>
                     <div id="gpuTileTemp" class="gpu-tile-val">N/A</div>
                     <div id="gpuTileTempPeak" class="gpu-tile-sub">Kill-Switch ≥92°C</div>
                   </div>
@@ -212,72 +212,127 @@
 
             <!-- Dual-GPU Split Panels -->
             <div class="gpu-panels-wrap">
-              <!-- PANEL 1: Built-in iGPU -->
+              <!-- PANEL 1: Built-in iGPU (or Single Discrete GPU on MUX/dGPU-only machines) -->
               <div id="gpuPanelIgpu" class="gpu-panel active" data-slot="igpu">
                 <div class="gpu-panel-header">
-                  <div class="gpu-panel-title">🔋 Built-in iGPU · <span id="igpuModelName">Detecting…</span></div>
+                  <div class="gpu-panel-title"><span id="igpuPanelLabel">🔋 Built-in iGPU</span> · <span id="igpuModelName">Detecting…</span></div>
                   <div class="gpu-panel-controls">
                     <span id="igpuScorePill" class="gpu-score-pill">Untested</span>
                     <span id="igpuSwitchWrap" class="gpu-switch-wrap"><span class="gpu-active-badge">● Active</span></span>
-                    <button type="button" id="btnClearIgpu" class="btn btn-clear btn-clear-sm" title="Clear Built-in iGPU saved results">🧹 Clear iGPU</button>
+                    <button type="button" id="btnClearIgpu" class="btn btn-clear btn-clear-sm" title="Clear GPU saved results">🧹 Clear iGPU</button>
                   </div>
                 </div>
                 <div class="gpu-panel-body">
-                  <!-- iGPU Task 1 -->
+                  <!-- iGPU Task A -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task 1 · Cooling &amp; Stability Stress <span class="task-dur">1–5 min</span></div>
+                      <div class="task-title">Task A · GPU Compute <span class="task-dur">~20s</span></div>
+                      <span id="igpuTaskABadge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Deterministic shader math verified against CPU reference via pixel readback (reports GFLOP/s estimate + exact validation).</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnIgpuTaskA" class="btn btn-secondary" data-slot="igpu" data-task="A">🧮 Run Task A · Compute</button>
+                    </div>
+                    <div id="igpuTaskAProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskAProgBar" class="mic-bar"></div></div>
+                    <div id="igpuTaskAResult" class="bench-out"></div>
+                  </div>
+
+                  <!-- iGPU Task B -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task B · Memory Transfer (Host↔GPU) <span class="task-dur">~15s</span></div>
+                      <span id="igpuTaskBBadge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Measures Host→Device upload &amp; Device→Host readback across 4/16/64 MB buffers (transfer bandwidth, NOT internal VRAM bandwidth).</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnIgpuTaskB" class="btn btn-secondary" data-slot="igpu" data-task="B">⇄ Run Task B · Transfer</button>
+                    </div>
+                    <div id="igpuTaskBProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskBProgBar" class="mic-bar"></div></div>
+                    <div id="igpuTaskBResult" class="bench-out"></div>
+                  </div>
+
+                  <!-- iGPU Task C -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task C · VRAM Capacity &amp; Integrity <span class="task-dur">~1–3m</span></div>
+                      <span id="igpuTask2Badge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Separate Allocate &amp; Verify phases with non-compressible patterns. Deferred OOM = capacity boundary (PASS); bit mismatch = FAIL.</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnIgpuVramCheck" class="btn btn-secondary" data-slot="igpu" data-task="C">🧩 Run Task C · VRAM</button>
+                    </div>
+                    <div id="igpuTask2Result" class="bench-out"></div>
+                  </div>
+
+                  <!-- iGPU Task D -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task D · Graphics Render <span class="task-dur">~30s</span></div>
+                      <span id="igpuTaskDBadge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Fixed 1280×720 offscreen scene + fence/timer timing (3s warm-up excluded) → median FPS, 1% low, p95/p99 frame-time stats.</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnIgpuTaskD" class="btn btn-secondary" data-slot="igpu" data-task="D">🎬 Run Task D · Render</button>
+                    </div>
+                    <div id="igpuTaskDProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskDProgBar" class="mic-bar"></div></div>
+                    <div id="igpuTaskDResult" class="bench-out"></div>
+                  </div>
+
+                  <!-- iGPU Task E -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task E · GPU Sustained Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="igpuTask1Badge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Auto-scales GPU load to 25–45 ms/frame to test cooling &amp; sustained stability.</div>
+                    <div class="task-cap">Full GPU load (zero realtime throttling/scaler). Records 1s telemetry &amp; power samples, auto-stops ONLY at dangerous temp, judges post-run.</div>
                     <div class="row-gap">
                       <div class="gpu-pill-group" id="igpuDurationGroup" data-slot="igpu" role="group" aria-label="iGPU Stress Duration">
-                        <button type="button" class="gpu-pill" data-dur="60">60s</button>
-                        <button type="button" class="gpu-pill active" data-dur="180">3m</button>
-                        <button type="button" class="gpu-pill" data-dur="300">5m</button>
+                        <button type="button" class="gpu-pill active" data-dur="300">5m</button>
+                        <button type="button" class="gpu-pill" data-dur="900">15m</button>
+                        <button type="button" class="gpu-pill" data-dur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnIgpuBench" class="btn btn-primary" data-slot="igpu">🔥 Start GPU Stress</button>
+                      <button type="button" id="btnIgpuBench" class="btn btn-primary" data-slot="igpu">🔥 Start Task E · GPU Stress</button>
                       <button type="button" id="btnIgpuFlagArtifacts" class="btn btn-secondary" data-slot="igpu" title="Click if you see flickering, colored blocks, or lines on screen">⚠ Screen Glitches / Lines</button>
                     </div>
                     <div id="igpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuProgBar" class="mic-bar"></div></div>
                     <div id="igpuTask1Breakdown" class="gpu-breakdown-strip hidden"></div>
                     <div id="igpuTask1Result" class="bench-out"></div>
                     <div id="igpuTask1Graph" class="svg-graph-wrap hidden"></div>
-                    <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (-0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
                   </div>
 
-                  <!-- iGPU Task 2 -->
+                  <!-- iGPU Task F -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task 2 · Video Memory (VRAM) Check <span class="task-dur">~5–10s</span></div>
-                      <span id="igpuTask2Badge" class="task-badge">Untested</span>
+                      <div class="task-title">Task F · Repeated Correctness <span class="task-dur">~1–2m</span></div>
+                      <span id="igpuTaskFBadge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Allocates and verifies WebGL2 video memory buffers to catch faulty VRAM chips.</div>
+                    <div class="task-cap">Repeats Task A deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnIgpuVramCheck" class="btn btn-secondary" data-slot="igpu">🧩 Run Video Memory Check</button>
+                      <button type="button" id="btnIgpuTaskF" class="btn btn-secondary" data-slot="igpu" data-task="F">🔁 Run Task F · Correctness</button>
                     </div>
-                    <div id="igpuTask2Result" class="bench-out"></div>
-                    <div class="task-rules-footer">🟢 Pass: 0 VRAM errors (-0) · 🟡 Warn: Partial buffer limit (-15, Max 85) · 🔴 Fail: Readback/allocation error (-70, Max 20, Overall ≤50)</div>
+                    <div id="igpuTaskFProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskFProgBar" class="mic-bar"></div></div>
+                    <div id="igpuTaskFResult" class="bench-out"></div>
                   </div>
 
-                  <!-- iGPU Task 3 -->
+                  <!-- iGPU Task G -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task 3 · Full-Laptop Power &amp; Cooling (CPU + GPU) <span class="task-dur">60s–3m</span></div>
+                      <div class="task-title">Task G · CPU + GPU Combined Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="igpuTask3Badge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Stresses CPU and GPU together to test shared cooling pipes and detect undersized/knockoff AC chargers.</div>
+                    <div class="task-cap">Full CPU (below-normal child) + full GPU load. Compares combined vs GPU-only FPS, graphs power, and checks AC-connected battery drain.</div>
                     <div class="row-gap">
                       <div class="gpu-pill-group" id="igpuCombinedDurGroup" data-slot="igpu" role="group" aria-label="iGPU Combined Stress Duration">
-                        <button type="button" class="gpu-pill active" data-cdur="60">60s</button>
-                        <button type="button" class="gpu-pill" data-cdur="180">3m</button>
+                        <button type="button" class="gpu-pill active" data-cdur="300">5m</button>
+                        <button type="button" class="gpu-pill" data-cdur="900">15m</button>
+                        <button type="button" class="gpu-pill" data-cdur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnIgpuCombinedStress" class="btn btn-secondary" data-slot="igpu">⚡ Run Combined CPU + GPU</button>
+                      <button type="button" id="btnIgpuCombinedStress" class="btn btn-secondary" data-slot="igpu">⚡ Start Task G · Combined Stress</button>
                     </div>
+                    <div id="igpuTask3ProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTask3ProgBar" class="mic-bar"></div></div>
                     <div id="igpuTask3Breakdown" class="gpu-breakdown-strip hidden"></div>
                     <div id="igpuTask3Result" class="bench-out"></div>
                     <div id="igpuTask3Graph" class="svg-graph-wrap hidden"></div>
-                    <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (-0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
                   </div>
                 </div>
               </div>
@@ -287,67 +342,123 @@
                 <div class="gpu-panel-header">
                   <div class="gpu-panel-title">🚀 Add-on dGPU · <span id="dgpuModelName">Detecting…</span></div>
                   <div class="gpu-panel-controls">
+                    <span id="dgpuCapHint" class="gpu-cap-hint hidden">Test dGPU to lift Cap 80</span>
                     <span id="dgpuScorePill" class="gpu-score-pill">Untested</span>
                     <span id="dgpuSwitchWrap" class="gpu-switch-wrap"></span>
                     <button type="button" id="btnClearDgpu" class="btn btn-clear btn-clear-sm" title="Clear Add-on dGPU saved results">🧹 Clear dGPU</button>
                   </div>
                 </div>
                 <div class="gpu-panel-body">
-                  <!-- dGPU Task 1 -->
+                  <!-- dGPU Task A -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task 1 · Cooling &amp; Stability Stress <span class="task-dur">1–5 min</span></div>
+                      <div class="task-title">Task A · GPU Compute <span class="task-dur">~20s</span></div>
+                      <span id="dgpuTaskABadge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Deterministic shader math verified against CPU reference via pixel readback (reports GFLOP/s estimate + exact validation).</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnDgpuTaskA" class="btn btn-secondary" data-slot="dgpu" data-task="A">🧮 Run Task A · Compute</button>
+                    </div>
+                    <div id="dgpuTaskAProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskAProgBar" class="mic-bar"></div></div>
+                    <div id="dgpuTaskAResult" class="bench-out"></div>
+                  </div>
+
+                  <!-- dGPU Task B -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task B · Memory Transfer (Host↔GPU) <span class="task-dur">~15s</span></div>
+                      <span id="dgpuTaskBBadge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Measures Host→Device upload &amp; Device→Host readback across 4/16/64 MB buffers (transfer bandwidth, NOT internal VRAM bandwidth).</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnDgpuTaskB" class="btn btn-secondary" data-slot="dgpu" data-task="B">⇄ Run Task B · Transfer</button>
+                    </div>
+                    <div id="dgpuTaskBProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskBProgBar" class="mic-bar"></div></div>
+                    <div id="dgpuTaskBResult" class="bench-out"></div>
+                  </div>
+
+                  <!-- dGPU Task C -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task C · VRAM Capacity &amp; Integrity <span class="task-dur">~1–3m</span></div>
+                      <span id="dgpuTask2Badge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Separate Allocate &amp; Verify phases with non-compressible patterns. Deferred OOM = capacity boundary (PASS); bit mismatch = FAIL.</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnDgpuVramCheck" class="btn btn-secondary" data-slot="dgpu" data-task="C">🧩 Run Task C · VRAM</button>
+                    </div>
+                    <div id="dgpuTask2Result" class="bench-out"></div>
+                  </div>
+
+                  <!-- dGPU Task D -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task D · Graphics Render <span class="task-dur">~30s</span></div>
+                      <span id="dgpuTaskDBadge" class="task-badge">Untested</span>
+                    </div>
+                    <div class="task-cap">Fixed 1280×720 offscreen scene + fence/timer timing (3s warm-up excluded) → median FPS, 1% low, p95/p99 frame-time stats.</div>
+                    <div class="row-gap">
+                      <button type="button" id="btnDgpuTaskD" class="btn btn-secondary" data-slot="dgpu" data-task="D">🎬 Run Task D · Render</button>
+                    </div>
+                    <div id="dgpuTaskDProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskDProgBar" class="mic-bar"></div></div>
+                    <div id="dgpuTaskDResult" class="bench-out"></div>
+                  </div>
+
+                  <!-- dGPU Task E -->
+                  <div class="task-card">
+                    <div class="task-head">
+                      <div class="task-title">Task E · GPU Sustained Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="dgpuTask1Badge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Auto-scales RTX/Radeon dGPU load to 25–45 ms/frame to test cooling &amp; sustained stability.</div>
+                    <div class="task-cap">Full GPU load (zero realtime throttling/scaler). Records 1s telemetry &amp; power samples, auto-stops ONLY at dangerous temp, judges post-run.</div>
                     <div class="row-gap">
                       <div class="gpu-pill-group" id="dgpuDurationGroup" data-slot="dgpu" role="group" aria-label="dGPU Stress Duration">
-                        <button type="button" class="gpu-pill" data-dur="60">60s</button>
-                        <button type="button" class="gpu-pill active" data-dur="180">3m</button>
-                        <button type="button" class="gpu-pill" data-dur="300">5m</button>
+                        <button type="button" class="gpu-pill active" data-dur="300">5m</button>
+                        <button type="button" class="gpu-pill" data-dur="900">15m</button>
+                        <button type="button" class="gpu-pill" data-dur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnDgpuBench" class="btn btn-primary" data-slot="dgpu">🔥 Start GPU Stress</button>
+                      <button type="button" id="btnDgpuBench" class="btn btn-primary" data-slot="dgpu">🔥 Start Task E · GPU Stress</button>
                       <button type="button" id="btnDgpuFlagArtifacts" class="btn btn-secondary" data-slot="dgpu" title="Click if you see flickering, colored blocks, or lines on screen">⚠ Screen Glitches / Lines</button>
                     </div>
                     <div id="dgpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTask1Breakdown" class="gpu-breakdown-strip hidden"></div>
                     <div id="dgpuTask1Result" class="bench-out"></div>
                     <div id="dgpuTask1Graph" class="svg-graph-wrap hidden"></div>
-                    <div class="task-rules-footer">🟢 Pass: Temp &lt;75°C &amp; Drop &lt;10% (-0) · 🟡 Warn: 85–89°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: ≥95°C (-50, Max 40) / TDR (-50, Max 35) / Glitches (-70, Max 20, Overall ≤50)</div>
                   </div>
 
-                  <!-- dGPU Task 2 -->
+                  <!-- dGPU Task F -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task 2 · Video Memory (VRAM) Check <span class="task-dur">~5–10s</span></div>
-                      <span id="dgpuTask2Badge" class="task-badge">Untested</span>
+                      <div class="task-title">Task F · Repeated Correctness <span class="task-dur">~1–2m</span></div>
+                      <span id="dgpuTaskFBadge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Allocates and verifies WebGL2 video memory buffers to catch faulty VRAM chips.</div>
+                    <div class="task-cap">Repeats Task A deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnDgpuVramCheck" class="btn btn-secondary" data-slot="dgpu">🧩 Run Video Memory Check</button>
+                      <button type="button" id="btnDgpuTaskF" class="btn btn-secondary" data-slot="dgpu" data-task="F">🔁 Run Task F · Correctness</button>
                     </div>
-                    <div id="dgpuTask2Result" class="bench-out"></div>
-                    <div class="task-rules-footer">🟢 Pass: 0 VRAM errors (-0) · 🟡 Warn: Partial buffer limit (-15, Max 85) · 🔴 Fail: Readback/allocation error (-70, Max 20, Overall ≤50)</div>
+                    <div id="dgpuTaskFProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskFProgBar" class="mic-bar"></div></div>
+                    <div id="dgpuTaskFResult" class="bench-out"></div>
                   </div>
 
-                  <!-- dGPU Task 3 -->
+                  <!-- dGPU Task G -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task 3 · Full-Laptop Power &amp; Cooling (CPU + GPU) <span class="task-dur">60s–3m</span></div>
+                      <div class="task-title">Task G · CPU + GPU Combined Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="dgpuTask3Badge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Stresses CPU and GPU together to test shared cooling pipes and detect undersized/knockoff AC chargers.</div>
+                    <div class="task-cap">Full CPU (below-normal child) + full GPU load. Compares combined vs GPU-only FPS, graphs power, and checks AC-connected battery drain.</div>
                     <div class="row-gap">
                       <div class="gpu-pill-group" id="dgpuCombinedDurGroup" data-slot="dgpu" role="group" aria-label="dGPU Combined Stress Duration">
-                        <button type="button" class="gpu-pill active" data-cdur="60">60s</button>
-                        <button type="button" class="gpu-pill" data-cdur="180">3m</button>
+                        <button type="button" class="gpu-pill active" data-cdur="300">5m</button>
+                        <button type="button" class="gpu-pill" data-cdur="900">15m</button>
+                        <button type="button" class="gpu-pill" data-cdur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnDgpuCombinedStress" class="btn btn-secondary" data-slot="dgpu">⚡ Run Combined CPU + GPU</button>
+                      <button type="button" id="btnDgpuCombinedStress" class="btn btn-secondary" data-slot="dgpu">⚡ Start Task G · Combined Stress</button>
                     </div>
+                    <div id="dgpuTask3ProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTask3ProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTask3Breakdown" class="gpu-breakdown-strip hidden"></div>
                     <div id="dgpuTask3Result" class="bench-out"></div>
                     <div id="dgpuTask3Graph" class="svg-graph-wrap hidden"></div>
-                    <div class="task-rules-footer">🟢 Pass: Stable cooling &amp; AC holds charge (-0) · 🟡 Warn: Battery drops ≥2% on AC (-15, Max 85 in Battery) · 🔴 Fail: Thermal Kill-Switch auto-stops</div>
                   </div>
                 </div>
               </div>
@@ -357,27 +468,29 @@
           </div>
         </div>
         <details class="tab-guide">
-          <summary>ℹ️ CPU (18% Weight) &amp; GPU (15% Weight) Rating Guide (100% Spec-Relative)</summary>
+          <summary>ℹ️ CPU (18% Weight) &amp; GPU (15% Weight) Rating Guide (Tasks A–G · Post-Run Judging)</summary>
           <div class="two-col" style="margin-top:10px;">
             <table class="guide-table row-guide">
               <thead><tr><th>CPU Condition (18% Weight)</th><th>Deduction / Max</th><th>Buyer Meaning</th></tr></thead>
               <tbody>
                 <tr><td>Sustained &lt; 80°C / 80–89°C</td><td class="sc-good">0 / -5</td><td>Cool / Normal under sustained load</td></tr>
-                <tr><td>Sustained 90–94°C / ≥ 95°C</td><td class="sc-warn">-15 (Max 85) / -30 (Max 65)</td><td>Warm / Thermal throttling — Negotiate</td></tr>
+                <tr><td>Sustained 90–94°C / 95–97°C</td><td class="sc-warn">-15 (Max 85) / -30 (Max 65)</td><td>Warm / Thermal throttling — Negotiate</td></tr>
+                <tr><td>Thermal Kill-Switch ≥ 98°C (2 ticks / ≥102°C inst)</td><td class="sc-bad">-50 (Max 40)</td><td>Overheating — Auto-stopped for safety</td></tr>
                 <tr><td>Clock Drop 10–20% / 20–35%</td><td class="sc-warn">-10 / -25 (Max 70)</td><td>Sustained performance degradation</td></tr>
-                <tr><td>Drop &gt; 35% or Thermal Shutdown</td><td class="sc-bad">-50 (Max 40) · Overall ≤ 50</td><td>Walk Away — Severe thermal failure</td></tr>
+                <tr><td>Drop &gt; 35% or Hardware Thermal Shutdown</td><td class="sc-bad">-50 (Max 40) · Overall ≤ 50</td><td>Walk Away — Severe thermal failure</td></tr>
               </tbody>
             </table>
             <table class="guide-table row-guide">
-              <thead><tr><th>GPU Condition (15% Weight)</th><th>Deduction / Max</th><th>Buyer Meaning</th></tr></thead>
+              <thead><tr><th>GPU Tasks A–G &amp; Result Card Rules (15% Weight)</th><th>Score / Threshold</th><th>Buyer Meaning</th></tr></thead>
               <tbody>
-                <tr><td>Peak &lt; 75°C / 75–84°C</td><td class="sc-good">0 / -5</td><td>Healthy cooling &amp; sustained clocks</td></tr>
-                <tr><td>Peak 85–89°C / 90–94°C</td><td class="sc-warn">-15 (Max 85) / -30 (Max 65)</td><td>Hot GPU — Thermal wear / paste dry</td></tr>
-                <tr><td>Peak ≥ 95°C or Kill-Switch</td><td class="sc-bad">-50 (Max 40)</td><td>Overheating — Auto-stopped for safety</td></tr>
-                <tr><td>Throughput Drop 10–20% / 20–35% / &gt;35%</td><td class="sc-warn">-10 / -25 (Max 70) / -45 (Max 45)</td><td>Sustained performance drop vs 30s</td></tr>
-                <tr><td>Context Lost / TDR Reset</td><td class="sc-bad">-50 (Max 35)</td><td>Driver/GPU instability</td></tr>
-                <tr><td>Artifacts / VRAM / Code 43</td><td class="sc-bad">-70 (Max 20/25) · Overall ≤ 50</td><td>Walk Away — Hardware GPU defect</td></tr>
-                <tr><td>Hard Freeze / BSOD</td><td class="sc-bad">-100 (Max 0) · Overall ≤ 40</td><td>Walk Away — Critical GPU failure</td></tr>
+                <tr><td>Result Card Status Thresholds</td><td class="sc-good">≥80 PASS · 55–79 WARN · &lt;55 FAIL</td><td>Uniform per-task Result Card verdict</td></tr>
+                <tr><td>Correctness / Crash / Context Lost / Bit-Error</td><td class="sc-bad">Score ≤ 40 (FAIL)</td><td>Tasks A/C/F mismatch, TDR reset, or artifacts</td></tr>
+                <tr><td>Tasks A &amp; F (Compute &amp; Repeated Correctness)</td><td class="sc-good">0 mismatches = PASS</td><td>Deterministic shader math vs CPU reference</td></tr>
+                <tr><td>Tasks B &amp; C (Host↔GPU Transfer &amp; VRAM)</td><td class="sc-good">Deferred OOM = boundary (PASS)</td><td>Transfer BW (4/16/64 MB); VRAM bit mismatch = FAIL</td></tr>
+                <tr><td>Task D (Graphics Render · 1280×720)</td><td class="sc-good">3s warm-up excluded</td><td>Median FPS, 1% low, p95/p99 frame-time stats</td></tr>
+                <tr><td>Spike Classification (&gt;3× median frame time)</td><td class="sc-warn">Warm-up/isolated = Note · Repeated/thermal = WARN</td><td>Error/TDR/context loss = FAIL (≤40)</td></tr>
+                <tr><td>Tasks E &amp; G (Sustained &amp; Combined Stress)</td><td class="sc-warn">Full load · 1s telemetry &amp; power</td><td>Judged post-run; checks combined FPS &amp; AC drain</td></tr>
+                <tr><td>Safety-Only Auto-Stop (Kill-Switch)</td><td class="sc-bad">≥92°C dGPU / ≥98°C SoC</td><td>Never throttles mid-run; auto-stops ONLY at dangerous temp</td></tr>
                 <tr><td>Dual-GPU Policy</td><td class="sc-muted">min(iGPU, dGPU) / Cap 80</td><td>Both tested = lower score; dGPU untested = Cap 80</td></tr>
               </tbody>
             </table>
@@ -783,7 +896,7 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.4.2)</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.5.0)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 
@@ -824,13 +937,15 @@
             <tr><td>BIOS / Computrace / MDM / Activation Lock</td><td class="sc-bad">≤ 40</td><td>Locked laptop — unusable / stolen risk</td></tr>
             <tr><td>GPU Hard Freeze / BSOD</td><td class="sc-bad">≤ 40</td><td>Severe GPU/power instability</td></tr>
             <tr><td>Failing SMART / RAM Bit Errors / Liquid Corrosion</td><td class="sc-bad">≤ 45</td><td>Data loss, crashes, or delayed board failure</td></tr>
-            <tr><td>Dead dGPU (Code 43) / GPU Artifacts / CPU Thermal Shutdown</td><td class="sc-bad">≤ 50</td><td>Major hardware defect — avoid purchase</td></tr>
+            <tr><td>Code 43 (Dead GPU) / Artifacts / VRAM Bit-Error / CPU Thermal Shutdown</td><td class="sc-bad">≤ 50</td><td>Major hardware defect — avoid purchase</td></tr>
           </tbody>
         </table>
       </div>
     </div>
   </div>
 
+  <script src="gpu-logic.js"></script>
+  <script src="gpu-tasks.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
