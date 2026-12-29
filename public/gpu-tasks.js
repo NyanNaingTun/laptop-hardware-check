@@ -865,6 +865,7 @@
       const MAX_PENDING_QUERIES = 4;
 
       const frameTimesMs = [];
+      const wallFrameTimesMs = [];
       const samples = [];
       let bucketFrames = [];
       let lastBucketSec = 0;
@@ -975,6 +976,9 @@
           const frameEnd = await nextAnimationFrame();
           const wallDt = frameEnd - prevFrameWall;
           prevFrameWall = frameEnd;
+          if (elapsedSec > warmupSec && Number.isFinite(wallDt) && wallDt > 0) {
+            wallFrameTimesMs.push(wallDt);
+          }
           if (!useTimerQuery && wallDt > 0) {
             recordFrameTime(wallDt, elapsedSec);
           }
@@ -1015,18 +1019,38 @@
         }
       }
 
-      // Final drain of any remaining ready timer queries
+      onProgress({ pct: 100, text: 'Graphics Render benchmark complete' });
+      await yieldToUi();
+
+      // Final non-blocking drain of any remaining ready timer queries
       if (useTimerQuery) {
         drainTimerQueries();
       }
 
-      onProgress({ pct: 100, text: 'Graphics Render benchmark complete' });
+      // Non-blocking cleanup of any still-pending queries and sync fences
+      while (pendingQueries.length > 0) {
+        const item = pendingQueries.shift();
+        try { gl.deleteQuery(item.query); } catch (_) { /* ignore */ }
+        const qIdx = resources.queries.indexOf(item.query);
+        if (qIdx >= 0) resources.queries.splice(qIdx, 1);
+      }
+      while (pendingSyncs.length > 0) {
+        const sync = pendingSyncs.shift();
+        try { gl.deleteSync(sync); } catch (_) { /* ignore */ }
+        const sIdx = resources.syncs.indexOf(sync);
+        if (sIdx >= 0) resources.syncs.splice(sIdx, 1);
+      }
+
+      const effectiveFrameTimesMs = (frameTimesMs.length < 20 && wallFrameTimesMs.length > frameTimesMs.length)
+        ? wallFrameTimesMs
+        : frameTimesMs;
+
       return GpuLogic.analyzeTaskD({
         supported: true,
         aborted: false,
         contextLost: ctx.isLost(),
         softwareRenderer: false,
-        frameTimesMs,
+        frameTimesMs: effectiveFrameTimesMs,
         samples,
         warmupSec,
         isDgpu
@@ -1039,6 +1063,7 @@
         errorMessage: err && err.message ? err.message : String(err)
       });
     } finally {
+      await yieldToUi();
       ctx.cleanup();
     }
   }
