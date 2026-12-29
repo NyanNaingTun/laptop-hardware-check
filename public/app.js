@@ -288,35 +288,35 @@ function renderBuyerSuggestions(scan, score) {
       ['Core Speed & Scaling ≥ 65% of expected cores', '−0 (PASS)', 'sc-good', 'Healthy multi-core CPU'],
       ['Multi-Core Scaling < 65%', '−20', 'sc-warn', 'Power-limit, missing cores, or background drag'],
       ['Sustained Temp < 85°C', '−0 (PASS)', 'sc-good', 'Normal sustained operating temp'],
-      ['Sustained Temp 85–94°C / 95–97°C', '−10 / −25', 'sc-warn', 'Warm / thermal throttling — Negotiate'],
+      ['Sustained Temp 85–94°C<br>Sustained Temp 95–97°C', '85–94°C: −10<br>95–97°C: −25', 'sc-warn', 'Warm / thermal throttling — Negotiate'],
       ['Thermal Auto-Stop ≥ 98°C (2 ticks / ≥102°C inst)', '−60 (FAIL)', 'sc-bad', 'Overheating — auto-stopped for safety'],
-      ['Hardware Thermal Shutdown', '−60 (FAIL) · Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure']
+      ['Hardware Thermal Shutdown', '−60 (FAIL)<br>Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure']
     ],
     storage: [
       ['Drive Health Healthy & Normal Speed', '−0 (PASS)', 'sc-good', 'Healthy SSD / HDD'],
-      ['SSD Wear ≥ 70% / ≥ 90%', '−15 / −30', 'sc-warn', 'Moderate to heavy wear — Negotiate / replace soon'],
+      ['SSD Wear ≥ 70%<br>SSD Wear ≥ 90%', '≥70%: −15<br>≥90%: −30', 'sc-warn', 'Moderate to heavy wear — Negotiate / replace soon'],
       ['Fake SSD / 1GB fsync Cache Collapse (>70% drop)', '−15', 'sc-warn', 'Severe sustained write collapse'],
-      ['Bad Sector / SMART FAIL / I/O Error', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
+      ['Bad Sector / SMART FAIL / I/O Error', '−80 (FAIL)<br>Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
     ],
     ram: [
       ['0 Bit Errors & Full Usable Capacity', '−0 (PASS)', 'sc-good', 'Healthy RAM (any GB)'],
       ['Speed / Single-Channel / Unrecognized RAM', '−10 to −15', 'sc-warn', 'Minor bandwidth or slot issue'],
-      ['Memory Bit Errors (≥ 1 error)', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
+      ['Memory Bit Errors (≥ 1 error)', '−80 (FAIL)<br>Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
     ],
     gpu: [
-      ['Task 1 · GPU Compute', '0 mismatches = 100 (PASS) · ≥1 or SW = −60 (FAIL, ≤50)', 'sc-good', 'Deterministic shader math & hardware GPU check'],
-      ['Task 2 · Memory Transfer', 'Completed = 100 (PASS) · API/buffer error = −60 (FAIL)', 'sc-good', 'Observational Host↔GPU transfer (no MB/s cutoff)'],
-      ['Task 3 · VRAM Capacity & Integrity', 'Clean/Deferred OOM = 100 · Partial = −15 · Bit err = −80 (≤50)', 'sc-good', 'Deferred OOM = boundary PASS; ≥1 bit mismatch = FAIL'],
-      ['Task 4 · Graphics Render', '0–2 spikes = 100 · ≥3 spikes = −10 to −20 · Auto-Stop = −60', 'sc-warn', 'Frame pacing smoothness & stutter detection'],
-      ['Task 5 · GPU Sustained Stress', 'GPU 85–88°C stable −5 (PASS) · throttle/89–91°C −15 · Stutter −10 to −20 · Auto-Stop (dGPU ≥92°C / iGPU ≥98°C) −60 · TDR/Artifacts −60 to −80 (≤40/≤50)', 'sc-warn', 'Sustained FPS (<5% drop) & thermal/stability check'],
-      ['Task 6 · Repeated Correctness', '100% clean = 100 (PASS) · ≥1 mismatch / Auto-Stop = −60 (≤50)', 'sc-bad', 'Multi-seed thermal compute integrity (zero tolerance)'],
-      ['Task 7 · CPU + GPU Combined Stress', 'Same as Task 5 + AC Charger Drain (≥2% / ≥5W) = −15 on Battery', 'sc-warn', 'Shared cooling & AC charger capacity under full load']
+      ['Task 1 · GPU Compute', '0 mismatches = 100 (PASS)<br>≥1 mismatch or SW = −60 (FAIL, ≤50)', 'sc-good', 'Deterministic shader math & hardware GPU check'],
+      ['Task 2 · Memory Transfer', 'Completed = 100 (PASS)<br>API/buffer error = −60 (FAIL)', 'sc-good', 'Observational Host↔GPU transfer (no MB/s cutoff)'],
+      ['Task 3 · VRAM Capacity & Integrity', 'Clean / Deferred OOM = 100 (PASS)<br>Partial allocation = −15<br>Bit error ≥1 = −80 (FAIL, ≤50)', 'sc-good', 'Deferred OOM = boundary PASS; ≥1 bit mismatch = FAIL'],
+      ['Task 4 · Graphics Render', '0–2 spikes = 100 (PASS)<br>≥3 spikes = −10 to −20<br>Auto-Stop = −60 (FAIL)', 'sc-warn', 'Frame pacing smoothness & stutter detection'],
+      ['Task 5 · GPU Sustained Stress', 'GPU 85–88°C stable = −5 (PASS)<br>Throttle or 89–91°C = −15<br>Stutter / FPS drop = −10 to −20<br>Auto-Stop (dGPU ≥92°C / iGPU ≥98°C) = −60 (FAIL)<br>TDR / Artifacts = −60 to −80 (≤40 / ≤50)', 'sc-warn', 'Sustained FPS (<5% drop) & thermal/stability check'],
+      ['Task 6 · Repeated Correctness', '100% clean = 100 (PASS)<br>≥1 mismatch / Auto-Stop = −60 (FAIL, ≤50)', 'sc-bad', 'Multi-seed thermal compute integrity (zero tolerance)'],
+      ['Task 7 · CPU + GPU Combined Stress', 'Same thresholds as Task 5<br>AC Charger Drain (≥2% / ≥5W) = −15 on Battery', 'sc-warn', 'Shared cooling & AC charger capacity under full load']
     ],
     battery: [
       ['Battery Health ≥ 85%', '−0 (PASS)', 'sc-good', 'Strong battery life'],
       ['Battery Wear % Deduction (< 85%)', 'Wear % deduction', 'sc-warn', 'Normal to heavy aging based on remaining capacity'],
       ['AC Power Drain Under Stress (≥ 2% or ≥ 5W)', '−15', 'sc-warn', 'Undersized or weak AC charger'],
-      ['Swollen Battery (Flagged)', '−95 (FAIL) · Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
+      ['Swollen Battery (Flagged)', '−95 (FAIL)<br>Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
     ],
     interactive: [
       ['All Tested Peripherals Pass', '−0 (PASS)', 'sc-good', 'Fully working display, KB & I/O'],
@@ -326,17 +326,17 @@ function renderBuyerSuggestions(scan, score) {
     ],
     physical: [
       ['Grade A (Clean / Tight)', '−0 (PASS)', 'sc-good', 'Minimal cosmetic wear'],
-      ['Grade B / Grade C Cosmetic Wear', '−10 / −25', 'sc-warn', 'Normal to visible wear'],
+      ['Grade B Cosmetic Wear<br>Grade C Cosmetic Wear', 'Grade B: −10<br>Grade C: −25', 'sc-warn', 'Normal to visible wear'],
       ['Cracked Bezel / Loose Hinge', '−40', 'sc-warn', 'Structural wear — negotiate'],
       ['Broken Hinge / Bent Chassis', '−65 (FAIL)', 'sc-bad', 'Major physical damage'],
-      ['Liquid Residue / Corrosion', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
+      ['Liquid Residue / Corrosion', '−80 (FAIL)<br>Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
     ],
     motherboard: [
       ['Unlocked BIOS/MDM & All Ports OK', '−0 (PASS)', 'sc-good', 'Clean, fully working board'],
       ['1 Dead USB or Bluetooth-Only Fault', '−15', 'sc-warn', 'Minor port fault'],
       ['Multiple Dead USBs / Dead Wi-Fi or LAN', '−35', 'sc-warn', 'Board I/O defect — negotiate'],
       ['Charging Port Loose / Intermittent', '−40', 'sc-warn', 'Power risk — negotiate repair'],
-      ['BIOS / Computrace / MDM / Activation Lock', '−85 (FAIL) · Overall ≤ 40', 'sc-bad', 'Walk Away — Locked laptop']
+      ['BIOS / Computrace / MDM / Activation Lock', '−85 (FAIL)<br>Overall ≤ 40', 'sc-bad', 'Walk Away — Locked laptop']
     ]
   };
 
@@ -1613,11 +1613,11 @@ function buildPdfReportHtml() {
         <tr><th style="width:22%">Category</th><th style="width:14%">Weight</th><th style="width:64%">Start-at-100 Deduction Rules</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18%</td><td>Scaling &lt;65% <strong>−20</strong> · Sustained 85–94°C <strong>−10</strong> / 95–97°C <strong>−25</strong> · ≥98°C Auto-Stop <strong>−60 (FAIL)</strong></td></tr>
-        <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>17%</td><td>SSD wear ≥70% <strong>−15</strong> / ≥90% <strong>−30</strong> · Fake SSD 1GB fsync collapse <strong>−15</strong> · Bad Sector / SMART FAIL <strong>−80 (FAIL)</strong></td></tr>
-        <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>15%</td><td>Speed / channel issue <strong>−10 to −15</strong> · Bit Error ≥1 <strong>−80 (FAIL)</strong></td></tr>
-        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>15%</td><td>GPU 85–88°C + stable (drop &lt;5%) <strong>−5 (PASS)</strong> · GPU 85–88°C + throttle (≥5%) or 89–91°C <strong>−15</strong> · Repeated stutter ≥3× / drop <strong>−10 to −20</strong> · ≥92°C dGPU / ≥98°C iGPU Auto-Stop <strong>−60 (FAIL)</strong> · Compute / VRAM / TDR / Artifacts <strong>−60 to −80 (FAIL)</strong></td></tr>
-        <tr><td><strong>Battery &amp; Power</strong></td><td>15%</td><td>Wear % deduction · AC Drain under stress <strong>−15</strong></td></tr>
+        <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18%</td><td>Scaling &lt;65%: <strong>−20</strong><br>Sustained 85–94°C: <strong>−10</strong> / 95–97°C: <strong>−25</strong><br>≥98°C Auto-Stop: <strong>−60 (FAIL)</strong></td></tr>
+        <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>17%</td><td>SSD wear ≥70%: <strong>−15</strong> / ≥90%: <strong>−30</strong><br>Fake SSD 1GB fsync collapse: <strong>−15</strong><br>Bad Sector / SMART FAIL: <strong>−80 (FAIL)</strong></td></tr>
+        <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>15%</td><td>Speed / channel issue: <strong>−10 to −15</strong><br>Bit Error ≥1: <strong>−80 (FAIL)</strong></td></tr>
+        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>15%</td><td>GPU 85–88°C + stable (drop &lt;5%): <strong>−5 (PASS)</strong><br>GPU 85–88°C + throttle (≥5%) or 89–91°C: <strong>−15</strong><br>Repeated stutter ≥3× / FPS drop: <strong>−10 to −20</strong><br>≥92°C dGPU / ≥98°C iGPU Auto-Stop: <strong>−60 (FAIL)</strong><br>Compute / VRAM / TDR / Artifacts: <strong>−60 to −80 (FAIL)</strong></td></tr>
+        <tr><td><strong>Battery &amp; Power</strong></td><td>15%</td><td>Wear % deduction (&lt;85% health)<br>AC Drain under stress (≥2% / ≥5W): <strong>−15</strong></td></tr>
       </tbody>
     </table>
     <div style="margin-top:8px;padding:7px 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;font-size:10.5px;color:#991b1b;line-height:1.4;">
