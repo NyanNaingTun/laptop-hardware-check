@@ -1008,8 +1008,8 @@ function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
   const dual = hasDualGpu(currentScan);
   const isDiscreteSlot = slotKey === 'dgpu' || (!dual && isSingleGpuDiscrete());
   const defaultTitle = isDiscreteSlot
-    ? (dual ? 'GPU Task 1 · Add-on dGPU Telemetry' : 'GPU Task 1 · Discrete GPU Telemetry')
-    : 'GPU Task 1 · Built-in iGPU Telemetry';
+    ? (dual ? 'GPU Task 5 · Add-on dGPU Telemetry' : 'GPU Task 5 · Discrete GPU Telemetry')
+    : 'GPU Task 5 · Built-in iGPU Telemetry';
   const tempTitle = isDiscreteSlot ? 'dGPU Temp (°C)' : 'SoC / CPU Die Temp (°C)';
   const killTemp = isDiscreteSlot ? (GpuLogic.GPU_KILL_TEMP_C || 92) : (GpuLogic.CPU_KILL_TEMP_C || 98);
   const hasGpuPow = pts.some(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW));
@@ -1068,8 +1068,8 @@ function getGpuTask3GraphHtml(slotOrTheme = 'dark', themeArg = 'dark', titleOver
   const dual = hasDualGpu(currentScan);
   const isDiscreteSlot = slotKey === 'dgpu' || (slotKey === 'igpu' && !dual && isSingleGpuDiscrete());
   const defaultTitle = isDiscreteSlot
-    ? (dual ? 'Add-on dGPU Task G · Combined CPU + GPU Telemetry' : 'Discrete GPU Task G · Combined CPU + GPU Telemetry')
-    : 'Built-in iGPU Task G · Combined CPU + GPU Telemetry';
+    ? (dual ? 'Add-on dGPU Task 7 · Combined CPU + GPU Telemetry' : 'Discrete GPU Task 7 · Combined CPU + GPU Telemetry')
+    : 'Built-in iGPU Task 7 · Combined CPU + GPU Telemetry';
   const tempTitle = isDiscreteSlot ? 'dGPU Temp (°C)' : 'SoC / CPU Die Temp (°C)';
   const killTemp = isDiscreteSlot ? (GpuLogic.GPU_KILL_TEMP_C || 92) : (GpuLogic.CPU_KILL_TEMP_C || 98);
 
@@ -1201,6 +1201,240 @@ function buildPdfReportHtml() {
     ? d.graphics.displays.map(dp => `${dp.resolution} @ ${dp.refreshRate}`).join(' | ')
     : `${window.screen.width}x${window.screen.height}`;
 
+  const sanitizeDropText = (txt) => {
+    if (typeof txt !== 'string') return txt;
+    return txt
+      .replace(/Drop\s+--(\d+(?:\.\d+)?)%/gi, 'Gain +$1%')
+      .replace(/Drop\s+-(\d+(?:\.\d+)?)%/gi, 'Drop $1%');
+  };
+
+  const renderStatusBadge = (status, scoreVal) => {
+    const st = String(status || 'not_run').toLowerCase();
+    let label = 'NOT RUN';
+    let bg = '#f1f5f9';
+    let fg = '#64748b';
+    if (st === 'pass' || st === 'ok' || st === 'good') {
+      label = 'PASS'; bg = '#dcfce7'; fg = '#15803d';
+    } else if (st === 'warn' || st === 'warning' || st === 'fair') {
+      label = 'WARN'; bg = '#fef3c7'; fg = '#b45309';
+    } else if (st === 'fail' || st === 'error' || st === 'damaged') {
+      label = 'FAIL'; bg = '#fee2e2'; fg = '#b91c1c';
+    } else if (st === 'info' || st === 'skip' || st === 'na') {
+      label = st === 'info' ? 'INFO' : 'N/A'; bg = '#e2e8f0'; fg = '#475569';
+    }
+    const scorePart = typeof scoreVal === 'number' && Number.isFinite(scoreVal)
+      ? `<div class="task-score-num">${Math.round(scoreVal)}/100</div>`
+      : '';
+    return `<span class="st-badge" style="background:${bg};color:${fg}">${label}</span>${scorePart}`;
+  };
+
+  const inferStatusFromText = (txt, saved) => {
+    if (saved?.status) return saved.status;
+    if (!txt || txt === 'Not Run') return 'not_run';
+    if (/❌|FAIL/i.test(txt)) return 'fail';
+    if (/⚠️|WARN/i.test(txt)) return 'warn';
+    if (/✅|PASS/i.test(txt)) return 'pass';
+    return 'info';
+  };
+
+  const renderTaskRow = (taskName, status, scoreVal, reasonHtml) => `
+    <tr>
+      <td class="col-task">${taskName}</td>
+      <td class="col-score">${renderStatusBadge(status, scoreVal)}</td>
+      <td class="col-reason">${reasonHtml || 'Not Run'}</td>
+    </tr>`;
+
+  const renderTaskTable = (rowsHtml) => `
+    <table class="task-table">
+      <thead>
+        <tr>
+          <th class="col-task">Task</th>
+          <th class="col-score">Score</th>
+          <th class="col-reason">Reason &amp; Data</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
+
+  const dual = hasDualGpu(d);
+  const singleDiscrete = !dual && isSingleGpuDiscrete();
+
+  // 8-Category Score Breakdown rows + bold Overall Buyer Score total row
+  const breakdownRows = Object.entries(sc.breakdown || {}).map(([k, v]) => `
+    <tr>
+      <td style="text-transform:uppercase;font-weight:600">${k}</td>
+      <td style="text-align:center;font-weight:700">${v.score !== null ? `${v.score} / 100` : (v.status === 'pending' ? 'Pending' : 'N/A')}</td>
+      <td>${v.detail || '-'}</td>
+    </tr>
+  `).join('');
+  const overallTotalRow = `
+    <tr class="total-row">
+      <td><strong>OVERALL BUYER SCORE</strong></td>
+      <td style="text-align:center"><strong>${sc.overall} / 100 (Grade ${sc.grade})</strong></td>
+      <td><strong>${sc.verdict.label}</strong>${sc.verdict.burmese ? ` • ${sc.verdict.burmese}` : ''}</td>
+    </tr>`;
+
+  // CPU & Thermals
+  const cpuT1Detail = sanitizeDropText(sessionResults.cpuBench !== 'Not Run' ? sessionResults.cpuBench : (savedStressResults.cpuBench?.detail || 'Not Run'));
+  const cpuT1Status = inferStatusFromText(cpuT1Detail, savedStressResults.cpuBench);
+  const cpuT1Score = typeof savedStressResults.cpuBench?.score === 'number' ? savedStressResults.cpuBench.score : null;
+
+  const cpuT2Detail = sanitizeDropText(sessionResults.cpuHeat !== 'Not Run' ? sessionResults.cpuHeat : (savedStressResults.cpuHeat?.detail || 'Not Run'));
+  const cpuT2Status = inferStatusFromText(cpuT2Detail, savedStressResults.cpuHeat);
+  const cpuT2Score = typeof savedStressResults.cpuHeat?.score === 'number' ? savedStressResults.cpuHeat.score : null;
+  const cpuT2Graph = getCpuTask2GraphHtml('light');
+
+  // Memory (RAM)
+  const ramDetail = sanitizeDropText(sessionResults.ramBench !== 'Not Run' ? sessionResults.ramBench : (savedStressResults.ramBench?.detail || 'Not Run'));
+  const ramStatus = inferStatusFromText(ramDetail, savedStressResults.ramBench);
+  const ramScore = typeof savedStressResults.ramBench?.score === 'number' ? savedStressResults.ramBench.score : null;
+  const ramGraph = getRamTask2GraphHtml('light');
+
+  // Storage & SMART
+  const diskT1Detail = sessionResults.diskBench !== 'Not Run' ? sessionResults.diskBench : (savedStressResults.diskBench?.detail || 'Not Run');
+  const diskT1Status = inferStatusFromText(diskT1Detail, savedStressResults.diskBench);
+  const diskT1Score = typeof savedStressResults.diskBench?.score === 'number' ? savedStressResults.diskBench.score : null;
+
+  const diskT2Detail = savedStressResults.diskSustained?.detail || 'Not Run';
+  const diskT2Status = inferStatusFromText(diskT2Detail, savedStressResults.diskSustained);
+  const diskT2Score = typeof savedStressResults.diskSustained?.score === 'number' ? savedStressResults.diskSustained.score : null;
+  const diskT2Graph = getDiskTask2GraphHtml('light');
+
+  const diskT3Detail = savedStressResults.diskSurface?.detail || 'Not Run';
+  const diskT3Status = inferStatusFromText(diskT3Detail, savedStressResults.diskSurface);
+  const diskT3Score = typeof savedStressResults.diskSurface?.score === 'number' ? savedStressResults.diskSurface.score : null;
+
+  // Battery & Power
+  const batHealthStatus = !d.battery?.hasBattery
+    ? 'info'
+    : (typeof d.battery.healthPercent === 'number'
+      ? (d.battery.healthPercent >= 80 ? 'pass' : d.battery.healthPercent >= 60 ? 'warn' : 'fail')
+      : 'info');
+  const batHealthScore = typeof sc.breakdown?.battery?.score === 'number' ? sc.breakdown.battery.score : null;
+  const batHealthDetail = d.battery?.hasBattery
+    ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}`
+    : 'No Battery Detected (Desktop / AC-Only System)';
+
+  const acDrainSaved = savedStressResults.acDrain || null;
+  const batAcStatus = acDrainSaved
+    ? (acDrainSaved.status || 'warn')
+    : (d.battery?.hasBattery ? (d.battery.acConnected ? 'pass' : 'info') : 'info');
+  const batAcDetail = acDrainSaved?.detail
+    ? `<span style="color:#d97706;font-weight:700">${acDrainSaved.detail}</span>`
+    : (d.battery?.hasBattery
+      ? (d.battery.acConnected
+        ? 'AC Connected • AC Held Charge under load'
+        : 'Running on Battery (Unplugged)')
+      : 'Desktop AC Power');
+
+  // GPU & Video Memory (Ordered Task 1 -> Task 7, 1 row per task per GPU)
+  const buildGpuSlotSection = (slotKey, slotHeading) => {
+    const slot = gpuSlotStatus[slotKey] || null;
+    const isDgpu = slotKey === 'dgpu';
+
+    const getAuxTaskRow = (taskLabel, taskId, savedKey) => {
+      const card = slot?.tasks?.[taskId] || null;
+      const saved = savedStressResults[savedKey] || null;
+      if (card) {
+        return renderTaskRow(taskLabel, card.status || 'info', card.score, card.summary || card.detail || 'Completed');
+      }
+      if (saved) {
+        return renderTaskRow(taskLabel, saved.status || 'info', saved.score, saved.detail || 'Completed');
+      }
+      return renderTaskRow(taskLabel, 'not_run', null, 'Not Run');
+    };
+
+    // Task 3: VRAM Capacity & Integrity
+    const vramSaved = isDgpu
+      ? savedStressResults.gpuVramDgpu
+      : (savedStressResults.gpuVramIgpu || savedStressResults.gpuVram);
+    const vramCard = slot?.tasks?.C || null;
+    const vramStatus = vramCard?.status || vramSaved?.status || (vramSaved?.detail ? inferStatusFromText(vramSaved.detail, vramSaved) : 'not_run');
+    const vramScore = typeof vramCard?.score === 'number' ? vramCard.score : (typeof vramSaved?.score === 'number' ? vramSaved.score : null);
+    const vramDetail = vramCard?.summary || vramSaved?.detail || 'Not Run';
+
+    // Task 5: GPU Sustained Stress
+    const t5Saved = isDgpu ? savedStressResults.gpuDgpu : savedStressResults.gpuIgpu;
+    const t5Fallback = isDgpu ? sessionResults.gpuDgpu : sessionResults.gpuIgpu;
+    const t5Src = slot?.task1 || (!slot?.task3 ? slot : null) || t5Saved;
+    let t5Status = 'not_run';
+    let t5Score = null;
+    let t5Detail = 'Not Run';
+    if (t5Src && (typeof t5Src.score === 'number' || t5Src.detail || t5Src.status)) {
+      t5Status = t5Src.status || inferStatusFromText(t5Src.detail, t5Src);
+      t5Score = typeof t5Src.score === 'number' ? t5Src.score : null;
+      const parts = [];
+      if (slot?.renderer) parts.push(GpuLogic.formatShortRenderer ? GpuLogic.formatShortRenderer(slot.renderer) : slot.renderer);
+      if (t5Src.detail) {
+        parts.push(t5Src.detail);
+      } else {
+        if (typeof t5Src.avgFps === 'number') parts.push(`Avg ${t5Src.avgFps} FPS${t5Src.avgFrameMs ? ` (${t5Src.avgFrameMs} ms)` : ''}`);
+        if (typeof t5Src.onePctLowFps === 'number') parts.push(`1% Low ${t5Src.onePctLowFps} FPS`);
+        if (typeof t5Src.stabilityPct === 'number') parts.push(`Stability ${t5Src.stabilityPct}%`);
+        if (typeof t5Src.peakTempC === 'number') parts.push(`Peak ${t5Src.peakTempC}°C`);
+      }
+      t5Detail = parts.join(' • ') || (t5Fallback !== 'Not Run' ? t5Fallback : 'Completed');
+    } else if (t5Fallback && t5Fallback !== 'Not Run') {
+      t5Status = inferStatusFromText(t5Fallback, null);
+      t5Detail = t5Fallback;
+    }
+
+    // Task 7: CPU + GPU Combined Stress
+    const t7Src = slot?.task3 || (isDgpu ? savedStressResults.gpuCombinedDgpu : savedStressResults.gpuCombinedIgpu);
+    const t7Graphs = isDgpu ? sessionGraphs.gpuCombinedDgpu : sessionGraphs.gpuCombinedIgpu;
+    let t7Status = 'not_run';
+    let t7Score = null;
+    let t7Detail = 'Not Run';
+    if (t7Src && (typeof t7Src.score === 'number' || t7Src.detail || t7Src.status)) {
+      t7Status = t7Src.status || inferStatusFromText(t7Src.detail, t7Src);
+      t7Score = typeof t7Src.score === 'number' ? t7Src.score : null;
+      t7Detail = t7Src.detail || 'Completed';
+    } else if (t7Graphs && t7Graphs.length > 0) {
+      t7Status = 'info';
+      t7Detail = 'Telemetry recorded';
+    }
+
+    const rows = [
+      getAuxTaskRow('Task 1 · GPU Compute', 'A', isDgpu ? 'gpuComputeDgpu' : 'gpuComputeIgpu'),
+      getAuxTaskRow('Task 2 · Memory Transfer (Host↔GPU)', 'B', isDgpu ? 'gpuTransferDgpu' : 'gpuTransferIgpu'),
+      renderTaskRow('Task 3 · VRAM Capacity & Integrity', vramStatus, vramScore, vramDetail),
+      getAuxTaskRow('Task 4 · Graphics Render', 'D', isDgpu ? 'gpuRenderDgpu' : 'gpuRenderIgpu'),
+      renderTaskRow('Task 5 · GPU Sustained Stress', t5Status, t5Score, t5Detail),
+      getAuxTaskRow('Task 6 · Repeated Correctness', 'F', isDgpu ? 'gpuRepeatDgpu' : 'gpuRepeatIgpu'),
+      renderTaskRow('Task 7 · CPU + GPU Combined Stress', t7Status, t7Score, t7Detail)
+    ].join('');
+
+    const t5GraphTitle = isDgpu
+      ? 'GPU Task 5 · Add-on dGPU Telemetry'
+      : (dual ? 'GPU Task 5 · Built-in iGPU Telemetry' : (singleDiscrete ? 'GPU Task 5 · Discrete GPU Telemetry' : 'GPU Task 5 · GPU Telemetry'));
+    const t7GraphTitle = isDgpu
+      ? 'GPU Task 7 · Add-on dGPU Combined (CPU + GPU)'
+      : (dual ? 'GPU Task 7 · Built-in iGPU Combined (CPU + GPU)' : (singleDiscrete ? 'GPU Task 7 · Discrete GPU Combined (CPU + GPU)' : 'GPU Task 7 · Combined (CPU + GPU)'));
+
+    const graphsHtml = [
+      getGpuTaskGraphHtml(slotKey, 'light', t5GraphTitle),
+      getGpuTask3GraphHtml(slotKey, 'light', t7GraphTitle)
+    ].filter(Boolean).join('');
+
+    return `
+      <h3>${slotHeading}</h3>
+      ${renderTaskTable(rows)}
+      ${graphsHtml ? `<div class="inline-graphs">${graphsHtml}</div>` : ''}
+    `;
+  };
+
+  const hasDgpuData = dual
+    || Boolean(gpuSlotStatus.dgpu)
+    || Boolean(savedStressResults.gpuDgpu)
+    || Boolean(savedStressResults.gpuVramDgpu)
+    || Boolean(savedStressResults.gpuCombinedDgpu)
+    || Boolean(savedStressResults.gpuComputeDgpu)
+    || Boolean(savedStressResults.gpuTransferDgpu)
+    || Boolean(savedStressResults.gpuRenderDgpu)
+    || Boolean(savedStressResults.gpuRepeatDgpu)
+    || sessionGraphs.gpuDgpu.length > 0
+    || sessionGraphs.gpuCombinedDgpu.length > 0;
+
   const interactiveTests = [
     ['lcd', 'LCD / Dead Pixel'],
     ['sound', 'Sound & Microphone'],
@@ -1221,213 +1455,128 @@ function buildPdfReportHtml() {
     return `<tr><td>${label}</td><td>${badge}</td></tr>`;
   }).join('');
 
-  const breakdownRows = Object.entries(sc.breakdown || {}).map(([k, v]) => `
-    <tr>
-      <td style="text-transform:uppercase;font-weight:600">${k}</td>
-      <td>${v.score !== null ? `${v.score} / 100` : (v.status === 'pending' ? 'Pending' : 'N/A')}</td>
-      <td>${v.detail || '-'}</td>
-    </tr>
-  `).join('');
-
-  const dual = hasDualGpu(d);
-  const singleDiscrete = !dual && isSingleGpuDiscrete();
-
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8" />
 <style>
-  body { font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #111827; margin: 0; padding: 24px; background: #ffffff; font-size: 12px; }
-  .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #ea580c; padding-bottom: 12px; margin-bottom: 18px; }
-  .brand { font-size: 22px; font-weight: 800; color: #ea580c; }
-  .sub { font-size: 11px; color: #6b7280; }
-  .hero { display: flex; gap: 20px; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 18px; break-inside: avoid; }
-  .score-box { width: 96px; height: 96px; border-radius: 50%; border: 6px solid ${badgeColor}; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
-  .score-num { font-size: 28px; font-weight: 800; color: ${badgeColor}; line-height: 1; }
-  .score-grade { font-size: 12px; font-weight: 700; color: #334155; margin-top: 2px; }
-  .verdict { display: inline-block; background: ${badgeColor}; color: #fff; padding: 3px 10px; border-radius: 99px; font-weight: 700; font-size: 11px; margin-bottom: 4px; }
-  h2 { font-size: 14px; color: #0f172a; border-left: 4px solid #ea580c; padding-left: 8px; margin: 16px 0 8px; break-after: avoid; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  @page { size: A4; margin: 14mm 12mm; }
+  body { font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #111827; margin: 0; padding: 18px; background: #ffffff; font-size: 11.5px; line-height: 1.4; }
+  .page-1 { page-break-after: always; break-after: page; }
+  .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #ea580c; padding-bottom: 10px; margin-bottom: 14px; }
+  .brand { font-size: 21px; font-weight: 800; color: #ea580c; }
+  .sub { font-size: 10.5px; color: #6b7280; }
+  .hero { display: flex; gap: 18px; align-items: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 14px; break-inside: avoid; }
+  .score-box { width: 88px; height: 88px; border-radius: 50%; border: 6px solid ${badgeColor}; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
+  .score-num { font-size: 26px; font-weight: 800; color: ${badgeColor}; line-height: 1; }
+  .score-grade { font-size: 11px; font-weight: 700; color: #334155; margin-top: 2px; }
+  .verdict { display: inline-block; background: ${badgeColor}; color: #fff; padding: 3px 10px; border-radius: 99px; font-weight: 700; font-size: 10.5px; margin-bottom: 4px; }
+  h2 { font-size: 13.5px; color: #0f172a; border-left: 4px solid #ea580c; padding-left: 8px; margin: 14px 0 8px; break-after: avoid; }
+  h3 { font-size: 12px; color: #334155; margin: 10px 0 6px; break-after: avoid; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
   tr { break-inside: avoid; }
-  th, td { border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; vertical-align: top; }
-  th { background: #f1f5f9; font-weight: 700; color: #334155; width: 28%; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .footer { margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 10px; color: #64748b; text-align: center; }
+  th, td { border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 700; color: #334155; }
+  .spec-table th { width: 24%; }
+  .task-table th.col-task, .task-table td.col-task { width: 27%; font-weight: 600; color: #1e293b; }
+  .task-table th.col-score, .task-table td.col-score { width: 14%; text-align: center; white-space: nowrap; }
+  .task-table th.col-reason, .task-table td.col-reason { width: 59%; }
+  .st-badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 800; letter-spacing: 0.3px; }
+  .task-score-num { font-size: 10.5px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+  .total-row td { background: #fff7ed; border-top: 2px solid #ea580c; color: #0f172a; font-size: 12px; }
+  .inline-graphs { margin: 4px 0 12px; break-inside: avoid; }
+  .appendix { page-break-before: auto; margin-top: 16px; }
+  .footer { margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 10px; color: #64748b; text-align: center; }
 </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <div class="brand">🦁 FlameLion DeskCheck</div>
-      <div class="sub">Hardware Inspection & Diagnostic Report</div>
+  <div class="page-1">
+    <div class="header">
+      <div>
+        <div class="brand">🦁 FlameLion DeskCheck</div>
+        <div class="sub">Hardware Inspection &amp; Diagnostic Report</div>
+      </div>
+      <div style="text-align:right">
+        <div><strong>${d.system.manufacturer} ${d.system.model}</strong></div>
+        <div class="sub">Serial: ${d.system.serial} • ${d.system.os} (${d.system.arch})</div>
+        <div class="sub">Generated: ${dateStr}</div>
+      </div>
     </div>
-    <div style="text-align:right">
-      <div><strong>${d.system.manufacturer} ${d.system.model}</strong></div>
-      <div class="sub">Serial: ${d.system.serial} • ${d.system.os} (${d.system.arch})</div>
-      <div class="sub">Generated: ${dateStr}</div>
+
+    <div class="hero">
+      <div class="score-box">
+        <div class="score-num">${sc.overall}</div>
+        <div class="score-grade">GRADE ${sc.grade}</div>
+      </div>
+      <div>
+        <div class="verdict">${sc.verdict.label}</div>
+        <div style="font-size:14.5px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.5.0): ${sc.overall} / 100</div>
+        <div style="color:#475569">${sc.verdict.burmese || ''}</div>
+      </div>
     </div>
-  </div>
 
-  <div class="hero">
-    <div class="score-box">
-      <div class="score-num">${sc.overall}</div>
-      <div class="score-grade">GRADE ${sc.grade}</div>
-    </div>
-    <div>
-      <div class="verdict">${sc.verdict.label}</div>
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Overall Buyer Score (8-Category Weighted · v3.5.0): ${sc.overall} / 100</div>
-      <div style="color:#475569">${sc.verdict.burmese || ''}</div>
-    </div>
-  </div>
+    <h2>1. Installed Hardware Specifications</h2>
+    <table class="spec-table">
+      <tr><th>Processor (CPU)</th><td>${d.cpu.brand} (${d.cpu.physicalCores}P / ${d.cpu.cores}T @ ${d.cpu.speedGHz || 'N/A'} GHz${typeof d.cpu.powerW === 'number' ? ` • ${d.cpu.powerW}W` : ''})</td></tr>
+      <tr><th>Memory (RAM)</th><td>${d.memory.totalGB.toFixed(1)} GB Total • ${slotsStr}</td></tr>
+      <tr><th>Storage Drives</th><td>${disksStr}${(d.storage.nvmeHealth || []).length ? '<br>' + d.storage.nvmeHealth.map(n => `• ${n.name} [${n.healthStatus || 'Unknown'}]${n.tempC !== null ? ` • ${n.tempC}°C` : ''}${n.wearPercent !== null ? ` • Wear: ${n.wearPercent}%` : ''}${n.powerOnHours !== null ? ` • ${n.powerOnHours}h` : ''} • Err R/W: ${n.readErrorsUncorrected ?? 'N/A'}/${n.writeErrorsUncorrected ?? 'N/A'} • FW: ${n.firmwareVersion || 'N/A'} • S/N: ${n.serialNumber || 'N/A'}`).join('<br>') : ''}</td></tr>
+      <tr><th>Graphics (GPU)</th><td>${gpusStr}${(d.graphics.dgpu || []).some(g => typeof g.powerDrawW === 'number') ? '<br>' + d.graphics.dgpu.filter(g => typeof g.powerDrawW === 'number').map(g => `• ${g.name}: ${g.powerDrawW}W${typeof g.powerLimitW === 'number' ? ` / ${g.powerLimitW}W` : ''}`).join('<br>') : ''}</td></tr>
+      <tr><th>Display</th><td>${dispStr}</td></tr>
+      <tr><th>Battery &amp; Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}${typeof d.battery.powerDrawW === 'number' ? ` • Power: ${d.battery.powerDrawW}W` : ''}${d.battery.voltage ? ` • ${d.battery.voltage}V` : ''}</td></tr>
+      <tr><th>Motherboard &amp; BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} • Date: ${d.motherboard.biosDate || 'N/A'} • BIOS Serial: ${d.motherboard.biosSerial || d.system.serial || 'N/A'}</td></tr>
+      <tr><th>Security &amp; BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
+    </table>
 
-  <h2>1. Installed Hardware Specifications</h2>
-  <table>
-    <tr><th>Processor (CPU)</th><td>${d.cpu.brand} (${d.cpu.physicalCores}P / ${d.cpu.cores}T @ ${d.cpu.speedGHz || 'N/A'} GHz${typeof d.cpu.powerW === 'number' ? ` • ${d.cpu.powerW}W` : ''})</td></tr>
-    <tr><th>Memory (RAM)</th><td>${d.memory.totalGB.toFixed(1)} GB Total • ${slotsStr}</td></tr>
-    <tr><th>Storage Drives</th><td>${disksStr}${(d.storage.nvmeHealth || []).length ? '<br>' + d.storage.nvmeHealth.map(n => `• ${n.name} [${n.healthStatus || 'Unknown'}]${n.tempC !== null ? ` • ${n.tempC}°C` : ''}${n.wearPercent !== null ? ` • Wear: ${n.wearPercent}%` : ''}${n.powerOnHours !== null ? ` • ${n.powerOnHours}h` : ''} • Err R/W: ${n.readErrorsUncorrected ?? 'N/A'}/${n.writeErrorsUncorrected ?? 'N/A'} • FW: ${n.firmwareVersion || 'N/A'} • S/N: ${n.serialNumber || 'N/A'}`).join('<br>') : ''}</td></tr>
-    <tr><th>Graphics (GPU)</th><td>${gpusStr}${(d.graphics.dgpu || []).some(g => typeof g.powerDrawW === 'number') ? '<br>' + d.graphics.dgpu.filter(g => typeof g.powerDrawW === 'number').map(g => `• ${g.name}: ${g.powerDrawW}W${typeof g.powerLimitW === 'number' ? ` / ${g.powerLimitW}W` : ''}`).join('<br>') : ''}</td></tr>
-    <tr><th>Display</th><td>${dispStr}</td></tr>
-    <tr><th>Battery & Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}${typeof d.battery.powerDrawW === 'number' ? ` • Power: ${d.battery.powerDrawW}W` : ''}${d.battery.voltage ? ` • ${d.battery.voltage}V` : ''}</td></tr>
-    <tr><th>Motherboard & BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} • Date: ${d.motherboard.biosDate || 'N/A'} • BIOS Serial: ${d.motherboard.biosSerial || d.system.serial || 'N/A'}</td></tr>
-    <tr><th>Security & BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
-  </table>
-
-  <h2>2. Performance & Stress Test Results (10 Core Detail Tasks)</h2>
-  <table>
-    <tr><th>CPU Task 1 · Core Speed & Scaling</th><td>${sessionResults.cpuBench !== 'Not Run' ? sessionResults.cpuBench : (savedStressResults.cpuBench?.detail || 'Not Run')}</td></tr>
-    <tr><th>CPU Task 2 · Sustained Heat Stress</th><td>${sessionResults.cpuHeat !== 'Not Run' ? sessionResults.cpuHeat : (savedStressResults.cpuHeat?.detail || 'Not Run')}</td></tr>
-    ${(() => {
-      const fmtGpuSlot = (slot, saved, fallback) => {
-        const task1 = slot?.task1 || null;
-        const src = task1 || (!slot?.task3 ? slot : null) || saved;
-        if (src && (typeof src.score === 'number' || src.detail)) {
-          const detailHasScore = typeof src.detail === 'string' && /\d+\s*\/\s*100/.test(src.detail);
-          const scoreStr = (typeof src.score === 'number' && !detailHasScore) ? `<strong>${src.score}/100</strong>` : '';
-          const rend = slot?.renderer ? ` • ${GpuLogic.formatShortRenderer ? GpuLogic.formatShortRenderer(slot.renderer) : slot.renderer}` : '';
-          const metrics = [];
-          if (typeof src.avgFps === 'number') metrics.push(`Avg ${src.avgFps} FPS${src.avgFrameMs ? ` (${src.avgFrameMs} ms)` : ''}`);
-          if (typeof src.onePctLowFps === 'number') metrics.push(`1% Low ${src.onePctLowFps} FPS`);
-          if (typeof src.stabilityPct === 'number') metrics.push(`Stability ${src.stabilityPct}%`);
-          if (typeof src.peakTempC === 'number') metrics.push(`Peak ${src.peakTempC}°C`);
-          const detStr = src.detail
-            ? ` • ${src.detail}`
-            : (metrics.length ? ` • ${metrics.join(' • ')}` : '');
-          return `${scoreStr}${rend}${detStr}`.replace(/^ • /, '') || fallback || 'Not Run';
-        }
-        return fallback && fallback !== 'Not Run' ? fallback : 'Not Run';
-      };
-
-      const fmtAuxTask = (slotKey, taskId, savedKey) => {
-        const card = gpuSlotStatus[slotKey]?.tasks?.[taskId] || null;
-        const saved = savedStressResults[savedKey] || null;
-        if (card) {
-          const st = String(card.status || '').toUpperCase();
-          const sc = typeof card.score === 'number' ? ` (${card.score}/100)` : '';
-          return `<strong>${st}${sc}</strong>${card.summary ? ` • ${card.summary}` : ''}`;
-        }
-        if (saved) {
-          const st = String(saved.status || '').toUpperCase();
-          const sc = typeof saved.score === 'number' && !(typeof saved.detail === 'string' && /\d+\s*\/\s*100/.test(saved.detail)) ? ` (${saved.score}/100)` : '';
-          return `<strong>${st}${sc}</strong>${saved.detail ? ` • ${saved.detail}` : ''}`;
-        }
-        return null;
-      };
-
-      const igpuStr = fmtGpuSlot(gpuSlotStatus.igpu, savedStressResults.gpuIgpu, sessionResults.gpuIgpu);
-      const dgpuStr = fmtGpuSlot(gpuSlotStatus.dgpu, savedStressResults.gpuDgpu, sessionResults.gpuDgpu);
-      const igpuVramStr = savedStressResults.gpuVramIgpu?.detail || savedStressResults.gpuVram?.detail || 'Not Run';
-      const dgpuVramStr = savedStressResults.gpuVramDgpu?.detail || 'Not Run';
-
-      const combParts = [];
-      const igpuT3 = gpuSlotStatus.igpu?.task3 || savedStressResults.gpuCombinedIgpu;
-      const dgpuT3 = gpuSlotStatus.dgpu?.task3 || savedStressResults.gpuCombinedDgpu;
-      if (igpuT3) {
-        const lbl = dual ? 'iGPU' : (singleDiscrete ? 'dGPU' : 'GPU');
-        const hasSc = typeof igpuT3.detail === 'string' && /\d+\s*\/\s*100/.test(igpuT3.detail);
-        const scPart = (typeof igpuT3.score === 'number' && !hasSc) ? `${igpuT3.score}/100` : (hasSc ? '' : (igpuT3.status?.toUpperCase() || ''));
-        combParts.push(`${lbl}:${scPart ? ` <strong>${scPart}</strong>` : ''}${igpuT3.detail ? ` • ${igpuT3.detail}` : ''}`);
-      }
-      if (dual && dgpuT3) {
-        const hasSc = typeof dgpuT3.detail === 'string' && /\d+\s*\/\s*100/.test(dgpuT3.detail);
-        const scPart = (typeof dgpuT3.score === 'number' && !hasSc) ? `${dgpuT3.score}/100` : (hasSc ? '' : (dgpuT3.status?.toUpperCase() || ''));
-        combParts.push(`dGPU:${scPart ? ` <strong>${scPart}</strong>` : ''}${dgpuT3.detail ? ` • ${dgpuT3.detail}` : ''}`);
-      }
-      const task3Ran = combParts.length > 0
-        || sessionGraphs.gpuCombinedIgpu.length > 0
-        || sessionGraphs.gpuCombinedDgpu.length > 0
-        || Boolean(savedStressResults.acDrain);
-      const acStatus = savedStressResults.acDrain?.detail
-        ? `<span style="color:#d97706;font-weight:700">${savedStressResults.acDrain.detail}</span>`
-        : (d.battery?.hasBattery
-          ? (d.battery?.acConnected
-            ? '<span style="color:#059669;font-weight:600">AC Held Charge</span>'
-            : '<span style="color:#64748b;font-weight:600">On Battery</span>')
-          : '<span style="color:#64748b;font-weight:600">Desktop AC</span>');
-      const task3Str = !task3Ran
-        ? 'Not Run'
-        : `${combParts.length ? `${combParts.join('<br>')} • ` : ''}${acStatus}`;
-
-      const auxRows = [];
-      const auxDefs = [
-        { id: 'A', label: 'Task A · GPU Compute', igpuKey: 'gpuComputeIgpu', dgpuKey: 'gpuComputeDgpu' },
-        { id: 'B', label: 'Task B · Host↔GPU Transfer', igpuKey: 'gpuTransferIgpu', dgpuKey: 'gpuTransferDgpu' },
-        { id: 'D', label: 'Task D · Graphics Render', igpuKey: 'gpuRenderIgpu', dgpuKey: 'gpuRenderDgpu' },
-        { id: 'F', label: 'Task F · Repeated Correctness', igpuKey: 'gpuRepeatIgpu', dgpuKey: 'gpuRepeatDgpu' }
-      ];
-      for (const def of auxDefs) {
-        const iVal = fmtAuxTask('igpu', def.id, def.igpuKey);
-        const dVal = dual ? fmtAuxTask('dgpu', def.id, def.dgpuKey) : null;
-        if (iVal || dVal) {
-          const parts = [];
-          if (iVal) parts.push(`${dual ? 'iGPU: ' : ''}${iVal}`);
-          if (dVal) parts.push(`dGPU: ${dVal}`);
-          auxRows.push(`<tr><th>GPU ${def.label}</th><td>${parts.join('<br>')}</td></tr>`);
-        }
-      }
-
-      const singleTitle = singleDiscrete ? 'Discrete GPU Sustained Stress' : 'GPU Sustained Stress';
-      return (dual
-        ? `<tr><th>GPU Task E · Built-in iGPU Stress</th><td>${igpuStr}</td></tr><tr><th>GPU Task E · Add-on dGPU Stress</th><td>${dgpuStr}</td></tr><tr><th>GPU Task C · Built-in iGPU VRAM Check</th><td>${igpuVramStr}</td></tr><tr><th>GPU Task C · Add-on dGPU VRAM Check</th><td>${dgpuVramStr}</td></tr>`
-        : `<tr><th>GPU Task E · ${singleTitle}</th><td>${igpuStr}</td></tr><tr><th>GPU Task C · VRAM Capacity &amp; Integrity</th><td>${igpuVramStr}</td></tr>`)
-        + `<tr><th>GPU Task G · Combined CPU + GPU Stress</th><td>${task3Str}</td></tr>`
-        + auxRows.join('');
-    })()}
-    <tr><th>RAM Tasks 1 & 2 · Speed & Bit-Error Check</th><td>${sessionResults.ramBench !== 'Not Run' ? sessionResults.ramBench : (savedStressResults.ramBench?.detail || 'Not Run')}</td></tr>
-    <tr><th>Storage Task 1 · Quick Speed (64MB)</th><td>${sessionResults.diskBench !== 'Not Run' ? sessionResults.diskBench : (savedStressResults.diskBench?.detail || 'Not Run')}</td></tr>
-    <tr><th>Storage Task 2 · Fake SSD / Speed-Drop (1GB)</th><td>${savedStressResults.diskSustained?.detail || 'Not Run'}</td></tr>
-    <tr><th>Storage Task 3 · Bad Sector / Surface Scan</th><td>${savedStressResults.diskSurface?.detail || 'Not Run'}</td></tr>
-  </table>
-
-  ${(() => {
-    const pdfGraphs = [
-      getCpuTask2GraphHtml('light'),
-      getGpuTaskGraphHtml('igpu', 'light', dual ? 'GPU Task E · Built-in iGPU Telemetry' : (singleDiscrete ? 'GPU Task E · Discrete GPU Telemetry' : 'GPU Task E · GPU Telemetry')),
-      ...(dual || sessionGraphs.gpuDgpu.length ? [getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task E · Add-on dGPU Telemetry')] : []),
-      getGpuTask3GraphHtml('igpu', 'light', dual ? 'GPU Task G · Built-in iGPU Combined (CPU + GPU)' : (singleDiscrete ? 'GPU Task G · Discrete GPU Combined (CPU + GPU)' : 'GPU Task G · Combined (CPU + GPU)')),
-      ...(dual || sessionGraphs.gpuCombinedDgpu.length ? [getGpuTask3GraphHtml('dgpu', 'light', 'GPU Task G · Add-on dGPU Combined (CPU + GPU)')] : []),
-      getRamTask2GraphHtml('light'),
-      getDiskTask2GraphHtml('light')
-    ].filter(Boolean);
-    if (!pdfGraphs.length) return '';
-    return `<h2>2B. Recorded Telemetry &amp; Benchmark Graphs</h2>${pdfGraphs.join('')}`;
-  })()}
-
-  <div class="grid2">
-    <div>
-      <h2>3. Score Breakdown</h2>
-      <table>
-        <tr><th>Category</th><th>Score</th><th>Detail</th></tr>
+    <h2>2. 8-Category Score Breakdown</h2>
+    <table>
+      <thead>
+        <tr><th style="width:22%">Category</th><th style="width:18%;text-align:center">Score</th><th style="width:60%">Detail</th></tr>
+      </thead>
+      <tbody>
         ${breakdownRows}
-      </table>
-    </div>
-    <div>
-      <h2>4. Interactive Hardware Checklist</h2>
-      <table>
-        <tr><th>Device Test</th><th>Status</th></tr>
-        ${interactiveRows}
-      </table>
-    </div>
+        ${overallTotalRow}
+      </tbody>
+    </table>
   </div>
+
+  <h2>3. Hardware Diagnostic Tasks</h2>
+
+  <h3>CPU &amp; Thermals</h3>
+  ${renderTaskTable(
+    renderTaskRow('Task 1 · Core Speed & Scaling', cpuT1Status, cpuT1Score, cpuT1Detail) +
+    renderTaskRow('Task 2 · Sustained Heat Stress', cpuT2Status, cpuT2Score, cpuT2Detail)
+  )}
+  ${cpuT2Graph ? `<div class="inline-graphs">${cpuT2Graph}</div>` : ''}
+
+  <h3>Memory (RAM)</h3>
+  ${renderTaskTable(
+    renderTaskRow('Tasks 1 & 2 · Speed & Bit-Error Check', ramStatus, ramScore, ramDetail)
+  )}
+  ${ramGraph ? `<div class="inline-graphs">${ramGraph}</div>` : ''}
+
+  <h3>Storage &amp; SMART</h3>
+  ${renderTaskTable(
+    renderTaskRow('Task 1 · Quick Speed (64MB)', diskT1Status, diskT1Score, diskT1Detail) +
+    renderTaskRow('Task 2 · Fake SSD / Speed-Drop (1GB)', diskT2Status, diskT2Score, diskT2Detail) +
+    renderTaskRow('Task 3 · Bad Sector / Surface Scan', diskT3Status, diskT3Score, diskT3Detail)
+  )}
+  ${diskT2Graph ? `<div class="inline-graphs">${diskT2Graph}</div>` : ''}
+
+  <h3>Battery &amp; Power</h3>
+  ${renderTaskTable(
+    renderTaskRow('Battery Health & Wear', batHealthStatus, batHealthScore, batHealthDetail) +
+    renderTaskRow('AC Power & Under-Load Drain', batAcStatus, null, batAcDetail)
+  )}
+
+  <h2>4. GPU &amp; Video Memory Diagnostics (Tasks 1–7)</h2>
+  ${buildGpuSlotSection('igpu', dual ? 'Built-in iGPU (Tasks 1–7)' : (singleDiscrete ? 'Discrete GPU (Tasks 1–7)' : 'Built-in iGPU (Tasks 1–7)'))}
+  ${hasDgpuData ? buildGpuSlotSection('dgpu', 'Add-on dGPU (Tasks 1–7)') : ''}
+
+  <h2>5. Interactive Hardware Checklist</h2>
+  <table>
+    <thead><tr><th style="width:65%">Device Test</th><th style="width:35%">Status</th></tr></thead>
+    <tbody>${interactiveRows}</tbody>
+  </table>
 
   ${(() => {
     const ps = calculatePhysicalScore();
@@ -1448,13 +1597,13 @@ function buildPdfReportHtml() {
       ? `<strong style="color:${ps.color}">${ps.score} / 100 (Grade ${ps.grade}) — ${ps.label}</strong>`
       : '<span style="color:#6b7280">Not Checked Yet</span>';
     return `
-      <h2>5. Physical Condition Check (7% Weight · Included in Overall Buyer Score)</h2>
-      <div style="margin-bottom:8px;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+      <h2>6. Physical Condition Check (7% Weight · Included in Overall Buyer Score)</h2>
+      <div style="margin-bottom:8px;padding:7px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
         <strong>Physical Condition Score:</strong> ${summaryText}
       </div>
       <table>
-        <tr><th>Physical Inspection Item</th><th>Condition</th></tr>
-        ${physRows}
+        <thead><tr><th style="width:65%">Physical Inspection Item</th><th style="width:35%">Condition</th></tr></thead>
+        <tbody>${physRows}</tbody>
       </table>
     `;
   })()}
@@ -1462,12 +1611,30 @@ function buildPdfReportHtml() {
   ${(() => {
     const sug = getSmartBuyerSuggestions(d, sc);
     return `
-      <h2>6. Smart Buyer Suggestions (${sug.checkedCount}/${sug.totalCount} Categories Checked)</h2>
-      <ul style="margin:6px 0 12px;padding-left:20px;line-height:1.55;color:#1e293b;">
+      <h2>7. Smart Buyer Suggestions (${sug.checkedCount}/${sug.totalCount} Categories Checked)</h2>
+      <ul style="margin:6px 0 12px;padding-left:20px;line-height:1.5;color:#1e293b;">
         ${sug.items.map(i => `<li>${i}</li>`).join('')}
       </ul>
     `;
   })()}
+
+  <div class="appendix">
+    <h2>Appendix: Per-Task Scoring Rules &amp; Deal-Breaker Thresholds</h2>
+    <table>
+      <thead>
+        <tr><th style="width:24%">Category / Rule</th><th style="width:22%">Weight / Cap</th><th style="width:54%">Scoring Criteria &amp; Thresholds</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>8-Category Weights</strong></td><td>100% Total</td><td>CPU 18% • GPU 17% • Storage 15% • RAM 13% • Battery 13% • Display/Interactive 10% • Security/BIOS 7% • Physical Condition 7%</td></tr>
+        <tr><td><strong>Deal-Breaker Caps</strong></td><td>Overall ≤ 35 / 40 / 45 / 50</td><td><strong>≤35:</strong> BIOS Lock / Critical Hardware Failure • <strong>≤40:</strong> SMART Failed / Bad Sectors / VRAM Corruption • <strong>≤45:</strong> GPU Thermal Kill / Visual Artifacts / Severe Throttling • <strong>≤50:</strong> CPU Thermal Shutdown / Clock Drop &gt;35% / RAM Bit Errors</td></tr>
+        <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18% Weight</td><td>Task 1: Core speed &amp; multi-thread scaling. Task 2: Clock drop 10–20% (-10), 20–35% (-25, max 70), &gt;35% or thermal shutdown (-50, max 40, Overall ≤50).</td></tr>
+        <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>13% Weight</td><td>0 bit errors &amp; stable 5-pass bandwidth = PASS. Bandwidth drop &gt;25% or below DDR floor = WARN (-35). Any bit error = FAIL (-75, Overall ≤50).</td></tr>
+        <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>15% Weight</td><td>SMART status + Task 1 (64MB speed), Task 2 (1GB sustained speed-drop / fake SSD detection), Task 3 (bad sector / surface scan; errors cap Overall ≤40).</td></tr>
+        <tr><td><strong>Battery &amp; Power</strong></td><td>13% Weight</td><td>Health ≥80% PASS, 60–79% WARN, &lt;60% FAIL. Under-load AC battery drain flags weak/undersized charger.</td></tr>
+        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>17% Weight</td><td>Task 1 (Compute), Task 2 (Host↔GPU Transfer), Task 3 (VRAM Capacity &amp; Integrity; mismatch/OOM caps ≤40), Task 4 (Graphics Render), Task 5 (Sustained Stress: drop 10–19% -10, 20–35% -25/70, &gt;35% -45/45; artifacts/kill-temp ≤45), Task 6 (Repeated Correctness), Task 7 (CPU+GPU Combined Stress).</td></tr>
+      </tbody>
+    </table>
+  </div>
 
   <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.5.0 • ${dateStr}</div>
 </body>
@@ -2122,7 +2289,9 @@ async function runDeepRam(mode, btnEl) {
       : ramSt === 'warn'
         ? `⚠️ WARN — 0 Bit Errors, but ${isDrop ? `bandwidth dropped -${res.dropPct}% (>25% limit)` : `avg speed ${res.bandwidthMBs} < ${minBw} MB/s`} • RAM Speed ကျနေပါတယ်`
         : `✅ PASS — 0 Bit Errors & stable bandwidth across all 5 passes • RAM အရည်အသွေး ကောင်းမွန်ပါတယ်`;
-    const deepData = `📊 Data: Tested ${res.testedMB}MB × 5-Pass • Avg ${res.bandwidthMBs} MB/s (Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s, Drop -${res.dropPct || 0}%) • Bit Errors: ${res.errors}`;
+    const dropVal = Number(res.dropPct || 0);
+    const deltaLabel = dropVal < 0 ? `Gain +${Math.abs(dropVal)}%` : `Drop ${dropVal}%`;
+    const deepData = `📊 Data: Tested ${res.testedMB}MB × 5-Pass • Avg ${res.bandwidthMBs} MB/s (Start ${res.startBandwidthMBs} → End ${res.endBandwidthMBs} MB/s, ${deltaLabel}) • Bit Errors: ${res.errors}`;
     out.innerHTML = `<span style="color:${color};font-weight:700">${reasonTxt}</span><br><span class="muted">${deepData}</span>`;
     sessionResults.ramBench = `${reasonTxt} | ${deepData}`;
     if (ramSt === 'fail') setTaskBadge('ramTask2Badge', 'fail', '❌ Fail (-75)');
@@ -2305,7 +2474,7 @@ function confirmBatterySafeForStress(taskLabel = 'Stress Test') {
 
 async function startHeatStress(durationSec) {
   if (gpuRunning && gpuStressMode === 'combined') {
-    alert('GPU Task G (Combined CPU + GPU) is already running. Stop it before starting CPU Task 2.');
+    alert('GPU Task 7 (Combined CPU + GPU) is already running. Stop it before starting CPU Task 2.');
     return;
   }
   if (!confirmBatterySafeForStress(`CPU Task 2 (${durationSec}s Heat Stress)`)) return;
@@ -2886,7 +3055,7 @@ function ensureSlotStatusObj(slotKey) {
       }
       return;
     }
-    if (!confirmBatterySafeForStress(`GPU Task E (${slotKey === 'dgpu' ? 'dGPU' : 'iGPU'} Stress)`)) return;
+    if (!confirmBatterySafeForStress(`GPU Task 5 (${slotKey === 'dgpu' ? 'dGPU' : 'iGPU'} Stress)`)) return;
     const activeDurPill = document.querySelector(`#${slotKey}DurationGroup .gpu-pill.active`);
     const dur = Number(activeDurPill?.dataset.dur || gpuSlotDurations[slotKey] || 300);
     gpuSlotDurations[slotKey] = dur;
@@ -3433,7 +3602,7 @@ function ensureSlotStatusObj(slotKey) {
       alert('CPU Task 2 is currently running. Stop it before starting Combined CPU + GPU stress.');
       return;
     }
-    if (!confirmBatterySafeForStress(`GPU Task G (${slotKey === 'dgpu' ? 'dGPU' : 'iGPU'} Combined CPU + GPU Stress)`)) return;
+    if (!confirmBatterySafeForStress(`GPU Task 7 (${slotKey === 'dgpu' ? 'dGPU' : 'iGPU'} Combined CPU + GPU Stress)`)) return;
     const activeDurPill = document.querySelector(`#${slotKey}CombinedDurGroup .gpu-pill.active`);
     const dur = Number(activeDurPill?.dataset.cdur || gpuCombinedDurations[slotKey] || 300);
     gpuCombinedDurations[slotKey] = dur;

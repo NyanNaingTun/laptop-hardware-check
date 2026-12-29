@@ -1076,7 +1076,7 @@
       || (earlyCpuT !== null && lateCpuT !== null && lateCpuT >= earlyCpuT + 5)
       || (isDgpu && peakGpuT !== null && peakGpuT >= 85)
       || (peakCpuT !== null && peakCpuT >= 90);
-    if (thermalEvidence) causes.push('thermal');
+    if (degradationPct >= 5 && thermalEvidence) causes.push('thermal');
 
     const earlyGpuP = computeMedian(early.map(s => s.gpuPowerW).filter(v => v !== null && v > 0));
     const lateGpuP = computeMedian(late.map(s => s.gpuPowerW).filter(v => v !== null && v > 0));
@@ -1093,7 +1093,7 @@
       causes.push('clock');
     }
 
-    const causeStr = causes.length > 0 ? ` (${causes.join('/')} evidence)` : '';
+    const causeStr = (degradationPct >= 5 && causes.length > 0) ? ` (${causes.join('/')} evidence)` : '';
     const note = degradationPct > 0
       ? `Throughput changed ${round1(earlyFps)} → ${round1(lateFps)} FPS (−${degradationPct}%)${causeStr}`
       : `Sustained throughput stable (${round1(earlyFps)} → ${round1(lateFps)} FPS)`;
@@ -1597,6 +1597,9 @@
     }
 
     // 4. Thermal curve (aligned dGPU 75/85/89/92°C vs iGPU/SoC 85/90/95/98°C)
+    const dropPct = (degradation && degradation.available && typeof degradation.degradationPct === 'number')
+      ? degradation.degradationPct
+      : 0;
     if (isDgpu) {
       const cpuCausedStop = Boolean(autoStopped && killSource === 'cpu');
       if (cpuCausedStop) {
@@ -1610,11 +1613,15 @@
         deductions.push({ label, points: 50 });
         applyCap(40);
       } else if (peakGpuTemp !== null && peakGpuTemp >= 89) {
-        deductions.push({ label: `GPU Thermal ${Math.round(peakGpuTemp)}°C (89–91°C)`, points: 30 });
-        applyCap(65);
-      } else if (peakGpuTemp !== null && peakGpuTemp >= 85) {
-        deductions.push({ label: `GPU Thermal ${Math.round(peakGpuTemp)}°C (85–88°C)`, points: 15 });
+        deductions.push({ label: `GPU Thermal ${Math.round(peakGpuTemp)}°C (89–91°C)`, points: 15 });
         applyCap(85);
+      } else if (peakGpuTemp !== null && peakGpuTemp >= 85) {
+        if (dropPct >= 5) {
+          deductions.push({ label: `GPU Thermal ${Math.round(peakGpuTemp)}°C (85–88°C, −${round1(dropPct)}% drop)`, points: 15 });
+          applyCap(85);
+        } else {
+          deductions.push({ label: `GPU Thermal ${Math.round(peakGpuTemp)}°C (85–88°C, stable)`, points: 5 });
+        }
       } else if (peakGpuTemp !== null && peakGpuTemp >= 75) {
         deductions.push({ label: `GPU Thermal ${Math.round(peakGpuTemp)}°C (75–84°C)`, points: 5 });
       }

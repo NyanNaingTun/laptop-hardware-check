@@ -1546,6 +1546,54 @@ function postJson(port, path, body) {
     assert.strictEqual(ctxRes.flags.contextLost, true);
   });
 
+  test('analyzeTaskE: dGPU 85°C + 1% drop + 0 spikes = PASS >=95 with NO (thermal evidence); >=5% drop at 85°C applies -15 / Cap 85', () => {
+    const stable85Samples = Array.from({ length: 30 }, (_, i) => {
+      const late = i >= 20;
+      return {
+        elapsedSec: i + 1,
+        fps: late ? 59.4 : 60.0, // 1% drop (<5% normal noise)
+        frameTimeMs: late ? 16.8 : 16.6,
+        gpuTemp: i >= 10 ? 85 : 78,
+        cpuTemp: 72,
+        gpuPowerW: 75
+      };
+    });
+    const stableRes = gpuLogic.analyzeTaskE({
+      isDgpu: true,
+      durationPresetSec: 300,
+      elapsedSec: 300,
+      samples: stable85Samples
+    });
+    assert.strictEqual(stableRes.status, 'PASS');
+    assert.ok(stableRes.score >= 95, `Expected score >= 95 for stable 85°C dGPU, got ${stableRes.score}`);
+    assert.strictEqual(stableRes.cap, null);
+    assert.ok(!String(stableRes.reason || '').includes('(thermal evidence)'), `Unexpected (thermal evidence) in reason: ${stableRes.reason}`);
+    assert.ok(!String(stableRes.degradation?.note || '').includes('(thermal evidence)'), `Unexpected (thermal evidence) in degradation.note: ${stableRes.degradation?.note}`);
+    assert.ok(!stableRes.degradation?.causes?.includes('thermal'));
+
+    // With real throttling (>=5% drop) at 85°C, -15 / Cap 85 and thermal evidence apply
+    const throttled85Samples = Array.from({ length: 30 }, (_, i) => {
+      const late = i >= 20;
+      return {
+        elapsedSec: i + 1,
+        fps: late ? 54.0 : 60.0, // 10% drop
+        frameTimeMs: late ? 18.5 : 16.6,
+        gpuTemp: i >= 10 ? 85 : 78,
+        cpuTemp: 72,
+        gpuPowerW: 75
+      };
+    });
+    const throttledRes = gpuLogic.analyzeTaskE({
+      isDgpu: true,
+      durationPresetSec: 300,
+      elapsedSec: 300,
+      samples: throttled85Samples
+    });
+    assert.strictEqual(throttledRes.score, 85);
+    assert.strictEqual(throttledRes.cap, 85);
+    assert.ok(String(throttledRes.degradation?.note || '').includes('(thermal evidence)'));
+  });
+
   test('analyzeTaskF: 1 mismatch in 50 iterations = FAIL <=40 (never hidden by averaging); 50/50 clean = PASS 100', () => {
     const failRes = gpuLogic.analyzeTaskF({
       iterationsCompleted: 50,

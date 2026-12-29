@@ -223,10 +223,10 @@
                   </div>
                 </div>
                 <div class="gpu-panel-body">
-                  <!-- iGPU Task A -->
+                  <!-- iGPU Task 1 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task A · GPU Compute <span class="task-dur">~20s</span></div>
+                      <div class="task-title">Task 1 · GPU Compute <span class="task-dur">~20s</span></div>
                       <span id="igpuTaskABadge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Deterministic shader math verified against CPU reference via pixel readback (reports GFLOP/s estimate + exact validation).</div>
@@ -237,10 +237,10 @@
                     <div id="igpuTaskAResult" class="bench-out"></div>
                   </div>
 
-                  <!-- iGPU Task B -->
+                  <!-- iGPU Task 2 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task B · Memory Transfer (Host↔GPU) <span class="task-dur">~15s</span></div>
+                      <div class="task-title">Task 2 · Memory Transfer (Host↔GPU) <span class="task-dur">~15s</span></div>
                       <span id="igpuTaskBBadge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Measures Host→Device upload &amp; Device→Host readback across 4/16/64 MB buffers (transfer bandwidth, NOT internal VRAM bandwidth).</div>
@@ -251,10 +251,10 @@
                     <div id="igpuTaskBResult" class="bench-out"></div>
                   </div>
 
-                  <!-- iGPU Task C -->
+                  <!-- iGPU Task 3 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task C · VRAM Capacity &amp; Integrity <span class="task-dur">~1–3m</span></div>
+                      <div class="task-title">Task 3 · VRAM Capacity &amp; Integrity <span class="task-dur">~1–3m</span></div>
                       <span id="igpuTask2Badge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Separate Allocate &amp; Verify phases with non-compressible patterns. Deferred OOM = capacity boundary (PASS); bit mismatch = FAIL.</div>
@@ -264,10 +264,10 @@
                     <div id="igpuTask2Result" class="bench-out"></div>
                   </div>
 
-                  <!-- iGPU Task D -->
+                  <!-- iGPU Task 4 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task D · Graphics Render <span class="task-dur">~30s</span></div>
+                      <div class="task-title">Task 4 · Graphics Render <span class="task-dur">~30s</span></div>
                       <span id="igpuTaskDBadge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Fixed 1280×720 offscreen scene + fence/timer timing (3s warm-up excluded) → median FPS, 1% low, p95/p99 frame-time stats.</div>
@@ -278,10 +278,10 @@
                     <div id="igpuTaskDResult" class="bench-out"></div>
                   </div>
 
-                  <!-- iGPU Task E -->
+                  <!-- iGPU Task 5 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task E · GPU Sustained Stress <span class="task-dur">5 / 15 / 30 min</span></div>
+                      <div class="task-title">Task 5 · GPU Sustained Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="igpuTask1Badge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Full GPU load (zero realtime throttling/scaler). Records 1s telemetry &amp; power samples, auto-stops ONLY at dangerous temp, judges post-run.</div>
@@ -300,13 +300,13 @@
                     <div id="igpuTask1Graph" class="svg-graph-wrap hidden"></div>
                   </div>
 
-                  <!-- iGPU Task F -->
+                  <!-- iGPU Task 6 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task F · Repeated Correctness <span class="task-dur">~1–2m</span></div>
+                      <div class="task-title">Task 6 · Repeated Correctness <span class="task-dur">~1–2m</span></div>
                       <span id="igpuTaskFBadge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Repeats Task A deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
+                    <div class="task-cap">Repeats Task 1 deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
                     <div class="row-gap">
                       <button type="button" id="btnIgpuTaskF" class="btn btn-secondary" data-slot="igpu" data-task="F">🔁 Run Correctness</button>
                     </div>
@@ -314,10 +314,10 @@
                     <div id="igpuTaskFResult" class="bench-out"></div>
                   </div>
 
-                  <!-- iGPU Task G -->
+                  <!-- iGPU Task 7 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task G · CPU + GPU Combined Stress <span class="task-dur">5 / 15 / 30 min</span></div>
+                      <div class="task-title">Task 7 · CPU + GPU Combined Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="igpuTask3Badge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Full CPU (below-normal child) + full GPU load. Compares combined vs GPU-only FPS, graphs power, and checks AC-connected battery drain.</div>
@@ -349,10 +349,10 @@
                   </div>
                 </div>
                 <div class="gpu-panel-body">
-                  <!-- dGPU Task A -->
+                  <!-- dGPU Task 1 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task A · GPU Compute <span class="task-dur">~20s</span></div>
+                      <div class="task-title">Task 1 · GPU Compute <span class="task-dur">~20s</span></div>
                       <span id="dgpuTaskABadge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Deterministic shader math verified against CPU reference via pixel readback (reports GFLOP/s estimate + exact validation).</div>
@@ -363,10 +363,10 @@
                     <div id="dgpuTaskAResult" class="bench-out"></div>
                   </div>
 
-                  <!-- dGPU Task B -->
+                  <!-- dGPU Task 2 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task B · Memory Transfer (Host↔GPU) <span class="task-dur">~15s</span></div>
+                      <div class="task-title">Task 2 · Memory Transfer (Host↔GPU) <span class="task-dur">~15s</span></div>
                       <span id="dgpuTaskBBadge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Measures Host→Device upload &amp; Device→Host readback across 4/16/64 MB buffers (transfer bandwidth, NOT internal VRAM bandwidth).</div>
@@ -377,10 +377,10 @@
                     <div id="dgpuTaskBResult" class="bench-out"></div>
                   </div>
 
-                  <!-- dGPU Task C -->
+                  <!-- dGPU Task 3 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task C · VRAM Capacity &amp; Integrity <span class="task-dur">~1–3m</span></div>
+                      <div class="task-title">Task 3 · VRAM Capacity &amp; Integrity <span class="task-dur">~1–3m</span></div>
                       <span id="dgpuTask2Badge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Separate Allocate &amp; Verify phases with non-compressible patterns. Deferred OOM = capacity boundary (PASS); bit mismatch = FAIL.</div>
@@ -390,10 +390,10 @@
                     <div id="dgpuTask2Result" class="bench-out"></div>
                   </div>
 
-                  <!-- dGPU Task D -->
+                  <!-- dGPU Task 4 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task D · Graphics Render <span class="task-dur">~30s</span></div>
+                      <div class="task-title">Task 4 · Graphics Render <span class="task-dur">~30s</span></div>
                       <span id="dgpuTaskDBadge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Fixed 1280×720 offscreen scene + fence/timer timing (3s warm-up excluded) → median FPS, 1% low, p95/p99 frame-time stats.</div>
@@ -404,10 +404,10 @@
                     <div id="dgpuTaskDResult" class="bench-out"></div>
                   </div>
 
-                  <!-- dGPU Task E -->
+                  <!-- dGPU Task 5 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task E · GPU Sustained Stress <span class="task-dur">5 / 15 / 30 min</span></div>
+                      <div class="task-title">Task 5 · GPU Sustained Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="dgpuTask1Badge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Full GPU load (zero realtime throttling/scaler). Records 1s telemetry &amp; power samples, auto-stops ONLY at dangerous temp, judges post-run.</div>
@@ -426,13 +426,13 @@
                     <div id="dgpuTask1Graph" class="svg-graph-wrap hidden"></div>
                   </div>
 
-                  <!-- dGPU Task F -->
+                  <!-- dGPU Task 6 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task F · Repeated Correctness <span class="task-dur">~1–2m</span></div>
+                      <div class="task-title">Task 6 · Repeated Correctness <span class="task-dur">~1–2m</span></div>
                       <span id="dgpuTaskFBadge" class="task-badge">Untested</span>
                     </div>
-                    <div class="task-cap">Repeats Task A deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
+                    <div class="task-cap">Repeats Task 1 deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
                     <div class="row-gap">
                       <button type="button" id="btnDgpuTaskF" class="btn btn-secondary" data-slot="dgpu" data-task="F">🔁 Run Correctness</button>
                     </div>
@@ -440,10 +440,10 @@
                     <div id="dgpuTaskFResult" class="bench-out"></div>
                   </div>
 
-                  <!-- dGPU Task G -->
+                  <!-- dGPU Task 7 -->
                   <div class="task-card">
                     <div class="task-head">
-                      <div class="task-title">Task G · CPU + GPU Combined Stress <span class="task-dur">5 / 15 / 30 min</span></div>
+                      <div class="task-title">Task 7 · CPU + GPU Combined Stress <span class="task-dur">5 / 15 / 30 min</span></div>
                       <span id="dgpuTask3Badge" class="task-badge">Untested</span>
                     </div>
                     <div class="task-cap">Full CPU (below-normal child) + full GPU load. Compares combined vs GPU-only FPS, graphs power, and checks AC-connected battery drain.</div>
@@ -468,7 +468,7 @@
           </div>
         </div>
         <details class="tab-guide">
-          <summary>ℹ️ CPU (18% Weight) &amp; GPU (15% Weight) Rating Guide (Tasks A–G · Post-Run Judging)</summary>
+          <summary>ℹ️ CPU (18% Weight) &amp; GPU (15% Weight) Rating Guide (Tasks 1–7 · Post-Run Judging)</summary>
           <div class="two-col" style="margin-top:10px;">
             <table class="guide-table row-guide">
               <thead><tr><th>CPU Condition (18% Weight)</th><th>Deduction / Max</th><th>Buyer Meaning</th></tr></thead>
@@ -481,15 +481,15 @@
               </tbody>
             </table>
             <table class="guide-table row-guide">
-              <thead><tr><th>GPU Tasks A–G &amp; Result Card Rules (15% Weight)</th><th>Score / Threshold</th><th>Buyer Meaning</th></tr></thead>
+              <thead><tr><th>GPU Tasks 1–7 &amp; Result Card Rules (15% Weight)</th><th>Score / Threshold</th><th>Buyer Meaning</th></tr></thead>
               <tbody>
                 <tr><td>Result Card Status Thresholds</td><td class="sc-good">≥80 PASS · 55–79 WARN · &lt;55 FAIL</td><td>Uniform per-task Result Card verdict</td></tr>
-                <tr><td>Correctness / Crash / Context Lost / Bit-Error</td><td class="sc-bad">Score ≤ 40 (FAIL)</td><td>Tasks A/C/F mismatch, TDR reset, or artifacts</td></tr>
-                <tr><td>Tasks A &amp; F (Compute &amp; Repeated Correctness)</td><td class="sc-good">0 mismatches = PASS</td><td>Deterministic shader math vs CPU reference</td></tr>
-                <tr><td>Tasks B &amp; C (Host↔GPU Transfer &amp; VRAM)</td><td class="sc-good">Deferred OOM = boundary (PASS)</td><td>Transfer BW (4/16/64 MB); VRAM bit mismatch = FAIL</td></tr>
-                <tr><td>Task D (Graphics Render · 1280×720)</td><td class="sc-good">3s warm-up excluded</td><td>Median FPS, 1% low, p95/p99 frame-time stats</td></tr>
+                <tr><td>Correctness / Crash / Context Lost / Bit-Error</td><td class="sc-bad">Score ≤ 40 (FAIL)</td><td>Tasks 1/3/6 mismatch, TDR reset, or artifacts</td></tr>
+                <tr><td>Tasks 1 &amp; 6 (Compute &amp; Repeated Correctness)</td><td class="sc-good">0 mismatches = PASS</td><td>Deterministic shader math vs CPU reference</td></tr>
+                <tr><td>Tasks 2 &amp; 3 (Host↔GPU Transfer &amp; VRAM)</td><td class="sc-good">Deferred OOM = boundary (PASS)</td><td>Transfer BW (4/16/64 MB); VRAM bit mismatch = FAIL</td></tr>
+                <tr><td>Task 4 (Graphics Render · 1280×720)</td><td class="sc-good">3s warm-up excluded</td><td>Median FPS, 1% low, p95/p99 frame-time stats</td></tr>
                 <tr><td>Spike Classification (&gt;3× median frame time)</td><td class="sc-warn">Warm-up/isolated = Note · Repeated/thermal = WARN</td><td>Error/TDR/context loss = FAIL (≤40)</td></tr>
-                <tr><td>Tasks E &amp; G (Sustained &amp; Combined Stress)</td><td class="sc-warn">Full load · 1s telemetry &amp; power</td><td>Judged post-run; checks combined FPS &amp; AC drain</td></tr>
+                <tr><td>Tasks 5 &amp; 7 (Sustained &amp; Combined Stress)</td><td class="sc-warn">Full load · 1s telemetry &amp; power</td><td>Judged post-run; checks combined FPS &amp; AC drain</td></tr>
                 <tr><td>Safety-Only Auto-Stop (Kill-Switch)</td><td class="sc-bad">≥92°C dGPU / ≥98°C SoC</td><td>Never throttles mid-run; auto-stops ONLY at dangerous temp</td></tr>
                 <tr><td>Dual-GPU Policy</td><td class="sc-muted">min(iGPU, dGPU) / Cap 80</td><td>Both tested = lower score; dGPU untested = Cap 80</td></tr>
               </tbody>
