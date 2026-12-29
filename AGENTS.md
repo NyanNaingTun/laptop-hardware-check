@@ -1,7 +1,7 @@
 # AGENTS.md — 🦁 FlameLion DeskCheck (v3.5.0)
 
 ## Team Roles (7-Agent Pro Swarm)
-- **Model Assignment:** `@pm` (Team Lead) runs on `gemini-4-neon-high`; all other workers (`@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, `@gpu-expert`) run on `gemini-4-neon-low` with small, single-file / single-concern briefs.
+- **Model Assignment:** ALL agents (`@pm`, `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, `@gpu-expert`) run on `gemini-4-neon-low` with small, single-file / single-concern briefs.
 1. **`@pm` (Project Manager — Team Lead):** Owns task breakdown, `TODO.md`, release coordination, and directly delegates to `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, and `@gpu-expert`.
 2. **`@hardware-expert` (Hardware Repair Expert):** Advises on real-world second-hand laptop diagnostics, thermal limits (≥85°C warn / ≥92°C dGPU / ≥98°C iGPU & CPU danger auto-stop), Fake SSD `1GB fsync` detection, and Global Deal-Breaker Cap thresholds.
 3. **`@gpu-expert` (Graphics Card Analysis Expert):** Specializes exclusively in GPU diagnostics & analysis:
