@@ -253,6 +253,10 @@ body {
 .sc-warn { color: #f59e0b; font-weight: 700; white-space: nowrap; }
 .sc-bad { color: #ef4444; font-weight: 700; white-space: nowrap; }
 .sc-muted { color: #94a3b8; font-weight: 600; white-space: nowrap; }
+.guide-table td.sc-good,
+.guide-table td.sc-warn,
+.guide-table td.sc-bad,
+.guide-table td.sc-muted { white-space: normal; line-height: 1.45; }
 
 .tab-guide {
   margin-top: 16px;

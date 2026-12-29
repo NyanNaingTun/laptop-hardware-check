@@ -483,14 +483,14 @@
             <table class="guide-table row-guide">
               <thead><tr><th>GPU Tasks 1–7 (15% Weight · Start at 100)</th><th>Deduction / Threshold</th><th>Buyer Meaning</th></tr></thead>
               <tbody>
-                <tr><td>Task 1 · GPU Compute</td><td class="sc-good">0 mismatches = 100 (PASS) · ≥1 or SW = −60 (FAIL, ≤50)</td><td>Deterministic shader math &amp; hardware GPU check</td></tr>
-                <tr><td>Task 2 · Memory Transfer</td><td class="sc-good">Completed = 100 (PASS) · API/buffer err = −60 (FAIL)</td><td>Observational Host↔GPU transfer (no MB/s cutoff)</td></tr>
-                <tr><td>Task 3 · VRAM Capacity &amp; Integrity</td><td class="sc-good">Clean/OOM = 100 · Partial = −15 · Bit err = −80 (≤50)</td><td>Deferred OOM = boundary PASS; bit mismatch = FAIL</td></tr>
-                <tr><td>Task 4 · Graphics Render</td><td class="sc-warn">0–2 spikes = 100 · ≥3 spikes = −10 to −20 · Auto-Stop = −60</td><td>Frame pacing smoothness &amp; stutter detection</td></tr>
-                <tr><td>Task 5 · GPU Sustained Stress</td><td class="sc-warn">GPU 85–88°C stable −5 (PASS) · throttle/89–91°C −15 · Stutter −10 to −20 · Auto-Stop (dGPU ≥92°C / iGPU ≥98°C) −60 · TDR/Artifacts −60 to −80 (≤40/≤50)</td><td>Sustained FPS stability, thermal &amp; artifact check</td></tr>
-                <tr><td>Task 6 · Repeated Correctness</td><td class="sc-bad">100% clean = 100 (PASS) · ≥1 mismatch / Auto-Stop = −60 (≤50)</td><td>Multi-seed thermal compute integrity (zero tolerance)</td></tr>
-                <tr><td>Task 7 · CPU + GPU Combined Stress</td><td class="sc-warn">Same as Task 5 + AC Drain (≥2% / ≥5W) = −15 on Battery</td><td>Shared cooling &amp; AC charger capacity under full load</td></tr>
-                <tr><td>Dual-GPU Policy</td><td class="sc-muted">min(iGPU, dGPU) / Cap 80</td><td>Both tested = lower score; dGPU untested = Cap 80</td></tr>
+                <tr><td>Task 1 · GPU Compute</td><td class="sc-good">0 mismatches = 100 (PASS)<br>≥1 mismatch or SW = −60 (FAIL, ≤50)</td><td>Deterministic shader math &amp; hardware GPU check</td></tr>
+                <tr><td>Task 2 · Memory Transfer</td><td class="sc-good">Completed = 100 (PASS)<br>API/buffer err = −60 (FAIL)</td><td>Observational Host↔GPU transfer (no MB/s cutoff)</td></tr>
+                <tr><td>Task 3 · VRAM Capacity &amp; Integrity</td><td class="sc-good">Clean / Deferred OOM = 100 (PASS)<br>Partial allocation = −15<br>Bit err ≥1 = −80 (FAIL, ≤50)</td><td>Deferred OOM = boundary PASS; bit mismatch = FAIL</td></tr>
+                <tr><td>Task 4 · Graphics Render</td><td class="sc-warn">0–2 spikes = 100 (PASS)<br>≥3 spikes = −10 to −20<br>Auto-Stop = −60 (FAIL)</td><td>Frame pacing smoothness &amp; stutter detection</td></tr>
+                <tr><td>Task 5 · GPU Sustained Stress</td><td class="sc-warn">GPU 85–88°C stable = −5 (PASS)<br>Throttle or 89–91°C = −15<br>Stutter / FPS drop = −10 to −20<br>Auto-Stop (dGPU ≥92°C / iGPU ≥98°C) = −60 (FAIL)<br>TDR / Artifacts = −60 to −80 (≤40 / ≤50)</td><td>Sustained FPS stability, thermal &amp; artifact check</td></tr>
+                <tr><td>Task 6 · Repeated Correctness</td><td class="sc-bad">100% clean = 100 (PASS)<br>≥1 mismatch / Auto-Stop = −60 (FAIL, ≤50)</td><td>Multi-seed thermal compute integrity (zero tolerance)</td></tr>
+                <tr><td>Task 7 · CPU + GPU Combined Stress</td><td class="sc-warn">Same thresholds as Task 5<br>AC Drain (≥2% / ≥5W) = −15 on Battery</td><td>Shared cooling &amp; AC charger capacity under full load</td></tr>
+                <tr><td>Dual-GPU Policy</td><td class="sc-muted">min(iGPU, dGPU)<br>dGPU untested = Cap 80</td><td>Both tested = lower score; dGPU untested = Cap 80</td></tr>
               </tbody>
             </table>
           </div>
