@@ -1401,10 +1401,10 @@ function buildPdfReportHtml() {
   ${(() => {
     const pdfGraphs = [
       getCpuTask2GraphHtml('light'),
-      getGpuTaskGraphHtml('igpu', 'light', dual ? 'GPU Task 1 · Built-in iGPU Telemetry' : (singleDiscrete ? 'GPU Task 1 · Discrete GPU Telemetry' : 'GPU Task 1 · GPU Telemetry')),
-      ...(dual || sessionGraphs.gpuDgpu.length ? [getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task 1 · Add-on dGPU Telemetry')] : []),
-      getGpuTask3GraphHtml('igpu', 'light', dual ? 'GPU Task 3 · Built-in iGPU Combined (CPU + GPU)' : (singleDiscrete ? 'GPU Task 3 · Discrete GPU Combined (CPU + GPU)' : 'GPU Task 3 · Combined (CPU + GPU)')),
-      ...(dual || sessionGraphs.gpuCombinedDgpu.length ? [getGpuTask3GraphHtml('dgpu', 'light', 'GPU Task 3 · Add-on dGPU Combined (CPU + GPU)')] : []),
+      getGpuTaskGraphHtml('igpu', 'light', dual ? 'GPU Task E · Built-in iGPU Telemetry' : (singleDiscrete ? 'GPU Task E · Discrete GPU Telemetry' : 'GPU Task E · GPU Telemetry')),
+      ...(dual || sessionGraphs.gpuDgpu.length ? [getGpuTaskGraphHtml('dgpu', 'light', 'GPU Task E · Add-on dGPU Telemetry')] : []),
+      getGpuTask3GraphHtml('igpu', 'light', dual ? 'GPU Task G · Built-in iGPU Combined (CPU + GPU)' : (singleDiscrete ? 'GPU Task G · Discrete GPU Combined (CPU + GPU)' : 'GPU Task G · Combined (CPU + GPU)')),
+      ...(dual || sessionGraphs.gpuCombinedDgpu.length ? [getGpuTask3GraphHtml('dgpu', 'light', 'GPU Task G · Add-on dGPU Combined (CPU + GPU)')] : []),
       getRamTask2GraphHtml('light'),
       getDiskTask2GraphHtml('light')
     ].filter(Boolean);
@@ -2280,11 +2280,35 @@ function finishCpuHeatStress(stoppedManually = false, autoStopped = false, autoS
   });
 }
 
+function confirmBatterySafeForStress(taskLabel = 'Stress Test') {
+  if (!currentScan?.battery?.hasBattery) return true;
+  const acConnected = (latestAcConnected !== null && latestAcConnected !== undefined)
+    ? latestAcConnected
+    : currentScan?.battery?.acConnected;
+  const battPct = (typeof latestBatteryPct === 'number' && Number.isFinite(latestBatteryPct))
+    ? latestBatteryPct
+    : (typeof currentScan?.battery?.percent === 'number' ? currentScan.battery.percent : null);
+  const isUnplugged = acConnected === false;
+  const isLowBattery = battPct !== null && battPct < 20;
+  if (!isUnplugged && !isLowBattery) return true;
+
+  const reasons = [];
+  if (isUnplugged) reasons.push('AC charger is unplugged (running on battery)');
+  if (isLowBattery) reasons.push(`battery charge is low (${Math.round(battPct)}% < 20%)`);
+  return window.confirm(
+    `⚠️ Battery Warning before starting ${taskLabel}:\n\n` +
+    `• ${reasons.join('\n• ')}\n\n` +
+    `Running heavy stress tests on battery or low charge (<20%) causes power throttling and risks sudden shutoff.\n\n` +
+    `Plug in your AC adapter for accurate results, or click OK to continue anyway.`
+  );
+}
+
 async function startHeatStress(durationSec) {
   if (gpuRunning && gpuStressMode === 'combined') {
     alert('GPU Task G (Combined CPU + GPU) is already running. Stop it before starting CPU Task 2.');
     return;
   }
+  if (!confirmBatterySafeForStress(`CPU Task 2 (${durationSec}s Heat Stress)`)) return;
   const out = document.getElementById('cpuTask2Result');
   const stopBtn = document.getElementById('btnHeatStop');
   const progWrap = document.getElementById('cpuProgWrap');
@@ -2862,6 +2886,7 @@ function ensureSlotStatusObj(slotKey) {
       }
       return;
     }
+    if (!confirmBatterySafeForStress(`GPU Task E (${slotKey === 'dgpu' ? 'dGPU' : 'iGPU'} Stress)`)) return;
     const activeDurPill = document.querySelector(`#${slotKey}DurationGroup .gpu-pill.active`);
     const dur = Number(activeDurPill?.dataset.dur || gpuSlotDurations[slotKey] || 300);
     gpuSlotDurations[slotKey] = dur;
@@ -3304,7 +3329,14 @@ function ensureSlotStatusObj(slotKey) {
       const progBar = document.getElementById(`${slotKey}Task${spec.taskId}ProgBar`);
       const origLabel = btn.textContent;
 
-      gpuAuxTaskRunning = { slotKey, taskId: spec.taskId, abort: false };
+      gpuAuxTaskRunning = {
+        slotKey,
+        taskId: spec.taskId,
+        isDgpu,
+        abort: false,
+        thermalState: { gpuHighTicks: 0, cpuHighTicks: 0 },
+        thermalStop: null
+      };
       btn.textContent = '■ STOP';
       setGpuDockLocked(true, slotKey, spec.mode);
       setTaskBadge(badgeId, 'running', 'Running…');
@@ -3319,8 +3351,13 @@ function ensureSlotStatusObj(slotKey) {
         const card = await spec.run({
           isDgpu,
           shouldAbort: () => Boolean(!gpuAuxTaskRunning || gpuAuxTaskRunning.abort),
-          onProgress: (pct, msg) => {
-            if (progBar && typeof pct === 'number') progBar.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+          shouldThermalStop: () => (gpuAuxTaskRunning && gpuAuxTaskRunning.thermalStop) || false,
+          onProgress: (arg1, arg2) => {
+            const pct = (arg1 && typeof arg1 === 'object') ? arg1.pct : arg1;
+            const msg = (arg1 && typeof arg1 === 'object') ? (arg1.text || arg1.msg) : arg2;
+            if (progBar && typeof pct === 'number' && Number.isFinite(pct)) {
+              progBar.style.width = `${Math.max(2, Math.min(100, Math.round(pct)))}%`;
+            }
             if (out && msg) out.textContent = msg;
           },
           getTemps: () => ({ gpuTemp: latestGpuTemp, cpuTemp: cpuHeatLatestTemp })
@@ -3388,6 +3425,7 @@ function ensureSlotStatusObj(slotKey) {
       alert('CPU Task 2 is currently running. Stop it before starting Combined CPU + GPU stress.');
       return;
     }
+    if (!confirmBatterySafeForStress(`GPU Task G (${slotKey === 'dgpu' ? 'dGPU' : 'iGPU'} Combined CPU + GPU Stress)`)) return;
     const activeDurPill = document.querySelector(`#${slotKey}CombinedDurGroup .gpu-pill.active`);
     const dur = Number(activeDurPill?.dataset.cdur || gpuCombinedDurations[slotKey] || 300);
     gpuCombinedDurations[slotKey] = dur;
@@ -5229,6 +5267,22 @@ socket.on('hardware:live', (t) => {
     gpuActiveThermalState = ks.state;
     if (ks.triggered) {
       stopGpuBench(false, ks.reason, true, ks.killSource);
+    }
+  }
+
+  if (isFreshTelemetry && gpuAuxTaskRunning && (gpuAuxTaskRunning.taskId === 'D' || gpuAuxTaskRunning.taskId === 'F') && !gpuAuxTaskRunning.thermalStop && GpuLogic.updateThermalKillState) {
+    const auxKs = GpuLogic.updateThermalKillState(gpuAuxTaskRunning.thermalState, {
+      gpuTemp: (gpuAuxTaskRunning.isDgpu && typeof t.gpuTemp === 'number') ? t.gpuTemp : null,
+      cpuTemp: typeof t.cpuTemp === 'number' ? t.cpuTemp : null,
+      isDgpu: gpuAuxTaskRunning.isDgpu
+    });
+    gpuAuxTaskRunning.thermalState = auxKs.state;
+    if (auxKs.triggered) {
+      gpuAuxTaskRunning.thermalStop = {
+        triggered: true,
+        reason: auxKs.reason || 'Thermal Kill-Switch triggered',
+        killSource: auxKs.killSource || (gpuAuxTaskRunning.isDgpu ? 'dGPU' : 'CPU')
+      };
     }
   }
 

@@ -795,6 +795,7 @@
     durationSec = 30,
     warmupSec = 3,
     shouldAbort = () => false,
+    shouldThermalStop = () => false,
     onProgress = () => {}
   } = {}) {
     const targetDurationMs = Math.max(4000, Number(durationSec) * 1000 || 30000);
@@ -888,6 +889,24 @@
       while (true) {
         if (shouldAbort()) {
           return GpuLogic.analyzeTaskD({ aborted: true, warmupSec, isDgpu });
+        }
+        const thermalStop = shouldThermalStop && shouldThermalStop();
+        if (thermalStop) {
+          const killSource = (typeof thermalStop === 'object' && thermalStop.killSource) || (isDgpu ? 'dGPU' : 'CPU');
+          const killReason = (typeof thermalStop === 'object' && thermalStop.reason) || `Thermal Kill-Switch triggered (${killSource})`;
+          return {
+            taskId: 'D',
+            status: 'FAIL',
+            score: 25,
+            cap: (GpuLogic.CONSTANTS && GpuLogic.CONSTANTS.THERMAL_KILL_CAP) || 35,
+            deductions: [{ label: `Thermal Kill-Switch (${killSource})`, points: 75 }],
+            flags: { thermalAutoStop: true, killSource },
+            summary: `Graphics Render FAIL — Thermal auto-stop (${killSource})`,
+            reason: killReason,
+            metrics: { framesRendered: frameTimesMs.length, elapsedSec: Math.round((nowMs() - startWall) / 1000) },
+            thermalAutoStop: true,
+            killSource
+          };
         }
         if (ctx.isLost()) {
           return GpuLogic.analyzeTaskD({ contextLost: true, warmupSec, isDgpu });
@@ -1018,6 +1037,7 @@
     isDgpu = false,
     durationSec = 75,
     shouldAbort = () => false,
+    shouldThermalStop = () => false,
     onProgress = () => {},
     getTemps = () => ({ gpuTemp: null, cpuTemp: null })
   } = {}) {
@@ -1081,6 +1101,33 @@
             peakCpuTemp,
             elapsedSec: (nowMs() - startWall) / 1000
           });
+        }
+        const thermalStop = shouldThermalStop && shouldThermalStop();
+        if (thermalStop) {
+          const killSource = (typeof thermalStop === 'object' && thermalStop.killSource) || (isDgpu ? 'dGPU' : 'CPU');
+          const killReason = (typeof thermalStop === 'object' && thermalStop.reason) || `Thermal Kill-Switch triggered (${killSource})`;
+          return {
+            taskId: 'F',
+            status: 'FAIL',
+            score: 25,
+            cap: (GpuLogic.CONSTANTS && GpuLogic.CONSTANTS.THERMAL_KILL_CAP) || 35,
+            deductions: [{ label: `Thermal Kill-Switch (${killSource})`, points: 75 }],
+            flags: { thermalAutoStop: true, killSource },
+            summary: `Repeated Correctness FAIL — Thermal auto-stop (${killSource})`,
+            reason: killReason,
+            metrics: {
+              iterationsCompleted,
+              totalMismatches,
+              failedIterations,
+              maxChannelError,
+              tolerance: 1,
+              peakGpuTemp,
+              peakCpuTemp,
+              elapsedSec: Math.round((nowMs() - startWall) / 1000)
+            },
+            thermalAutoStop: true,
+            killSource
+          };
         }
         if (ctx.isLost()) {
           return GpuLogic.analyzeTaskF({

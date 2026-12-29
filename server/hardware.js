@@ -2056,7 +2056,14 @@ function startCpuThermalStress(durationSec = 30, reserveThreads = 0) {
   const lowPriority = safeReserve > 0;
   const paced = lowPriority && logicalCores <= 2;
 
-  const workerScript = path.join(__dirname, 'cpu-stress-worker.js');
+  const rawWorkerScript = path.join(__dirname, 'cpu-stress-worker.js');
+  let workerScript = rawWorkerScript;
+  if (/app\.asar(?=[\\/])/.test(rawWorkerScript)) {
+    const unpacked = rawWorkerScript.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
+    if (fs.existsSync(unpacked)) {
+      workerScript = unpacked;
+    }
+  }
   const configPayload = JSON.stringify({
     threads,
     paced,
