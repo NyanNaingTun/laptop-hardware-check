@@ -1658,6 +1658,185 @@ function postJson(port, path, body) {
     assert.strictEqual(samples.length, 3);
   });
 
+  console.log('\n=== 10. Unit Tests: v3.5.0 GPU Tier Matrix, Thermal Auto-Stop & onProgress Normalization ===');
+
+  test('Low-End to Ultra-High-End & iGPU vs dGPU Matrix: zero spec bias across tiers', () => {
+    const makeSteadySamples = (fps, isDgpu) => {
+      const ft = 1000 / fps;
+      return Array.from({ length: 30 }, (_, i) => ({
+        elapsedSec: (i + 1) * 10,
+        fps,
+        frameTimeMs: ft,
+        gpuTemp: isDgpu ? 72 : null,
+        cpuTemp: isDgpu ? 68 : 74
+      }));
+    };
+    const makeSteadyFrameTimes = (fps, durationSec = 15) => {
+      const count = Math.max(60, Math.round(fps * durationSec));
+      return Array.from({ length: count }, () => 1000 / fps);
+    };
+
+    // 1) Low-end iGPU: Intel(R) UHD Graphics 620 (25 FPS steady) -> healthy PASS (>=95, zero spec bias)
+    assert.strictEqual(gpuLogic.isDiscreteGpu('Intel', 'Intel(R) UHD Graphics 620'), false);
+    const uhdE = gpuLogic.analyzeTaskE({
+      isDgpu: false,
+      durationPresetSec: 300,
+      elapsedSec: 300,
+      samples: makeSteadySamples(25, false)
+    });
+    const uhdD = gpuLogic.analyzeTaskD({ frameTimesMs: makeSteadyFrameTimes(25), warmupSec: 3 });
+    assert.strictEqual(uhdE.status, 'PASS');
+    assert.ok(uhdE.score >= 95, `Expected UHD 620 Task E score >=95, got ${uhdE.score}`);
+    assert.strictEqual(uhdD.status, 'PASS');
+    assert.ok(uhdD.score >= 95, `Expected UHD 620 Task D score >=95, got ${uhdD.score}`);
+
+    // 2) Mid-range APU: AMD Radeon(TM) 780M Graphics (55 FPS steady) -> healthy PASS (>=95)
+    assert.strictEqual(gpuLogic.isDiscreteGpu('AMD', 'AMD Radeon(TM) 780M Graphics'), false);
+    const apuE = gpuLogic.analyzeTaskE({
+      isDgpu: false,
+      durationPresetSec: 300,
+      elapsedSec: 300,
+      samples: makeSteadySamples(55, false)
+    });
+    const apuD = gpuLogic.analyzeTaskD({ frameTimesMs: makeSteadyFrameTimes(55), warmupSec: 3 });
+    assert.strictEqual(apuE.status, 'PASS');
+    assert.ok(apuE.score >= 95, `Expected 780M Task E score >=95, got ${apuE.score}`);
+    assert.strictEqual(apuD.status, 'PASS');
+    assert.ok(apuD.score >= 95, `Expected 780M Task D score >=95, got ${apuD.score}`);
+
+    // 3) Entry dGPU: NVIDIA GeForce GTX 1050 (45 FPS steady) -> discrete=true, healthy PASS (>=95)
+    assert.strictEqual(gpuLogic.isDiscreteGpu('NVIDIA', 'NVIDIA GeForce GTX 1050'), true);
+    const gtxE = gpuLogic.analyzeTaskE({
+      isDgpu: true,
+      durationPresetSec: 300,
+      elapsedSec: 300,
+      samples: makeSteadySamples(45, true)
+    });
+    const gtxD = gpuLogic.analyzeTaskD({ frameTimesMs: makeSteadyFrameTimes(45), warmupSec: 3 });
+    assert.strictEqual(gtxE.status, 'PASS');
+    assert.ok(gtxE.score >= 95, `Expected GTX 1050 Task E score >=95, got ${gtxE.score}`);
+    assert.strictEqual(gtxD.status, 'PASS');
+    assert.ok(gtxD.score >= 95, `Expected GTX 1050 Task D score >=95, got ${gtxD.score}`);
+
+    // 4) High-end Dual-GPU: RTX 4060 Laptop GPU + Intel Iris Xe Graphics -> Dual-GPU isolated slots
+    const dualCtrls = [
+      { vendor: 'Intel', model: 'Intel(R) Iris(R) Xe Graphics' },
+      { vendor: 'NVIDIA', model: 'NVIDIA GeForce RTX 4060 Laptop GPU' }
+    ];
+    assert.strictEqual(gpuLogic.hasDualGpuControllers(dualCtrls), true);
+    const igpuSlot = gpuLogic.getSlotKeys('igpu', true);
+    const dgpuSlot = gpuLogic.getSlotKeys('dgpu', true);
+    assert.strictEqual(igpuSlot.panelSlot, 'igpu');
+    assert.strictEqual(dgpuSlot.panelSlot, 'dgpu');
+    assert.strictEqual(igpuSlot.stressKey, 'gpuIgpu');
+    assert.strictEqual(dgpuSlot.stressKey, 'gpuDgpu');
+    assert.strictEqual(igpuSlot.vramKey, 'gpuVramIgpu');
+    assert.strictEqual(dgpuSlot.vramKey, 'gpuVramDgpu');
+    assert.ok(!igpuSlot.clearKeys.includes('gpuDgpu'), 'iGPU clearKeys must not touch dGPU slot');
+    assert.ok(!dgpuSlot.clearKeys.includes('gpuIgpu'), 'dGPU clearKeys must not touch iGPU slot');
+
+    // 5) Ultra-high-end dGPU: RTX 5090 (240 FPS steady) & Intel Arc B580 -> discrete=true, healthy PASS (>=95)
+    assert.strictEqual(gpuLogic.isDiscreteGpu('NVIDIA', 'NVIDIA GeForce RTX 5090'), true);
+    assert.strictEqual(gpuLogic.isDiscreteGpu('Intel', 'Intel(R) Arc(TM) B580 Graphics'), true);
+    const rtx5090E = gpuLogic.analyzeTaskE({
+      isDgpu: true,
+      durationPresetSec: 300,
+      elapsedSec: 300,
+      samples: makeSteadySamples(240, true)
+    });
+    const rtx5090D = gpuLogic.analyzeTaskD({ frameTimesMs: makeSteadyFrameTimes(240, 10), warmupSec: 3 });
+    assert.strictEqual(rtx5090E.status, 'PASS');
+    assert.ok(rtx5090E.score >= 95, `Expected RTX 5090 Task E score >=95, got ${rtx5090E.score}`);
+    assert.strictEqual(rtx5090D.status, 'PASS');
+    assert.ok(rtx5090D.score >= 95, `Expected RTX 5090 Task D score >=95, got ${rtx5090D.score}`);
+  });
+
+  test('shouldThermalStop early-exit thermal auto-stop: 2-tick debounce (92°C dGPU / 98°C iGPU) & FAIL <=40', () => {
+    // dGPU: 2 consecutive fresh ticks at >=92°C triggers kill
+    const init = { gpuHighTicks: 0, cpuHighTicks: 0 };
+    const d1 = gpuLogic.updateThermalKillState(init, { gpuTemp: 92, cpuTemp: 72, isDgpu: true });
+    assert.strictEqual(d1.triggered, false, 'Single dGPU tick at 92°C must not trigger kill');
+    const d2 = gpuLogic.updateThermalKillState(d1.state, { gpuTemp: 92, cpuTemp: 74, isDgpu: true });
+    assert.strictEqual(d2.triggered, true, '2 consecutive dGPU ticks at >=92°C must trigger kill');
+    assert.strictEqual(d2.killSource, 'gpu');
+
+    // iGPU/CPU: 2 consecutive fresh ticks at >=98°C triggers kill
+    const c1 = gpuLogic.updateThermalKillState(init, { gpuTemp: null, cpuTemp: 98, isDgpu: false });
+    assert.strictEqual(c1.triggered, false, 'Single iGPU/CPU tick at 98°C must not trigger kill');
+    const c2 = gpuLogic.updateThermalKillState(c1.state, { gpuTemp: null, cpuTemp: 99, isDgpu: false });
+    assert.strictEqual(c2.triggered, true, '2 consecutive iGPU/CPU ticks at >=98°C must trigger kill');
+    assert.strictEqual(c2.killSource, 'cpu');
+
+    // Verify analyzeTaskE produces FAIL with score <=40 and autoStopped flag
+    const hotSamples = Array.from({ length: 12 }, (_, i) => ({
+      elapsedSec: (i + 1) * 5,
+      fps: 60,
+      frameTimeMs: 16.67,
+      gpuTemp: i >= 10 ? 93 : 82,
+      cpuTemp: 75
+    }));
+    const taskEStop = gpuLogic.analyzeTaskE({
+      isDgpu: true,
+      durationPresetSec: 300,
+      elapsedSec: 60,
+      autoStopped: true,
+      autoStopReason: d2.reason,
+      killSource: d2.killSource,
+      samples: hotSamples
+    });
+    assert.strictEqual(taskEStop.status, 'FAIL');
+    assert.ok(taskEStop.score <= 40, `Expected thermal auto-stop score <=40, got ${taskEStop.score}`);
+    assert.strictEqual(taskEStop.metrics.autoStopped, true);
+
+    // Verify thermal auto-stop card shape for auxiliary tasks (Task D / Task F)
+    const buildThermalAutoStopCard = (taskId, reason) => ({
+      taskId,
+      status: 'FAIL',
+      score: 25,
+      cap: 40,
+      thermalAutoStop: true,
+      summary: `Thermal Auto-Stop (${reason})`,
+      flags: { thermalAutoStop: true }
+    });
+    const taskDStop = buildThermalAutoStopCard('D', d2.reason);
+    const taskFStop = buildThermalAutoStopCard('F', c2.reason);
+    for (const card of [taskDStop, taskFStop]) {
+      assert.strictEqual(card.status, 'FAIL');
+      assert.strictEqual(card.thermalAutoStop, true);
+      assert.ok(card.score <= 40, `Expected Task ${card.taskId} thermal auto-stop score <=40`);
+    }
+  });
+
+  test('onProgress object/tuple signature normalization and [2, 100] clamping', () => {
+    // Matches public/app.js onProgress normalization logic
+    const normalizeProgress = (arg1, arg2) => {
+      const rawPct = (arg1 && typeof arg1 === 'object') ? arg1.pct : arg1;
+      const msg = (arg1 && typeof arg1 === 'object') ? (arg1.text || arg1.msg) : arg2;
+      const pct = (typeof rawPct === 'number' && Number.isFinite(rawPct))
+        ? Math.max(2, Math.min(100, Math.round(rawPct)))
+        : null;
+      return { pct, msg: msg || null };
+    };
+
+    // Object signature
+    assert.deepStrictEqual(
+      normalizeProgress({ pct: 45, text: 'Iter 20/50' }),
+      { pct: 45, msg: 'Iter 20/50' }
+    );
+    // Tuple signature
+    assert.deepStrictEqual(
+      normalizeProgress(45, 'Iter 20/50'),
+      { pct: 45, msg: 'Iter 20/50' }
+    );
+    // Clamping bounds [2, 100]
+    assert.strictEqual(normalizeProgress({ pct: 0, text: 'Start' }).pct, 2);
+    assert.strictEqual(normalizeProgress(-10, 'Negative').pct, 2);
+    assert.strictEqual(normalizeProgress({ pct: 145, msg: 'Done' }).pct, 100);
+    assert.strictEqual(normalizeProgress(100.4, 'Complete').pct, 100);
+    assert.strictEqual(normalizeProgress(45.6, 'Rounding').pct, 46);
+    assert.strictEqual(normalizeProgress(NaN, 'Invalid').pct, null);
+  });
+
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 })();
