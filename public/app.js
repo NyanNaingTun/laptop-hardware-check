@@ -1521,6 +1521,15 @@ function buildPdfReportHtml() {
   .total-row td { background: #fff7ed; border-top: 2px solid #ea580c; color: #0f172a; font-size: 12px; }
   .inline-graphs { margin: 4px 0 12px; break-inside: avoid; }
   .appendix { page-break-before: auto; margin-top: 16px; }
+  .p-rules { padding: 3px 8px; }
+  .p-rule { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .p-rule + .p-rule { border-top: 1px dashed #e2e8f0; }
+  .pr-cond { color: #334155; font-size: 10.5px; }
+  .p-pill { font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0; border: 1px solid transparent; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .p-pill.good { background: #ecfdf5; color: #059669; border-color: #a7f3d0; }
+  .p-pill.warn { background: #fffbeb; color: #d97706; border-color: #fde68a; }
+  .p-pill.bad { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+  .p-pill.muted { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
   .footer { margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 10px; color: #64748b; text-align: center; }
 </style>
 </head>
@@ -1665,11 +1674,53 @@ function buildPdfReportHtml() {
         <tr><th style="width:22%">Category</th><th style="width:14%">Weight</th><th style="width:64%">Start-at-100 Deduction Rules</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18%</td><td>Scaling &lt;65%: <strong>−20</strong><br>Sustained 85–94°C: <strong>−10</strong> / 95–97°C: <strong>−25</strong><br>≥98°C Auto-Stop: <strong>−60 (FAIL)</strong></td></tr>
-        <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>17%</td><td>SSD wear ≥70%: <strong>−15</strong> / ≥90%: <strong>−30</strong><br>Fake SSD 1GB fsync collapse: <strong>−15</strong><br>Bad Sector / SMART FAIL: <strong>−80 (FAIL)</strong></td></tr>
-        <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>15%</td><td>Speed / channel issue: <strong>−10 to −15</strong><br>Bit Error ≥1: <strong>−80 (FAIL)</strong></td></tr>
-        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>15%</td><td>GPU 85–88°C + stable (drop &lt;5%): <strong>−5 (PASS)</strong><br>GPU 85–88°C + throttle (≥5%) or 89–91°C: <strong>−15</strong><br>Repeated stutter ≥3× / FPS drop: <strong>−10 to −20</strong><br>≥92°C dGPU / ≥98°C iGPU Auto-Stop: <strong>−60 (FAIL)</strong><br>Compute / VRAM / TDR / Artifacts: <strong>−60 to −80 (FAIL)</strong></td></tr>
-        <tr><td><strong>Battery &amp; Power</strong></td><td>15%</td><td>Wear % deduction (&lt;85% health)<br>AC Drain under stress (≥2% / ≥5W): <strong>−15</strong></td></tr>
+        <tr>
+          <td><strong>CPU (Tasks 1–2)</strong></td>
+          <td>18%</td>
+          <td class="p-rules">
+            <div class="p-rule"><span class="pr-cond">Scaling &lt;65%</span><span class="p-pill warn">−20</span></div>
+            <div class="p-rule"><span class="pr-cond">Sustained 85–94°C</span><span class="p-pill warn">−10</span></div>
+            <div class="p-rule"><span class="pr-cond">Sustained 95–97°C</span><span class="p-pill warn">−25</span></div>
+            <div class="p-rule"><span class="pr-cond">≥98°C Auto-Stop</span><span class="p-pill bad">−60 (FAIL)</span></div>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Storage (Tasks 1–3)</strong></td>
+          <td>17%</td>
+          <td class="p-rules">
+            <div class="p-rule"><span class="pr-cond">SSD wear ≥70%</span><span class="p-pill warn">−15</span></div>
+            <div class="p-rule"><span class="pr-cond">SSD wear ≥90%</span><span class="p-pill warn">−30</span></div>
+            <div class="p-rule"><span class="pr-cond">Fake SSD 1GB fsync collapse</span><span class="p-pill warn">−15</span></div>
+            <div class="p-rule"><span class="pr-cond">Bad Sector / SMART FAIL</span><span class="p-pill bad">−80 (FAIL)</span></div>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>RAM (Tasks 1–2)</strong></td>
+          <td>15%</td>
+          <td class="p-rules">
+            <div class="p-rule"><span class="pr-cond">Speed / channel issue</span><span class="p-pill warn">−10 to −15</span></div>
+            <div class="p-rule"><span class="pr-cond">Bit Error ≥1</span><span class="p-pill bad">−80 (FAIL)</span></div>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>GPU (Tasks 1–7)</strong></td>
+          <td>15%</td>
+          <td class="p-rules">
+            <div class="p-rule"><span class="pr-cond">GPU 85–88°C + stable (drop &lt;5%)</span><span class="p-pill good">−5 (PASS)</span></div>
+            <div class="p-rule"><span class="pr-cond">GPU 85–88°C + throttle (≥5%) or 89–91°C</span><span class="p-pill warn">−15</span></div>
+            <div class="p-rule"><span class="pr-cond">Repeated stutter ≥3× / FPS drop</span><span class="p-pill warn">−10 to −20</span></div>
+            <div class="p-rule"><span class="pr-cond">≥92°C dGPU / ≥98°C iGPU Auto-Stop</span><span class="p-pill bad">−60 (FAIL)</span></div>
+            <div class="p-rule"><span class="pr-cond">Compute / VRAM / TDR / Artifacts</span><span class="p-pill bad">−60 to −80 (FAIL)</span></div>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Battery &amp; Power</strong></td>
+          <td>15%</td>
+          <td class="p-rules">
+            <div class="p-rule"><span class="pr-cond">Health &lt;85%</span><span class="p-pill muted">Wear % deduction</span></div>
+            <div class="p-rule"><span class="pr-cond">AC Drain under stress (≥2% / ≥5W)</span><span class="p-pill warn">−15</span></div>
+          </td>
+        </tr>
       </tbody>
     </table>
     <div style="margin-top:8px;padding:7px 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;font-size:10.5px;color:#991b1b;line-height:1.4;">
