@@ -111,8 +111,8 @@ function renderScore(score) {
     gpu: {
       title: '🎮 GPU & Graphics (15% Weight · Start at 100)',
       lines: [
-        'dGPU 85–88°C + stable (drop <5%) (−5 PASS)',
-        'dGPU 85–88°C + throttle (≥5%) or 89–91°C (−15)',
+        'GPU 85–88°C + stable (drop <5%) (−5 PASS)',
+        'GPU 85–88°C + throttle (≥5%) or 89–91°C (−15)',
         'Repeated stutter ≥3× / drop (−10 to −20) • ≥92°C dGPU / ≥98°C iGPU Auto-Stop (−60 FAIL)',
         'Compute/VRAM/TDR/Artifacts (−60 to −80 FAIL • Overall ≤50 • Crash ≤40)'
       ]
@@ -304,14 +304,13 @@ function renderBuyerSuggestions(scan, score) {
       ['Memory Bit Errors (≥ 1 error)', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
     ],
     gpu: [
-      ['Peak Temp: dGPU < 85°C (iGPU/SoC < 90°C)', '−0 (PASS)', 'sc-good', 'Cool & healthy GPU / SoC'],
-      ['dGPU 85–88°C + Stable (drop < 5%)', '−5 (PASS)', 'sc-good', 'Warm but thermally stable — no throttle'],
-      ['dGPU 85–88°C + Throttle (≥ 5%) or 89–91°C', '−15', 'sc-warn', 'Hot GPU / throttling — paste or fan wear'],
-      ['Repeated Stutter (≥ 3×) / Sustained Drop', '−10 to −20', 'sc-warn', 'Frame-time spikes or sustained slowdown'],
-      ['Auto-Stop: ≥ 92°C dGPU / ≥ 98°C iGPU', '−60 (FAIL)', 'sc-bad', 'Overheating — auto-stopped for safety'],
-      ['Compute / VRAM / TDR Reset / Artifacts', '−60 to −80 (FAIL) · Overall ≤ 50', 'sc-bad', 'Walk Away — Hardware GPU / VRAM defect'],
-      ['Code 43 (Dead dGPU) / Software Fallback', '−75 (FAIL) · Overall ≤ 50', 'sc-bad', 'Walk Away — Dead / missing hardware GPU'],
-      ['Hard Freeze / BSOD (GPU Crash)', '−100 (FAIL) · Overall ≤ 40', 'sc-bad', 'Walk Away — Critical GPU failure']
+      ['Task 1 · GPU Compute', '0 mismatches = 100 (PASS) · ≥1 or SW = −60 (FAIL, ≤50)', 'sc-good', 'Deterministic shader math & hardware GPU check'],
+      ['Task 2 · Memory Transfer', 'Completed = 100 (PASS) · API/buffer error = −60 (FAIL)', 'sc-good', 'Observational Host↔GPU transfer (no MB/s cutoff)'],
+      ['Task 3 · VRAM Capacity & Integrity', 'Clean/Deferred OOM = 100 · Partial = −15 · Bit err = −80 (≤50)', 'sc-good', 'Deferred OOM = boundary PASS; ≥1 bit mismatch = FAIL'],
+      ['Task 4 · Graphics Render', '0–2 spikes = 100 · ≥3 spikes = −10 to −20 · Auto-Stop = −60', 'sc-warn', 'Frame pacing smoothness & stutter detection'],
+      ['Task 5 · GPU Sustained Stress', 'GPU 85–88°C stable −5 (PASS) · throttle/89–91°C −15 · Stutter −10 to −20 · Auto-Stop (dGPU ≥92°C / iGPU ≥98°C) −60 · TDR/Artifacts −60 to −80 (≤40/≤50)', 'sc-warn', 'Sustained FPS (<5% drop) & thermal/stability check'],
+      ['Task 6 · Repeated Correctness', '100% clean = 100 (PASS) · ≥1 mismatch / Auto-Stop = −60 (≤50)', 'sc-bad', 'Multi-seed thermal compute integrity (zero tolerance)'],
+      ['Task 7 · CPU + GPU Combined Stress', 'Same as Task 5 + AC Charger Drain (≥2% / ≥5W) = −15 on Battery', 'sc-warn', 'Shared cooling & AC charger capacity under full load']
     ],
     battery: [
       ['Battery Health ≥ 85%', '−0 (PASS)', 'sc-good', 'Strong battery life'],
@@ -1617,7 +1616,7 @@ function buildPdfReportHtml() {
         <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18%</td><td>Scaling &lt;65% <strong>−20</strong> · Sustained 85–94°C <strong>−10</strong> / 95–97°C <strong>−25</strong> · ≥98°C Auto-Stop <strong>−60 (FAIL)</strong></td></tr>
         <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>17%</td><td>SSD wear ≥70% <strong>−15</strong> / ≥90% <strong>−30</strong> · Fake SSD 1GB fsync collapse <strong>−15</strong> · Bad Sector / SMART FAIL <strong>−80 (FAIL)</strong></td></tr>
         <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>15%</td><td>Speed / channel issue <strong>−10 to −15</strong> · Bit Error ≥1 <strong>−80 (FAIL)</strong></td></tr>
-        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>15%</td><td>dGPU 85–88°C + stable (drop &lt;5%) <strong>−5 (PASS)</strong> · dGPU 85–88°C + throttle (≥5%) or 89–91°C <strong>−15</strong> · Repeated stutter ≥3× / drop <strong>−10 to −20</strong> · ≥92°C dGPU / ≥98°C iGPU Auto-Stop <strong>−60 (FAIL)</strong> · Compute / VRAM / TDR / Artifacts <strong>−60 to −80 (FAIL)</strong></td></tr>
+        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>15%</td><td>GPU 85–88°C + stable (drop &lt;5%) <strong>−5 (PASS)</strong> · GPU 85–88°C + throttle (≥5%) or 89–91°C <strong>−15</strong> · Repeated stutter ≥3× / drop <strong>−10 to −20</strong> · ≥92°C dGPU / ≥98°C iGPU Auto-Stop <strong>−60 (FAIL)</strong> · Compute / VRAM / TDR / Artifacts <strong>−60 to −80 (FAIL)</strong></td></tr>
         <tr><td><strong>Battery &amp; Power</strong></td><td>15%</td><td>Wear % deduction · AC Drain under stress <strong>−15</strong></td></tr>
       </tbody>
     </table>
