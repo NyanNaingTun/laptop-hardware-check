@@ -231,7 +231,7 @@
                     </div>
                     <div class="task-cap">Deterministic shader math verified against CPU reference via pixel readback (reports GFLOP/s estimate + exact validation).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnIgpuTaskA" class="btn btn-secondary" data-slot="igpu" data-task="A">🧮 Run Task A · Compute</button>
+                      <button type="button" id="btnIgpuTaskA" class="btn btn-secondary" data-slot="igpu" data-task="A">🧮 Run Compute</button>
                     </div>
                     <div id="igpuTaskAProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskAProgBar" class="mic-bar"></div></div>
                     <div id="igpuTaskAResult" class="bench-out"></div>
@@ -245,7 +245,7 @@
                     </div>
                     <div class="task-cap">Measures Host→Device upload &amp; Device→Host readback across 4/16/64 MB buffers (transfer bandwidth, NOT internal VRAM bandwidth).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnIgpuTaskB" class="btn btn-secondary" data-slot="igpu" data-task="B">⇄ Run Task B · Transfer</button>
+                      <button type="button" id="btnIgpuTaskB" class="btn btn-secondary" data-slot="igpu" data-task="B">⇄ Run Transfer</button>
                     </div>
                     <div id="igpuTaskBProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskBProgBar" class="mic-bar"></div></div>
                     <div id="igpuTaskBResult" class="bench-out"></div>
@@ -259,7 +259,7 @@
                     </div>
                     <div class="task-cap">Separate Allocate &amp; Verify phases with non-compressible patterns. Deferred OOM = capacity boundary (PASS); bit mismatch = FAIL.</div>
                     <div class="row-gap">
-                      <button type="button" id="btnIgpuVramCheck" class="btn btn-secondary" data-slot="igpu" data-task="C">🧩 Run Task C · VRAM</button>
+                      <button type="button" id="btnIgpuVramCheck" class="btn btn-secondary" data-slot="igpu" data-task="C">🧩 Run VRAM Check</button>
                     </div>
                     <div id="igpuTask2Result" class="bench-out"></div>
                   </div>
@@ -272,7 +272,7 @@
                     </div>
                     <div class="task-cap">Fixed 1280×720 offscreen scene + fence/timer timing (3s warm-up excluded) → median FPS, 1% low, p95/p99 frame-time stats.</div>
                     <div class="row-gap">
-                      <button type="button" id="btnIgpuTaskD" class="btn btn-secondary" data-slot="igpu" data-task="D">🎬 Run Task D · Render</button>
+                      <button type="button" id="btnIgpuTaskD" class="btn btn-secondary" data-slot="igpu" data-task="D">🎬 Run Render</button>
                     </div>
                     <div id="igpuTaskDProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskDProgBar" class="mic-bar"></div></div>
                     <div id="igpuTaskDResult" class="bench-out"></div>
@@ -291,7 +291,7 @@
                         <button type="button" class="gpu-pill" data-dur="900">15m</button>
                         <button type="button" class="gpu-pill" data-dur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnIgpuBench" class="btn btn-primary" data-slot="igpu">🔥 Start Task E · GPU Stress</button>
+                      <button type="button" id="btnIgpuBench" class="btn btn-primary" data-slot="igpu">🔥 Start GPU Stress</button>
                       <button type="button" id="btnIgpuFlagArtifacts" class="btn btn-secondary" data-slot="igpu" title="Click if you see flickering, colored blocks, or lines on screen">⚠ Screen Glitches / Lines</button>
                     </div>
                     <div id="igpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuProgBar" class="mic-bar"></div></div>
@@ -308,7 +308,7 @@
                     </div>
                     <div class="task-cap">Repeats Task A deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnIgpuTaskF" class="btn btn-secondary" data-slot="igpu" data-task="F">🔁 Run Task F · Correctness</button>
+                      <button type="button" id="btnIgpuTaskF" class="btn btn-secondary" data-slot="igpu" data-task="F">🔁 Run Correctness</button>
                     </div>
                     <div id="igpuTaskFProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTaskFProgBar" class="mic-bar"></div></div>
                     <div id="igpuTaskFResult" class="bench-out"></div>
@@ -327,7 +327,7 @@
                         <button type="button" class="gpu-pill" data-cdur="900">15m</button>
                         <button type="button" class="gpu-pill" data-cdur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnIgpuCombinedStress" class="btn btn-secondary" data-slot="igpu">⚡ Start Task G · Combined Stress</button>
+                      <button type="button" id="btnIgpuCombinedStress" class="btn btn-secondary" data-slot="igpu">⚡ Start Combined Stress</button>
                     </div>
                     <div id="igpuTask3ProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="igpuTask3ProgBar" class="mic-bar"></div></div>
                     <div id="igpuTask3Breakdown" class="gpu-breakdown-strip hidden"></div>
@@ -357,7 +357,7 @@
                     </div>
                     <div class="task-cap">Deterministic shader math verified against CPU reference via pixel readback (reports GFLOP/s estimate + exact validation).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnDgpuTaskA" class="btn btn-secondary" data-slot="dgpu" data-task="A">🧮 Run Task A · Compute</button>
+                      <button type="button" id="btnDgpuTaskA" class="btn btn-secondary" data-slot="dgpu" data-task="A">🧮 Run Compute</button>
                     </div>
                     <div id="dgpuTaskAProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskAProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTaskAResult" class="bench-out"></div>
@@ -371,7 +371,7 @@
                     </div>
                     <div class="task-cap">Measures Host→Device upload &amp; Device→Host readback across 4/16/64 MB buffers (transfer bandwidth, NOT internal VRAM bandwidth).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnDgpuTaskB" class="btn btn-secondary" data-slot="dgpu" data-task="B">⇄ Run Task B · Transfer</button>
+                      <button type="button" id="btnDgpuTaskB" class="btn btn-secondary" data-slot="dgpu" data-task="B">⇄ Run Transfer</button>
                     </div>
                     <div id="dgpuTaskBProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskBProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTaskBResult" class="bench-out"></div>
@@ -385,7 +385,7 @@
                     </div>
                     <div class="task-cap">Separate Allocate &amp; Verify phases with non-compressible patterns. Deferred OOM = capacity boundary (PASS); bit mismatch = FAIL.</div>
                     <div class="row-gap">
-                      <button type="button" id="btnDgpuVramCheck" class="btn btn-secondary" data-slot="dgpu" data-task="C">🧩 Run Task C · VRAM</button>
+                      <button type="button" id="btnDgpuVramCheck" class="btn btn-secondary" data-slot="dgpu" data-task="C">🧩 Run VRAM Check</button>
                     </div>
                     <div id="dgpuTask2Result" class="bench-out"></div>
                   </div>
@@ -398,7 +398,7 @@
                     </div>
                     <div class="task-cap">Fixed 1280×720 offscreen scene + fence/timer timing (3s warm-up excluded) → median FPS, 1% low, p95/p99 frame-time stats.</div>
                     <div class="row-gap">
-                      <button type="button" id="btnDgpuTaskD" class="btn btn-secondary" data-slot="dgpu" data-task="D">🎬 Run Task D · Render</button>
+                      <button type="button" id="btnDgpuTaskD" class="btn btn-secondary" data-slot="dgpu" data-task="D">🎬 Run Render</button>
                     </div>
                     <div id="dgpuTaskDProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskDProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTaskDResult" class="bench-out"></div>
@@ -417,7 +417,7 @@
                         <button type="button" class="gpu-pill" data-dur="900">15m</button>
                         <button type="button" class="gpu-pill" data-dur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnDgpuBench" class="btn btn-primary" data-slot="dgpu">🔥 Start Task E · GPU Stress</button>
+                      <button type="button" id="btnDgpuBench" class="btn btn-primary" data-slot="dgpu">🔥 Start GPU Stress</button>
                       <button type="button" id="btnDgpuFlagArtifacts" class="btn btn-secondary" data-slot="dgpu" title="Click if you see flickering, colored blocks, or lines on screen">⚠ Screen Glitches / Lines</button>
                     </div>
                     <div id="dgpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuProgBar" class="mic-bar"></div></div>
@@ -434,7 +434,7 @@
                     </div>
                     <div class="task-cap">Repeats Task A deterministic shader kernel across changing seeds to catch intermittent/thermal compute errors (never averaged out).</div>
                     <div class="row-gap">
-                      <button type="button" id="btnDgpuTaskF" class="btn btn-secondary" data-slot="dgpu" data-task="F">🔁 Run Task F · Correctness</button>
+                      <button type="button" id="btnDgpuTaskF" class="btn btn-secondary" data-slot="dgpu" data-task="F">🔁 Run Correctness</button>
                     </div>
                     <div id="dgpuTaskFProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTaskFProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTaskFResult" class="bench-out"></div>
@@ -453,7 +453,7 @@
                         <button type="button" class="gpu-pill" data-cdur="900">15m</button>
                         <button type="button" class="gpu-pill" data-cdur="1800">30m</button>
                       </div>
-                      <button type="button" id="btnDgpuCombinedStress" class="btn btn-secondary" data-slot="dgpu">⚡ Start Task G · Combined Stress</button>
+                      <button type="button" id="btnDgpuCombinedStress" class="btn btn-secondary" data-slot="dgpu">⚡ Start Combined Stress</button>
                     </div>
                     <div id="dgpuTask3ProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="dgpuTask3ProgBar" class="mic-bar"></div></div>
                     <div id="dgpuTask3Breakdown" class="gpu-breakdown-strip hidden"></div>
