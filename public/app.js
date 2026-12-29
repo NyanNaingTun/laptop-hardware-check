@@ -1012,7 +1012,7 @@ function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
     : 'GPU Task 5 · Built-in iGPU Telemetry';
   const tempTitle = isDiscreteSlot ? 'dGPU Temp (°C)' : 'SoC / CPU Die Temp (°C)';
   const killTemp = isDiscreteSlot ? (GpuLogic.GPU_KILL_TEMP_C || 92) : (GpuLogic.CPU_KILL_TEMP_C || 98);
-  const hasGpuPow = pts.some(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW));
+  const hasGpuPow = isDiscreteSlot && pts.filter(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW)).length >= 2;
   const hasCpuPow = pts.some(p => typeof p.cpuPowerW === 'number' && Number.isFinite(p.cpuPowerW));
   const hasBatPow = pts.some(p => typeof p.batteryDischargeW === 'number' && Number.isFinite(p.batteryDischargeW));
   const panels = [
@@ -1108,7 +1108,7 @@ function getGpuTask3GraphHtml(slotOrTheme = 'dark', themeArg = 'dark', titleOver
     values: pts.map(p => p.cpuLoad), minY: 0, maxY: 100
   });
 
-  const hasGpuPow = pts.some(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW));
+  const hasGpuPow = isDiscreteSlot && pts.filter(p => typeof p.gpuPowerW === 'number' && Number.isFinite(p.gpuPowerW)).length >= 2;
   const hasCpuPow = pts.some(p => typeof p.cpuPowerW === 'number' && Number.isFinite(p.cpuPowerW));
   const hasBatPow = pts.some(p => typeof p.batteryDischargeW === 'number' && Number.isFinite(p.batteryDischargeW));
   if (hasGpuPow || hasCpuPow || hasBatPow) {
@@ -4279,7 +4279,7 @@ function startGpuBenchForSlot(slotKey, mode = 'gpu') {
       gpuClockMhz: null,
       gpuLoad: typeof latestGpuLoad === 'number' ? latestGpuLoad : null,
       cpuLoad: typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : null,
-      gpuPowerW: typeof latestGpuPowerW === 'number' ? latestGpuPowerW : null,
+      gpuPowerW: (gpuActiveIsDgpu && typeof latestGpuPowerW === 'number') ? latestGpuPowerW : null,
       cpuPowerW: typeof latestCpuPowerW === 'number' ? latestCpuPowerW : null,
       batteryDischargeW: typeof latestBatteryDischargeW === 'number' ? latestBatteryDischargeW : null,
       batteryChargeW: typeof latestBatteryChargeW === 'number' ? latestBatteryChargeW : null,
@@ -4318,7 +4318,7 @@ function startGpuBenchForSlot(slotKey, mode = 'gpu') {
         load: typeof latestGpuLoad === 'number' ? latestGpuLoad : null,
         cpuTemp: typeof cpuHeatLatestTemp === 'number' ? cpuHeatLatestTemp : null,
         cpuLoad: typeof cpuHeatLatestLoad === 'number' ? cpuHeatLatestLoad : null,
-        gpuPowerW: typeof latestGpuPowerW === 'number' ? latestGpuPowerW : null,
+        gpuPowerW: (gpuActiveIsDgpu && typeof latestGpuPowerW === 'number') ? latestGpuPowerW : null,
         cpuPowerW: typeof latestCpuPowerW === 'number' ? latestCpuPowerW : null,
         batteryDischargeW: typeof latestBatteryDischargeW === 'number' ? latestBatteryDischargeW : null
       };
