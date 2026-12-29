@@ -72,7 +72,7 @@
             <h2 id="verdictTitle">Analyzing Laptop Health</h2>
             <p id="verdictBurmese" class="muted">Hardware များကို အလိုအလျောက် စစ်ဆေးနေပါသည်...</p>
             <div id="scoreBreakdown" class="breakdown-grid"></div>
-            <div class="score-formula-note">Overall Score = Sum of earned weighted points (Pending/N/A categories auto-normalize remaining weights to 100%).</div>
+            <div class="score-formula-note">Status: <strong>80–100 PASS</strong> · <strong>55–79 WARN</strong> · <strong>0–54 FAIL (Walk Away)</strong> · Core 80% (CPU 18, Storage 17, RAM 15, GPU 15, Battery 15) + Secondary 20% (Interactive 8, Physical 7, Motherboard 5) · N/A auto-normalized.</div>
           </div>
         </div>
 
@@ -132,7 +132,7 @@
                 <button id="btnCpuStress" class="btn btn-primary">⚡ Quick Bench (3s)</button>
               </div>
               <div id="cpuTask1Result" class="bench-out"></div>
-              <div class="task-rules-footer">🟢 Pass: Scaling ≥65% (-0) · 🟡 Warn: Scaling 45–64% (-10) · 🔴 Fail: Missing cores / &lt;45% (-70, Max 20)</div>
+              <div class="task-rules-footer">🟢 Pass: Scaling ≥65% (−0) · 🟡 Warn: Scaling &lt;65% (−20) · 🔴 Fail: Missing cores / Crash (−60 FAIL)</div>
             </div>
 
             <!-- CPU Task 2: Sustained Heat & Slowdown Stress -->
@@ -152,7 +152,7 @@
               <div id="cpuProgWrap" class="mic-bar-wrap" style="margin-top:8px;display:none;"><div id="cpuProgBar" class="mic-bar"></div></div>
               <div id="cpuTask2Result" class="bench-out"></div>
               <div id="cpuTask2Graph" class="svg-graph-wrap hidden"></div>
-              <div class="task-rules-footer">🟢 Pass: &lt;80°C (-0) · 🟡 Warn: 90–94°C (-15, Max 85) / Drop 20–35% (-25, Max 70) · 🔴 Fail: 95–97°C (-30, Max 65) / Kill-Switch ≥98°C (-50, Max 40) / Shutdown (-50, Overall ≤50)</div>
+              <div class="task-rules-footer">🟢 Pass: &lt;85°C (−0) · 🟡 Warn: 85–94°C (−10) / 95–97°C (−25) · 🔴 Fail: ≥98°C Auto-Stop (−60 FAIL) / Thermal Shutdown (Overall ≤50)</div>
             </div>
 
             <div id="cpuLastTested" class="last-tested muted"></div>
@@ -471,26 +471,25 @@
           <summary>ℹ️ CPU (18% Weight) &amp; GPU (15% Weight) Rating Guide (Tasks 1–7 · Post-Run Judging)</summary>
           <div class="two-col" style="margin-top:10px;">
             <table class="guide-table row-guide">
-              <thead><tr><th>CPU Condition (18% Weight)</th><th>Deduction / Max</th><th>Buyer Meaning</th></tr></thead>
+              <thead><tr><th>CPU Condition (18% Weight)</th><th>Deduction</th><th>Buyer Meaning</th></tr></thead>
               <tbody>
-                <tr><td>Sustained &lt; 80°C / 80–89°C</td><td class="sc-good">0 / -5</td><td>Cool / Normal under sustained load</td></tr>
-                <tr><td>Sustained 90–94°C / 95–97°C</td><td class="sc-warn">-15 (Max 85) / -30 (Max 65)</td><td>Warm / Thermal throttling — Negotiate</td></tr>
-                <tr><td>Thermal Kill-Switch ≥ 98°C (2 ticks / ≥102°C inst)</td><td class="sc-bad">-50 (Max 40)</td><td>Overheating — Auto-stopped for safety</td></tr>
-                <tr><td>Clock Drop 10–20% / 20–35%</td><td class="sc-warn">-10 / -25 (Max 70)</td><td>Sustained performance degradation</td></tr>
-                <tr><td>Drop &gt; 35% or Hardware Thermal Shutdown</td><td class="sc-bad">-50 (Max 40) · Overall ≤ 50</td><td>Walk Away — Severe thermal failure</td></tr>
+                <tr><td>Core Scaling ≥ 65% &amp; Sustained &lt; 85°C</td><td class="sc-good">−0 (PASS)</td><td>Cool / Normal under sustained load</td></tr>
+                <tr><td>Multi-Core Scaling &lt; 65%</td><td class="sc-warn">−20</td><td>Power-limit or missing cores</td></tr>
+                <tr><td>Sustained 85–94°C / 95–97°C</td><td class="sc-warn">−10 / −25</td><td>Warm / Thermal throttling — Negotiate</td></tr>
+                <tr><td>Thermal Auto-Stop ≥ 98°C (2 ticks / ≥102°C inst)</td><td class="sc-bad">−60 (FAIL)</td><td>Overheating — Auto-stopped for safety</td></tr>
+                <tr><td>Hardware Thermal Shutdown</td><td class="sc-bad">−60 (FAIL) · Overall ≤ 50</td><td>Walk Away — Severe cooling failure</td></tr>
               </tbody>
             </table>
             <table class="guide-table row-guide">
-              <thead><tr><th>GPU Tasks 1–7 &amp; Result Card Rules (15% Weight)</th><th>Score / Threshold</th><th>Buyer Meaning</th></tr></thead>
+              <thead><tr><th>GPU Tasks 1–7 &amp; Result Card Rules (15% Weight)</th><th>Deduction / Threshold</th><th>Buyer Meaning</th></tr></thead>
               <tbody>
-                <tr><td>Result Card Status Thresholds</td><td class="sc-good">≥80 PASS · 55–79 WARN · &lt;55 FAIL</td><td>Uniform per-task Result Card verdict</td></tr>
-                <tr><td>Correctness / Crash / Context Lost / Bit-Error</td><td class="sc-bad">Score ≤ 40 (FAIL)</td><td>Tasks 1/3/6 mismatch, TDR reset, or artifacts</td></tr>
-                <tr><td>Tasks 1 &amp; 6 (Compute &amp; Repeated Correctness)</td><td class="sc-good">0 mismatches = PASS</td><td>Deterministic shader math vs CPU reference</td></tr>
+                <tr><td>Result Card Status Thresholds</td><td class="sc-good">80–100 PASS · 55–79 WARN · 0–54 FAIL</td><td>Uniform per-task Result Card verdict</td></tr>
+                <tr><td>dGPU 85–88°C + Stable (drop &lt; 5%)</td><td class="sc-good">−5 (PASS)</td><td>Warm but thermally stable — no throttle</td></tr>
+                <tr><td>dGPU 85–88°C + Throttle (≥ 5%) or 89–91°C</td><td class="sc-warn">−15</td><td>Hot GPU / throttling — paste or fan wear</td></tr>
+                <tr><td>Repeated Stutter (≥ 3×) / Sustained Drop</td><td class="sc-warn">−10 to −20</td><td>Frame-time spikes or sustained slowdown</td></tr>
+                <tr><td>Safety-Only Auto-Stop (≥92°C dGPU / ≥98°C iGPU)</td><td class="sc-bad">−60 (FAIL)</td><td>Never throttles mid-run; auto-stops ONLY at dangerous temp</td></tr>
+                <tr><td>Compute / VRAM / TDR Reset / Artifacts</td><td class="sc-bad">−60 to −80 (FAIL) · Overall ≤ 50</td><td>Tasks 1/3/6 mismatch, TDR reset, or artifacts (Crash ≤ 40)</td></tr>
                 <tr><td>Tasks 2 &amp; 3 (Host↔GPU Transfer &amp; VRAM)</td><td class="sc-good">Deferred OOM = boundary (PASS)</td><td>Transfer BW (4/16/64 MB); VRAM bit mismatch = FAIL</td></tr>
-                <tr><td>Task 4 (Graphics Render · 1280×720)</td><td class="sc-good">3s warm-up excluded</td><td>Median FPS, 1% low, p95/p99 frame-time stats</td></tr>
-                <tr><td>Spike Classification (&gt;3× median frame time)</td><td class="sc-warn">Warm-up/isolated = Note · Repeated/thermal = WARN</td><td>Error/TDR/context loss = FAIL (≤40)</td></tr>
-                <tr><td>Tasks 5 &amp; 7 (Sustained &amp; Combined Stress)</td><td class="sc-warn">Full load · 1s telemetry &amp; power</td><td>Judged post-run; checks combined FPS &amp; AC drain</td></tr>
-                <tr><td>Safety-Only Auto-Stop (Kill-Switch)</td><td class="sc-bad">≥92°C dGPU / ≥98°C SoC</td><td>Never throttles mid-run; auto-stops ONLY at dangerous temp</td></tr>
                 <tr><td>Dual-GPU Policy</td><td class="sc-muted">min(iGPU, dGPU) / Cap 80</td><td>Both tested = lower score; dGPU untested = Cap 80</td></tr>
               </tbody>
             </table>
@@ -901,7 +900,11 @@
       </div>
 
       <div class="guide-section">
-        <h4>1. Buyer Decision Scale (8-Category Weighted · Start at 100 Deduction)</h4>
+        <h4>1. Score Status &amp; Overall Buyer Verdicts (Start 100 − Deductions)</h4>
+        <div style="margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.25);font-size:12px;line-height:1.5;">
+          <strong>Score Status:</strong> <span class="sc-good">80–100 → PASS</span> · <span class="sc-warn">55–79 → WARN</span> · <span class="sc-bad">0–54 (&lt; 55) → FAIL (Overall Verdict: Walk Away / Avoid)</span><br/>
+          <strong>8-Category Weights:</strong> Core 80% (CPU 18%, Storage 17%, RAM 15%, GPU 15%, Battery 15%) · Secondary 20% (Interactive 8%, Physical 7%, Motherboard 5%) · N/A auto-normalized.
+        </div>
         <table class="guide-table row-guide">
           <thead><tr><th>Score Range</th><th>Grade</th><th>Buyer Verdict / Decision</th></tr></thead>
           <tbody>
@@ -935,9 +938,9 @@
           <tbody>
             <tr><td>Swollen Battery</td><td class="sc-bad">≤ 35</td><td>Li-Po fire &amp; chassis safety hazard</td></tr>
             <tr><td>BIOS / Computrace / MDM / Activation Lock</td><td class="sc-bad">≤ 40</td><td>Locked laptop — unusable / stolen risk</td></tr>
-            <tr><td>GPU Hard Freeze / BSOD</td><td class="sc-bad">≤ 40</td><td>Severe GPU/power instability</td></tr>
+            <tr><td>GPU Crash (Hard Freeze / BSOD)</td><td class="sc-bad">≤ 40</td><td>Severe GPU/power instability</td></tr>
             <tr><td>Failing SMART / RAM Bit Errors / Liquid Corrosion</td><td class="sc-bad">≤ 45</td><td>Data loss, crashes, or delayed board failure</td></tr>
-            <tr><td>Code 43 (Dead GPU) / Artifacts / VRAM Bit-Error / CPU Thermal Shutdown</td><td class="sc-bad">≤ 50</td><td>Major hardware defect — avoid purchase</td></tr>
+            <tr><td>Dead dGPU / VRAM Fail / Compute Error / Artifacts / CPU Thermal Shutdown</td><td class="sc-bad">≤ 50</td><td>Major hardware defect — avoid purchase</td></tr>
           </tbody>
         </table>
       </div>

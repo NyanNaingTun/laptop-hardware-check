@@ -88,53 +88,47 @@ function renderScore(score) {
     cpu: {
       title: '🧠 CPU & Thermals (18% Weight · Start at 100)',
       lines: [
-        'Sustained <80°C (0) • 80–89°C (-5)',
-        'Sustained 90–94°C (-15, Max 85) • 95–97°C (-30, Max 65)',
-        'Kill-Switch ≥98°C (-50, Max 40) • Clock drop 10–20% (-10) • 20–35% (-25, Max 70)',
-        'Drop >35% or Hardware Thermal Shutdown (-50, Max 40 • Overall ≤50)'
+        'Scaling <65% (−20) • Sustained 85–94°C (−10) • 95–97°C (−25)',
+        '≥98°C Auto-Stop (−60 FAIL) • Thermal Shutdown (Overall ≤50)'
       ]
     },
     storage: {
       title: '💿 Storage & SMART (17% Weight · Start at 100)',
       lines: [
-        'Health 90–100% (0) • 70–89% (-10, Max 90) • 50–69% (-25, Max 75)',
-        'Health 20–49% (-45, Max 50) • <20% (-70, Max 25)',
-        'SLC Cache Collapse >70% (-15) • Media Errors >0 (-35, Max 55)',
-        'SMART FAIL / I/O Errors (-80, Max 15 • Overall ≤45)'
+        'SSD wear ≥70% (−15) • ≥90% (−30)',
+        'Fake SSD 1GB fsync collapse (−15)',
+        'Bad Sector / SMART FAIL (−80 FAIL • Overall ≤45)'
       ]
     },
     ram: {
       title: '💾 RAM / Memory (15% Weight · Start at 100)',
       lines: [
-        '0 Bit Errors & Full Capacity (0) • Single-Channel (-5)',
-        'Unrecognized RAM / Degraded BW (-20, Max 75)',
-        'Memory Bit Errors ≥1 (-75, Max 20 • Overall ≤45)'
+        '0 Bit Errors & Full Capacity (−0 PASS)',
+        'Speed / Single-Channel issue (−10 to −15)',
+        'Bit Error ≥1 (−80 FAIL • Overall ≤45)'
       ]
     },
     gpu: {
       title: '🎮 GPU & Graphics (15% Weight · Start at 100)',
       lines: [
-        'dGPU: <75°C (0) • 85–88°C (-15/85) • 89–91°C (-30/65) • ≥92°C Kill (-50/40)',
-        'SoC/iGPU: <85°C (0) • 90–94°C (-15/85) • 95–97°C (-30/65) • ≥98°C Kill (-50/40)',
-        'Locked-Soak Drop 10–19% (-10) • 20–35% (-25/70) • >35% (-45/45) • Freezes >500ms 2–4× (-15/85) / ≥5× (-45/45)',
-        'Code 22 / Basic Adapter / Partial VRAM (-15/85) • Software Fallback (-75/25)',
-        'Code 43 (-75/25) • Artifacts / VRAM Bit-Error (-70/20) • Overall ≤50 • Dual-GPU: min(i,d) / Cap 80'
+        'dGPU 85–88°C + stable (drop <5%) (−5 PASS)',
+        'dGPU 85–88°C + throttle (≥5%) or 89–91°C (−15)',
+        'Repeated stutter ≥3× / drop (−10 to −20) • ≥92°C dGPU / ≥98°C iGPU Auto-Stop (−60 FAIL)',
+        'Compute/VRAM/TDR/Artifacts (−60 to −80 FAIL • Overall ≤50 • Crash ≤40)'
       ]
     },
     battery: {
       title: '🔋 Battery Health (15% Weight · Start at 100)',
       lines: [
-        '≥85% (0) • 70–84% (-10, Max 90) • 50–69% (-25, Max 75)',
-        '30–49% (-45, Max 50) • <30% (-70, Max 25) • >600 cycles (-5)',
-        'AC Power Drain ≥2% or ≥5W discharge on AC (-15, Max 85)',
-        'Swollen Battery (-95, Max 5 • Overall ≤35) • Desktop N/A'
+        'Wear % deduction (<85%) • AC Drain under stress (−15)',
+        'Swollen Battery (−95 FAIL • Overall ≤35) • Desktop N/A'
       ]
     },
     interactive: {
       title: '🧪 Interactive Tests (8% Weight · Start at 100)',
       lines: [
-        'All Tested PASS (0) • Minor key/mic/cam (-15, Max 85)',
-        'Dead KB/touchpad/audio (-30, Max 65) • Major display (-40, Max 55)',
+        'All Tested PASS (−0) • Minor key/mic/cam (−15)',
+        'Dead KB/touchpad/audio (−30) • Major display (−40)',
         'Untested / N/A excluded (weights auto-normalize)'
       ]
     },
@@ -291,69 +285,59 @@ function renderBuyerSuggestions(scan, score) {
 
   const GUIDE_TABLES = {
     cpu: [
-      ['Core Speed & Scaling ≥ 65% of expected cores', '-0 (Pass)', 'sc-good', 'Healthy multi-core CPU'],
-      ['Multi-Core Scaling 45–64%', '-10', 'sc-warn', 'Mild power-limit or background drag'],
-      ['Sustained Temp < 80°C / 80–89°C', '0 / -5', 'sc-good', 'Normal sustained operating temp'],
-      ['Sustained Temp 90–94°C / 95–97°C', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot / thermal throttling — Negotiate'],
-      ['Thermal Kill-Switch ≥ 98°C (2 ticks / ≥102°C inst)', '-50 (Max 40)', 'sc-bad', 'Overheating — auto-stopped for safety'],
-      ['Clock Drop 10–20% / 20–35%', '-10 / -25 (Max 70)', 'sc-warn', 'Sustained slowdown under load'],
-      ['Drop > 35% or Hardware Thermal Shutdown', '-50 (Max 40) · Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure'],
-      ['Missing Cores / Scaling < 45% / Crash', '-70 (Max 20)', 'sc-bad', 'Faulty CPU or severe power defect']
+      ['Core Speed & Scaling ≥ 65% of expected cores', '−0 (PASS)', 'sc-good', 'Healthy multi-core CPU'],
+      ['Multi-Core Scaling < 65%', '−20', 'sc-warn', 'Power-limit, missing cores, or background drag'],
+      ['Sustained Temp < 85°C', '−0 (PASS)', 'sc-good', 'Normal sustained operating temp'],
+      ['Sustained Temp 85–94°C / 95–97°C', '−10 / −25', 'sc-warn', 'Warm / thermal throttling — Negotiate'],
+      ['Thermal Auto-Stop ≥ 98°C (2 ticks / ≥102°C inst)', '−60 (FAIL)', 'sc-bad', 'Overheating — auto-stopped for safety'],
+      ['Hardware Thermal Shutdown', '−60 (FAIL) · Overall ≤ 50', 'sc-bad', 'Walk Away — Severe cooling failure']
     ],
     storage: [
-      ['Drive Health 90–100% & Normal Temp', '-0 (Pass)', 'sc-good', 'Healthy SSD / HDD'],
-      ['Drive Health 70–89% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to moderate wear'],
-      ['Drive Health 20–49% / < 20%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Heavy wear — replace drive soon'],
-      ['Quick Speed Sluggish / < 50% Class Floor', '-15 (Max 85) / -35 (Max 60)', 'sc-warn', 'Degraded read/write speed'],
-      ['Fake SSD / SLC Cache Collapse (>70% drop)', '-15', 'sc-warn', 'Severe sustained write collapse'],
-      ['Media / Uncorrectable Errors (1–10)', '-35 (Max 55)', 'sc-bad', 'Bad sectors / NVMe media errors'],
-      ['SMART FAIL / I/O Error / >10 Bad Sectors', '-80 (Max 15) · Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
+      ['Drive Health Healthy & Normal Speed', '−0 (PASS)', 'sc-good', 'Healthy SSD / HDD'],
+      ['SSD Wear ≥ 70% / ≥ 90%', '−15 / −30', 'sc-warn', 'Moderate to heavy wear — Negotiate / replace soon'],
+      ['Fake SSD / 1GB fsync Cache Collapse (>70% drop)', '−15', 'sc-warn', 'Severe sustained write collapse'],
+      ['Bad Sector / SMART FAIL / I/O Error', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Failing storage']
     ],
     ram: [
-      ['0 Bit Errors & Full Usable Capacity', '-0 (Pass)', 'sc-good', 'Healthy RAM (any GB)'],
-      ['Single-Channel Mismatch (1 of 2+ slots)', '-5', 'sc-warn', 'Minor bandwidth loss'],
-      ['Degraded Bandwidth / Unrecognized RAM', '-20 (Max 75)', 'sc-warn', 'Slow or missing RAM stick'],
-      ['Memory Bit Errors (≥ 1 error)', '-75 (Max 20) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
+      ['0 Bit Errors & Full Usable Capacity', '−0 (PASS)', 'sc-good', 'Healthy RAM (any GB)'],
+      ['Speed / Single-Channel / Unrecognized RAM', '−10 to −15', 'sc-warn', 'Minor bandwidth or slot issue'],
+      ['Memory Bit Errors (≥ 1 error)', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Faulty unstable RAM']
     ],
     gpu: [
-      ['Peak Temp: dGPU <75°C / 75–84°C (SoC <85°C / 85–89°C)', '0 / -5', 'sc-good', 'Cool & healthy GPU / SoC'],
-      ['Peak Temp: dGPU 85–88°C / 89–91°C (SoC 90–94°C / 95–97°C)', '-15 (Max 85) / -30 (Max 65)', 'sc-warn', 'Hot GPU / SoC — paste/fan wear'],
-      ['Kill-Switch: ≥92°C dGPU / ≥98°C SoC (≥95°C/102°C inst)', '-50 (Max 40)', 'sc-bad', 'Overheating — auto-stopped'],
-      ['Locked-Soak Throughput Drop 10–19% / 20–35% / >35%', '-10 / -25 (Max 70) / -45 (Max 45)', 'sc-warn', 'Sustained throttling vs initial locked soak'],
-      ['Decoupled Freezes (>500ms): 2–4× / ≥5×', '-15 (Max 85) / -45 (Max 45)', 'sc-warn', 'Frame freeze / near-TDR stutters'],
-      ['WebGL Context Lost / TDR Reset', '-50 (Max 35)', 'sc-bad', 'Driver or GPU instability'],
-      ['Partial VRAM (<64MB) / Code 22 / Basic Display Adapter', '-15 (Max 85)', 'sc-warn', 'Partial buffer, disabled GPU, or missing driver'],
-      ['Software Rasterizer Fallback (SwiftShader / Basic Render)', '-75 (Max 25)', 'sc-bad', 'No hardware GPU acceleration'],
-      ['Code 43 (Dead GPU)', '-75 (Max 25) · Overall ≤ 50', 'sc-bad', 'Walk Away — Dead / failing GPU'],
-      ['Screen Glitches / VRAM Bit-Error', '-70 (Max 20) · Overall ≤ 50', 'sc-bad', 'Walk Away — Hardware GPU / VRAM defect'],
-      ['Hard Freeze / BSOD', '-100 (Max 0) · Overall ≤ 40', 'sc-bad', 'Walk Away — Critical GPU failure']
+      ['Peak Temp: dGPU < 85°C (iGPU/SoC < 90°C)', '−0 (PASS)', 'sc-good', 'Cool & healthy GPU / SoC'],
+      ['dGPU 85–88°C + Stable (drop < 5%)', '−5 (PASS)', 'sc-good', 'Warm but thermally stable — no throttle'],
+      ['dGPU 85–88°C + Throttle (≥ 5%) or 89–91°C', '−15', 'sc-warn', 'Hot GPU / throttling — paste or fan wear'],
+      ['Repeated Stutter (≥ 3×) / Sustained Drop', '−10 to −20', 'sc-warn', 'Frame-time spikes or sustained slowdown'],
+      ['Auto-Stop: ≥ 92°C dGPU / ≥ 98°C iGPU', '−60 (FAIL)', 'sc-bad', 'Overheating — auto-stopped for safety'],
+      ['Compute / VRAM / TDR Reset / Artifacts', '−60 to −80 (FAIL) · Overall ≤ 50', 'sc-bad', 'Walk Away — Hardware GPU / VRAM defect'],
+      ['Code 43 (Dead dGPU) / Software Fallback', '−75 (FAIL) · Overall ≤ 50', 'sc-bad', 'Walk Away — Dead / missing hardware GPU'],
+      ['Hard Freeze / BSOD (GPU Crash)', '−100 (FAIL) · Overall ≤ 40', 'sc-bad', 'Walk Away — Critical GPU failure']
     ],
     battery: [
-      ['Battery Health ≥ 85%', '-0 (Pass)', 'sc-good', 'Strong battery life'],
-      ['Battery Health 70–84% / 50–69%', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to noticeable aging'],
-      ['Battery Health 30–49% / < 30%', '-45 (Max 50) / -70 (Max 25)', 'sc-bad', 'Replace battery soon'],
-      ['High Cycles (> 600) / AC Power Drain (≥2% or ≥5W)', '-5 / -15 (Max 85)', 'sc-warn', 'Aging cells / undersized charger'],
-      ['Swollen Battery (Flagged)', '-95 (Max 5) · Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
+      ['Battery Health ≥ 85%', '−0 (PASS)', 'sc-good', 'Strong battery life'],
+      ['Battery Wear % Deduction (< 85%)', 'Wear % deduction', 'sc-warn', 'Normal to heavy aging based on remaining capacity'],
+      ['AC Power Drain Under Stress (≥ 2% or ≥ 5W)', '−15', 'sc-warn', 'Undersized or weak AC charger'],
+      ['Swollen Battery (Flagged)', '−95 (FAIL) · Overall ≤ 35', 'sc-bad', 'Walk Away — Fire/safety hazard']
     ],
     interactive: [
-      ['All Tested Peripherals Pass', '-0 (Pass)', 'sc-good', 'Fully working display, KB & I/O'],
-      ['Minor Key / Mic / Webcam Fault', '-15 (Max 85)', 'sc-warn', 'Minor wear — light negotiate'],
-      ['Dead Keyboard / Touchpad / Audio', '-30 (Max 65)', 'sc-warn', 'Noticeable defect — negotiate'],
-      ['Major Display Defect (Lines / Flicker)', '-40 (Max 55)', 'sc-bad', 'Expensive panel defect']
+      ['All Tested Peripherals Pass', '−0 (PASS)', 'sc-good', 'Fully working display, KB & I/O'],
+      ['Minor Key / Mic / Webcam Fault', '−15', 'sc-warn', 'Minor wear — light negotiate'],
+      ['Dead Keyboard / Touchpad / Audio', '−30', 'sc-warn', 'Noticeable defect — negotiate'],
+      ['Major Display Defect (Lines / Flicker)', '−40', 'sc-bad', 'Expensive panel defect']
     ],
     physical: [
-      ['Grade A (Clean / Tight)', '-0 (Pass)', 'sc-good', 'Minimal cosmetic wear'],
-      ['Grade B / Grade C Cosmetic Wear', '-10 (Max 90) / -25 (Max 75)', 'sc-warn', 'Normal to visible wear'],
-      ['Cracked Bezel / Loose Hinge', '-40 (Max 55)', 'sc-warn', 'Structural wear — negotiate'],
-      ['Broken Hinge / Bent Chassis', '-65 (Max 30)', 'sc-bad', 'Major physical damage'],
-      ['Liquid Residue / Corrosion', '-80 (Max 15) · Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
+      ['Grade A (Clean / Tight)', '−0 (PASS)', 'sc-good', 'Minimal cosmetic wear'],
+      ['Grade B / Grade C Cosmetic Wear', '−10 / −25', 'sc-warn', 'Normal to visible wear'],
+      ['Cracked Bezel / Loose Hinge', '−40', 'sc-warn', 'Structural wear — negotiate'],
+      ['Broken Hinge / Bent Chassis', '−65 (FAIL)', 'sc-bad', 'Major physical damage'],
+      ['Liquid Residue / Corrosion', '−80 (FAIL) · Overall ≤ 45', 'sc-bad', 'Walk Away — Delayed board failure']
     ],
     motherboard: [
-      ['Unlocked BIOS/MDM & All Ports OK', '-0 (Pass)', 'sc-good', 'Clean, fully working board'],
-      ['1 Dead USB or Bluetooth-Only Fault', '-15 (Max 85)', 'sc-warn', 'Minor port fault'],
-      ['Multiple Dead USBs / Dead Wi-Fi or LAN', '-35 (Max 60)', 'sc-warn', 'Board I/O defect — negotiate'],
-      ['Charging Port Loose / Intermittent', '-40 (Max 55)', 'sc-warn', 'Power risk — negotiate repair'],
-      ['BIOS / Computrace / MDM / Activation Lock', '-85 (Max 10) · Overall ≤ 40', 'sc-bad', 'Walk Away — Locked laptop']
+      ['Unlocked BIOS/MDM & All Ports OK', '−0 (PASS)', 'sc-good', 'Clean, fully working board'],
+      ['1 Dead USB or Bluetooth-Only Fault', '−15', 'sc-warn', 'Minor port fault'],
+      ['Multiple Dead USBs / Dead Wi-Fi or LAN', '−35', 'sc-warn', 'Board I/O defect — negotiate'],
+      ['Charging Port Loose / Intermittent', '−40', 'sc-warn', 'Power risk — negotiate repair'],
+      ['BIOS / Computrace / MDM / Activation Lock', '−85 (FAIL) · Overall ≤ 40', 'sc-bad', 'Walk Away — Locked laptop']
     ]
   };
 
@@ -1619,21 +1603,27 @@ function buildPdfReportHtml() {
   })()}
 
   <div class="appendix">
-    <h2>Appendix: Per-Task Scoring Rules &amp; Deal-Breaker Thresholds</h2>
+    <h2>Appendix: Scoring Rules &amp; Deal-Breaker Thresholds (Start 100 − Deductions)</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 10px;padding:8px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;line-height:1.45;">
+      <div style="width:100%;"><strong>Score Status:</strong> <span style="color:#059669;font-weight:700;">80–100 → PASS</span> · <span style="color:#d97706;font-weight:700;">55–79 → WARN</span> · <span style="color:#dc2626;font-weight:700;">0–54 (&lt; 55) → FAIL (Overall Verdict: Walk Away / Avoid)</span></div>
+      <div style="width:100%;"><strong>Overall Buyer Verdicts:</strong> 85–100 Strong Buy · 70–84 Buy / Light Negotiate · 55–69 Negotiate Price Down · &lt;55 or Deal-Breaker → Walk Away / Avoid</div>
+      <div style="width:100%;"><strong>8-Category Weights:</strong> Core 80% (CPU 18%, Storage 17%, RAM 15%, GPU 15%, Battery 15%) · Secondary 20% (Interactive 8%, Physical 7%, Motherboard 5%) · N/A auto-normalized.</div>
+    </div>
     <table>
       <thead>
-        <tr><th style="width:24%">Category / Rule</th><th style="width:22%">Weight / Cap</th><th style="width:54%">Scoring Criteria &amp; Thresholds</th></tr>
+        <tr><th style="width:22%">Category</th><th style="width:14%">Weight</th><th style="width:64%">Start-at-100 Deduction Rules</th></tr>
       </thead>
       <tbody>
-        <tr><td><strong>8-Category Weights</strong></td><td>100% Total</td><td>CPU 18% • GPU 17% • Storage 15% • RAM 13% • Battery 13% • Display/Interactive 10% • Security/BIOS 7% • Physical Condition 7%</td></tr>
-        <tr><td><strong>Deal-Breaker Caps</strong></td><td>Overall ≤ 35 / 40 / 45 / 50</td><td><strong>≤35:</strong> BIOS Lock / Critical Hardware Failure • <strong>≤40:</strong> SMART Failed / Bad Sectors / VRAM Corruption • <strong>≤45:</strong> GPU Thermal Kill / Visual Artifacts / Severe Throttling • <strong>≤50:</strong> CPU Thermal Shutdown / Clock Drop &gt;35% / RAM Bit Errors</td></tr>
-        <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18% Weight</td><td>Task 1: Core speed &amp; multi-thread scaling. Task 2: Clock drop 10–20% (-10), 20–35% (-25, max 70), &gt;35% or thermal shutdown (-50, max 40, Overall ≤50).</td></tr>
-        <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>13% Weight</td><td>0 bit errors &amp; stable 5-pass bandwidth = PASS. Bandwidth drop &gt;25% or below DDR floor = WARN (-35). Any bit error = FAIL (-75, Overall ≤50).</td></tr>
-        <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>15% Weight</td><td>SMART status + Task 1 (64MB speed), Task 2 (1GB sustained speed-drop / fake SSD detection), Task 3 (bad sector / surface scan; errors cap Overall ≤40).</td></tr>
-        <tr><td><strong>Battery &amp; Power</strong></td><td>13% Weight</td><td>Health ≥80% PASS, 60–79% WARN, &lt;60% FAIL. Under-load AC battery drain flags weak/undersized charger.</td></tr>
-        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>17% Weight</td><td>Task 1 (Compute), Task 2 (Host↔GPU Transfer), Task 3 (VRAM Capacity &amp; Integrity; mismatch/OOM caps ≤40), Task 4 (Graphics Render), Task 5 (Sustained Stress: drop 10–19% -10, 20–35% -25/70, &gt;35% -45/45; artifacts/kill-temp ≤45), Task 6 (Repeated Correctness), Task 7 (CPU+GPU Combined Stress).</td></tr>
+        <tr><td><strong>CPU (Tasks 1–2)</strong></td><td>18%</td><td>Scaling &lt;65% <strong>−20</strong> · Sustained 85–94°C <strong>−10</strong> / 95–97°C <strong>−25</strong> · ≥98°C Auto-Stop <strong>−60 (FAIL)</strong></td></tr>
+        <tr><td><strong>Storage (Tasks 1–3)</strong></td><td>17%</td><td>SSD wear ≥70% <strong>−15</strong> / ≥90% <strong>−30</strong> · Fake SSD 1GB fsync collapse <strong>−15</strong> · Bad Sector / SMART FAIL <strong>−80 (FAIL)</strong></td></tr>
+        <tr><td><strong>RAM (Tasks 1–2)</strong></td><td>15%</td><td>Speed / channel issue <strong>−10 to −15</strong> · Bit Error ≥1 <strong>−80 (FAIL)</strong></td></tr>
+        <tr><td><strong>GPU (Tasks 1–7)</strong></td><td>15%</td><td>dGPU 85–88°C + stable (drop &lt;5%) <strong>−5 (PASS)</strong> · dGPU 85–88°C + throttle (≥5%) or 89–91°C <strong>−15</strong> · Repeated stutter ≥3× / drop <strong>−10 to −20</strong> · ≥92°C dGPU / ≥98°C iGPU Auto-Stop <strong>−60 (FAIL)</strong> · Compute / VRAM / TDR / Artifacts <strong>−60 to −80 (FAIL)</strong></td></tr>
+        <tr><td><strong>Battery &amp; Power</strong></td><td>15%</td><td>Wear % deduction · AC Drain under stress <strong>−15</strong></td></tr>
       </tbody>
     </table>
+    <div style="margin-top:8px;padding:7px 10px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;font-size:10.5px;color:#991b1b;line-height:1.4;">
+      <strong>Deal-Breaker Safety Caps:</strong> Swollen Battery (≤35), BIOS/MDM Lock or GPU Crash (≤40), Failing SMART / RAM Bit Errors / Liquid Corrosion (≤45), Dead dGPU / VRAM Fail / Compute Error / Artifacts / CPU Thermal Shutdown (≤50) → automatically <strong>Walk Away / Avoid</strong>.
+    </div>
   </div>
 
   <div class="footer">Generated by FlameLion DeskCheck Portable Inspector v3.5.0 • ${dateStr}</div>
