@@ -3097,6 +3097,11 @@ function ensureSlotStatusObj(slotKey) {
         const chunkTextures = [];
         let chunkOk = true;
         for (let j = 0; j < texturesPerChunk; j++) {
+          if (j > 0) {
+            await yieldTick();
+            if (gpuVramAbortRequested) { chunkOk = false; break; }
+            if (contextLost || gl.isContextLost()) { contextLost = true; chunkOk = false; break; }
+          }
           fillVramStagingBuffer(stagingBuf, ch, j, false);
           const tex = gl.createTexture();
           gl.activeTexture(gl.TEXTURE0);
@@ -3189,11 +3194,13 @@ function ensureSlotStatusObj(slotKey) {
           if (gpuVramAbortRequested) break;
           if (contextLost || gl.isContextLost()) { contextLost = true; break; }
           for (const item of chunks[ch]) {
+            await yieldTick();
+            if (gpuVramAbortRequested) break;
             const st = verifyTextureReadback(item, false);
             if (st === 'oom') { hitDeferredOom = true; break; }
             if (contextLost || readbackMismatches > 100) break;
           }
-          if (hitDeferredOom || contextLost || readbackMismatches > 100) break;
+          if (hitDeferredOom || gpuVramAbortRequested || contextLost || readbackMismatches > 100) break;
         }
       }
 
@@ -3214,6 +3221,7 @@ function ensureSlotStatusObj(slotKey) {
           if (gpuVramAbortRequested) break;
           if (contextLost || gl.isContextLost()) { contextLost = true; break; }
           for (const item of chunks[chIdx]) {
+            await yieldTick();
             if (gpuVramAbortRequested) break;
             if (contextLost || gl.isContextLost()) { contextLost = true; break; }
             fillVramStagingBuffer(stagingBuf, item.chunkIdx, item.texIdx, true);

@@ -2435,28 +2435,28 @@ async function runDiskBenchmark() {
   const sizeMB = 64;
   const chunk = Buffer.alloc(1024 * 1024, 0xA5); // 1MB buffer
 
-  let fd = null;
-  let rfd = null;
+  let fh = null;
+  let rfh = null;
   try {
     const t0 = performance.now();
-    fd = fs.openSync(tmpFile, 'w');
+    fh = await fs.promises.open(tmpFile, 'w');
     for (let i = 0; i < sizeMB; i++) {
-      fs.writeSync(fd, chunk);
+      await fh.write(chunk);
     }
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = null;
+    await fh.datasync();
+    await fh.close();
+    fh = null;
     const writeSec = (performance.now() - t0) / 1000;
     const writeMBs = Math.round(sizeMB / Math.max(writeSec, 0.01));
 
     const t1 = performance.now();
     const readBuf = Buffer.alloc(1024 * 1024);
-    rfd = fs.openSync(tmpFile, 'r');
+    rfh = await fs.promises.open(tmpFile, 'r');
     for (let i = 0; i < sizeMB; i++) {
-      fs.readSync(rfd, readBuf, 0, readBuf.length, i * 1024 * 1024);
+      await rfh.read(readBuf, 0, readBuf.length, i * 1024 * 1024);
     }
-    fs.closeSync(rfd);
-    rfd = null;
+    await rfh.close();
+    rfh = null;
     const readSec = (performance.now() - t1) / 1000;
     const readMBs = Math.round(sizeMB / Math.max(readSec, 0.01));
 
@@ -2468,9 +2468,9 @@ async function runDiskBenchmark() {
       rating: readMBs >= 500 ? 'Fast (NVMe/SSD)' : readMBs >= 150 ? 'Good (SATA SSD)' : 'Slow (HDD / Aging Drive)'
     };
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
-    if (rfd !== null) { try { fs.closeSync(rfd); } catch (_) {} }
-    try { fs.unlinkSync(tmpFile); } catch (_) {}
+    if (fh !== null) { try { await fh.close(); } catch (_) {} }
+    if (rfh !== null) { try { await rfh.close(); } catch (_) {} }
+    try { await fs.promises.unlink(tmpFile); } catch (_) {}
   }
 }
 
@@ -2479,15 +2479,24 @@ async function runRamTest() {
   const sizeMB = 128;
   const t0 = performance.now();
   const buf = Buffer.alloc(sizeMB * 1024 * 1024);
+  await new Promise(r => setImmediate(r));
   // Write alternating bit pattern and verify
   buf.fill(0x5A);
+  await new Promise(r => setImmediate(r));
   let errors = 0;
   for (let i = 0; i < buf.length; i += 4096) {
     if (buf[i] !== 0x5A) errors++;
+    if (i > 0 && (i & 0xFFFFFF) === 0) {
+      await new Promise(r => setImmediate(r));
+    }
   }
   buf.fill(0xA5);
+  await new Promise(r => setImmediate(r));
   for (let i = 0; i < buf.length; i += 4096) {
     if (buf[i] !== 0xA5) errors++;
+    if (i > 0 && (i & 0xFFFFFF) === 0) {
+      await new Promise(r => setImmediate(r));
+    }
   }
   const elapsedMs = Math.round(performance.now() - t0);
   const bandwidthMBs = Math.round((sizeMB * 4) / Math.max(elapsedMs / 1000, 0.001));
@@ -2503,18 +2512,6 @@ async function runRamTest() {
 
 // Single-Core (1s) + Multi-Core (2s worker_threads) CPU Compute Benchmark
 async function runCpuStress() {
-  // 1. Single-Core (1s)
-  const scStart = performance.now();
-  let scOps = 0;
-  while (performance.now() - scStart < 1000) {
-    Math.sqrt(Math.random() * 9999999);
-    scOps++;
-  }
-  const scSec = Math.max((performance.now() - scStart) / 1000, 0.01);
-  const singleCoreKOps = Math.round(scOps / scSec / 1000);
-
-  // 2. Multi-Core (2s using worker_threads — unbounded logical cores per Golden Rule)
-  const threadsUsed = Math.max(1, os.cpus().length || 1);
   const workerCode = `
     const { parentPort, workerData } = require('worker_threads');
     const t0 = performance.now();
@@ -2526,6 +2523,34 @@ async function runCpuStress() {
     parentPort.postMessage(ops);
   `;
 
+  // 1. Single-Core (1s in a dedicated worker_threads Worker so Express main thread never blocks)
+  const scStart = performance.now();
+  let scOps = 0;
+  let scWorker = null;
+  try {
+    scOps = await new Promise((resolve) => {
+      scWorker = new Worker(workerCode, { eval: true, workerData: { durationMs: 1000 } });
+      let settled = false;
+      const done = (val) => {
+        if (!settled) {
+          settled = true;
+          resolve(val);
+        }
+      };
+      scWorker.on('message', (ops) => done(Number(ops) || 0));
+      scWorker.on('error', () => done(0));
+      scWorker.on('exit', () => done(0));
+    });
+  } finally {
+    if (scWorker) {
+      await scWorker.terminate().catch(() => {});
+    }
+  }
+  const scSec = Math.max((performance.now() - scStart) / 1000, 0.01);
+  const singleCoreKOps = Math.round(scOps / scSec / 1000);
+
+  // 2. Multi-Core (2s using worker_threads — unbounded logical cores per Golden Rule)
+  const threadsUsed = Math.max(1, os.cpus().length || 1);
   const workers = [];
   const mcStart = performance.now();
   let totalMcOps = 0;
@@ -2580,16 +2605,16 @@ async function runQuickSurfaceSample(sizeMB = 32) {
   const blockSize = 1024 * 1024; // 1MB
   const writeBuf = Buffer.alloc(blockSize, 0x5C);
 
-  let fd = null;
-  let rfd = null;
+  let fh = null;
+  let rfh = null;
   try {
-    fd = fs.openSync(tmpFile, 'w');
+    fh = await fs.promises.open(tmpFile, 'w');
     for (let i = 0; i < totalBlocks; i++) {
-      fs.writeSync(fd, writeBuf);
+      await fh.write(writeBuf);
     }
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = null;
+    await fh.datasync();
+    await fh.close();
+    fh = null;
 
     // Shuffle block indices for random-access read sample
     const indices = Array.from({ length: totalBlocks }, (_, i) => i);
@@ -2599,7 +2624,7 @@ async function runQuickSurfaceSample(sizeMB = 32) {
     }
 
     const readBuf = Buffer.alloc(blockSize);
-    rfd = fs.openSync(tmpFile, 'r');
+    rfh = await fs.promises.open(tmpFile, 'r');
     let ioErrors = 0;
     let maxLatencyMs = 0;
     let totalLatencyMs = 0;
@@ -2607,7 +2632,7 @@ async function runQuickSurfaceSample(sizeMB = 32) {
     for (const idx of indices) {
       const t0 = performance.now();
       try {
-        const bytesRead = fs.readSync(rfd, readBuf, 0, blockSize, idx * blockSize);
+        const { bytesRead } = await rfh.read(readBuf, 0, blockSize, idx * blockSize);
         if (bytesRead !== blockSize || readBuf[0] !== 0x5C || readBuf[blockSize - 1] !== 0x5C) {
           ioErrors++;
         }
@@ -2619,8 +2644,8 @@ async function runQuickSurfaceSample(sizeMB = 32) {
       totalLatencyMs += lat;
     }
 
-    fs.closeSync(rfd);
-    rfd = null;
+    await rfh.close();
+    rfh = null;
 
     const avgLatencyMs = Number((totalLatencyMs / totalBlocks).toFixed(2));
     const maxLatRounded = Number(maxLatencyMs.toFixed(2));
@@ -2642,9 +2667,9 @@ async function runQuickSurfaceSample(sizeMB = 32) {
       label
     };
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
-    if (rfd !== null) { try { fs.closeSync(rfd); } catch (_) {} }
-    try { fs.unlinkSync(tmpFile); } catch (_) {}
+    if (fh !== null) { try { await fh.close(); } catch (_) {} }
+    if (rfh !== null) { try { await rfh.close(); } catch (_) {} }
+    try { await fs.promises.unlink(tmpFile); } catch (_) {}
   }
 }
 
@@ -2656,6 +2681,7 @@ async function runDeepRamStress(mode = 'shop') {
   const targetMB = Math.max(128, Math.min(Math.floor(freeMB * ratio), maxSafeMB));
   const patterns = [0x00, 0xFF, 0x55, 0xAA, 0x3C];
   const buf = Buffer.alloc(targetMB * 1024 * 1024);
+  await new Promise(r => setImmediate(r));
 
   let totalErrors = 0;
   const passBandwidths = [];
@@ -2664,8 +2690,12 @@ async function runDeepRamStress(mode = 'shop') {
   for (const pat of patterns) {
     const t0 = performance.now();
     buf.fill(pat);
+    await new Promise(r => setImmediate(r));
     for (let i = 0; i < buf.length; i += 64) {
       if (buf[i] !== pat) totalErrors++;
+      if (i > 0 && (i & 0xFFFFFF) === 0) {
+        await new Promise(r => setImmediate(r));
+      }
     }
     const sec = Math.max((performance.now() - t0) / 1000, 0.001);
     passBandwidths.push(Math.round((targetMB * 2) / sec));
@@ -2705,8 +2735,8 @@ async function runSustainedWriteTest() {
   const tmpDir = os.tmpdir();
   let totalMB = 1024;
   try {
-    if (typeof fs.statfsSync === 'function') {
-      const st = fs.statfsSync(tmpDir);
+    if (typeof fs.promises.statfs === 'function') {
+      const st = await fs.promises.statfs(tmpDir);
       const freeBytes = Number(st.bavail) * Number(st.bsize);
       const freeGB = freeBytes / (1024 * 1024 * 1024);
       if (Number.isFinite(freeGB) && freeGB < 2) {
@@ -2719,15 +2749,15 @@ async function runSustainedWriteTest() {
   const chunks = Math.max(2, Math.floor(totalMB / chunkMB));
   const tmpFile = path.join(tmpDir, `laptopcheck_sustained_${Date.now()}.bin`);
   const buf = Buffer.alloc(chunkMB * 1024 * 1024, 0xA5);
-  let fd = null;
+  let fh = null;
 
   try {
-    fd = fs.openSync(tmpFile, 'w');
+    fh = await fs.promises.open(tmpFile, 'w');
     const chunkSpeeds = [];
     for (let i = 0; i < chunks; i++) {
       const t0 = performance.now();
-      fs.writeSync(fd, buf, 0, buf.length, i * buf.length);
-      fs.fsyncSync(fd);
+      await fh.write(buf, 0, buf.length, i * buf.length);
+      await fh.datasync();
       const sec = Math.max((performance.now() - t0) / 1000, 0.001);
       chunkSpeeds.push(Math.round(chunkMB / sec));
     }
@@ -2754,8 +2784,8 @@ async function runSustainedWriteTest() {
         : `Sustained OK (${firstChunkMBs} → ${lastChunkMBs} MB/s, -${dropPct}%)`
     };
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
-    try { fs.unlinkSync(tmpFile); } catch (_) {}
+    if (fh !== null) { try { await fh.close(); } catch (_) {} }
+    try { await fs.promises.unlink(tmpFile); } catch (err) { if (err && err.code !== 'ENOENT') {} }
   }
 }
 

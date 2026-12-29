@@ -135,7 +135,21 @@
   // ---------------------------------------------------------------------------
 
   function yieldToUi() {
-    return new Promise(resolve => setTimeout(resolve, 0));
+    return new Promise(resolve => {
+      if (typeof requestAnimationFrame === 'function' && (typeof document === 'undefined' || !document.hidden)) {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(fallbackTimer);
+          resolve();
+        };
+        const fallbackTimer = setTimeout(done, 32);
+        requestAnimationFrame(done);
+      } else {
+        setTimeout(resolve, 4);
+      }
+    });
   }
 
   function nowMs() {

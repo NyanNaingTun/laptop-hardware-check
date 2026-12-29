@@ -230,19 +230,19 @@ function startServer(port = process.env.PORT || 3456, options = {}) {
     }
   });
 
-  app.post('/api/session', (req, res) => {
+  app.post('/api/session', async (req, res) => {
     let tmpFile = null;
     try {
       const payload = req.body && typeof req.body === 'object' ? req.body : {};
-      fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+      await fs.promises.mkdir(path.dirname(sessionFile), { recursive: true });
       tmpFile = `${sessionFile}.${process.pid}.${Date.now()}.${++sessionWriteSeq}.tmp`;
-      fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf8');
+      await fs.promises.writeFile(tmpFile, JSON.stringify(payload), 'utf8');
 
       let renamed = false;
       let lastErr = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          fs.renameSync(tmpFile, sessionFile);
+          await fs.promises.rename(tmpFile, sessionFile);
           renamed = true;
           break;
         } catch (err) {
@@ -250,16 +250,14 @@ function startServer(port = process.env.PORT || 3456, options = {}) {
           if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
             break;
           }
-          const waitUntil = Date.now() + 15 * (attempt + 1);
-          while (Date.now() < waitUntil) {
-            // Brief backoff for Windows Defender / AV file handle release
-          }
+          // Brief non-blocking backoff for Windows Defender / AV file handle release
+          await new Promise(r => setTimeout(r, 15 * (attempt + 1)));
         }
       }
 
       if (!renamed) {
         try {
-          fs.copyFileSync(tmpFile, sessionFile);
+          await fs.promises.copyFile(tmpFile, sessionFile);
         } catch (copyErr) {
           throw lastErr || copyErr;
         }
@@ -271,9 +269,7 @@ function startServer(port = process.env.PORT || 3456, options = {}) {
     } finally {
       if (tmpFile) {
         try {
-          if (fs.existsSync(tmpFile)) {
-            fs.unlinkSync(tmpFile);
-          }
+          await fs.promises.unlink(tmpFile);
         } catch (_) {}
       }
     }
