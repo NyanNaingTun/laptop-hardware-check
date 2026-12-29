@@ -14,7 +14,7 @@
    - **Unbiased Health-Based Scoring:** Spec-relative buyer scoring (healthy Intel UHD and RTX 5090 both score 95–100) focused on real degradation.
 5. **`@design` (Architect & UI/UX):** Designs UI/UX (`.task-card` system, Unified Result Cards, Dual-GPU Split Panels, Tabbed Rating Guide, Overview Weighted Points), `GPU_SYSTEM_DESIGN.md`, and visual polish.
 6. **`@code` (Developer — reports to `@sse`):** Implements backend (`server/index.js`, `server/hardware.js`, `server/cpu-stress-worker.js`), shared logic (`public/gpu-logic.js`), frontend (`public/gpu-tasks.js`, `public/app.js`, `public/index.html`, `public/styles.css`), Electron packaging, and bug fixes under `@sse`'s direction.
-7. **`@reviewer` (Reviewer & QA):** Audits code for memory leaks, XSS, and edge cases, runs `npm test` (`tests/scoring.test.js`) across diverse hardware/performance scenarios, and verifies fixes.
+7. **`@reviewer` (Reviewer & QA/Test Engineer):** Owns **unit testing, integration testing, edge-case/regression verification** (`npm test` / `tests/scoring.test.js`), and code audits for memory leaks, XSS, and runtime bugs across diverse hardware scenarios before shipping.
 8. **`@auto` (DevOps & Automation):** Handles dependencies, Electron anti-throttling/packaging, GitHub Actions builds (`.github/workflows/build-portable.yml`), and Windows Portable `.exe` packaging.
 
 ## Golden Rule — 100% Dynamic, Zero Hardcoded Spec Limits
