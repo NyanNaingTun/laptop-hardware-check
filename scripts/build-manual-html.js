@@ -718,7 +718,7 @@ function buildBookletHtml() {
           <div class="card-title">CPU Task 1 · Core Speed &amp; Scaling</div>
           <ul class="clean-list">
             <li><strong>ဘာကို စစ်တာလဲ:</strong> CPU Core အားလုံး အပြည့်အဝ အလုပ်လုပ်/မလုပ်၊ Power Limit ကျနေလား သို့မဟုတ် စက်နှေးနေလား စစ်ပါတယ်။</li>
-            <li><strong>နှိပ်ရမယ့် ခလုတ်:</strong> <span class="btn-chip">Run CPU Speed Check</span> (သို့ <span class="btn-chip">Core Speed Check</span>)</li>
+            <li><strong>နှိပ်ရမယ့် ခလုတ်:</strong> <span class="btn-chip">⚡ Quick Bench (3s)</span></li>
             <li><strong>ကောင်းတဲ့အဖြေ:</strong> Scaling <strong>≥ 65%</strong> ဆို <span class="pill good">PASS</span> · 65% အောက်ဆို <span class="pill warn">−20 WARN</span></li>
           </ul>
         </div>
@@ -726,7 +726,7 @@ function buildBookletHtml() {
           <div class="card-title">CPU Task 2 · Sustained Thermal Stress</div>
           <ul class="clean-list">
             <li><strong>ဘာကို စစ်တာလဲ:</strong> CPU ကို ကြာကြာဖိသုံးတဲ့အခါ အပူချိန် အရမ်းတက်ပြီး နှေးသွားလား (Throttle)၊ စက်ပိတ်သွားလား စစ်ပါတယ်။</li>
-            <li><strong>နှိပ်ရမယ့် ခလုတ်:</strong> အချိန် <span class="btn-chip">30s / 60s / 120s / 5m</span> ရွေးပြီး <span class="btn-chip">Start Heat Stress</span> နှိပ်ပါ။</li>
+            <li><strong>နှိပ်ရမယ့် ခလုတ်:</strong> <span class="btn-chip">🌡️ 30s</span> · <span class="btn-chip">🌡️ 60s</span> · <span class="btn-chip">🌡️ 120s</span> · <span class="btn-chip">🌡️ 5m</span> ကြိုက်ရာတစ်ခုနှိပ်တာနဲ့ ချက်ချင်းစ run ပါမယ် (ရပ်ချင်ရင် <span class="btn-chip">⏹ Stop</span> နှိပ်ပါ)။</li>
             <li><strong>အပူချိန် စံနှုန်း:</strong> &lt; 85°C <span class="pill good">PASS</span> · 85–94°C <span class="pill warn">−10</span> · 95–97°C <span class="pill warn">−25</span></li>
           </ul>
         </div>
@@ -805,17 +805,17 @@ function buildBookletHtml() {
         <div class="card">
           <div class="card-title">RAM စစ်ဆေးခြင်း (Tasks 1–2)</div>
           <ul class="clean-list">
-            <li><strong>Task 1 · Capacity &amp; Speed:</strong> <span class="btn-chip">128MB Speed</span> နှိပ်ပြီး RAM အပြည့်ပေါ်/မပေါ်နဲ့ အမြန်နှုန်း စစ်ပါ။</li>
-            <li><strong>Task 2 · RAM 5-Pass Bit Error:</strong> <span class="btn-chip">Deep 35%</span> သို့ <span class="btn-chip">Heavy 55% 5-Pass</span> နှိပ်ပြီး RAM မှာ Bit Error ရှိ/မရှိ ၅ ကြိမ်ဆက်တိုက် စစ်ပါ။</li>
+            <li><strong>Task 1 · Capacity &amp; Speed:</strong> <span class="btn-chip">⚡ Quick Speed Check (128MB)</span> နှိပ်ပြီး RAM အပြည့်ပေါ်/မပေါ်နဲ့ အမြန်နှုန်း စစ်ပါ။</li>
+            <li><strong>Task 2 · RAM 5-Pass Bit Error:</strong> <span class="btn-chip">🔥 Deep 5-Pass (35% Free)</span> သို့ <span class="btn-chip">🔬 Heavy 5-Pass (55% Free)</span> နှိပ်ပြီး RAM မှာ Bit Error ရှိ/မရှိ ၅ ကြိမ်ဆက်တိုက် စစ်ပါ။</li>
             <li><strong>အဖြေကြည့်နည်း:</strong> 0 Error <span class="pill good">PASS</span> · Bit Error ≥ 1 တွေ့ရင် <span class="pill bad">−80 FAIL</span> (Blue Screen / Hang ဖြစ်မယ့် RAM — မဝယ်သင့်)။</li>
           </ul>
         </div>
         <div class="card">
           <div class="card-title">Storage (SSD / HDD) စစ်ဆေးခြင်း (Tasks 1–3)</div>
           <ul class="clean-list">
-            <li><strong>Task 1 · Quick Speed &amp; SMART:</strong> <span class="btn-chip">64MB Quick</span> — SSD/HDD အမြန်နှုန်းနဲ့ သက်တမ်း (Wear %) စစ်ပါတယ်။</li>
-            <li><strong>Task 2 · Fake SSD Check:</strong> <span class="btn-chip">1GB Fake SSD fsync</span> — 1GB ဖိုင်ရေးပြီး အမြန်နှုန်း ထိုးကျသွားတဲ့ SSD အတု/အညံ့ ဟုတ်/မဟုတ် စစ်ပါတယ်။</li>
-            <li><strong>Task 3 · Surface Scan:</strong> <span class="btn-chip">Quick 32MB</span> သို့ <span class="btn-chip">Deep 256MB Surface Scan</span> — Bad Sector / I/O Error ရှိ/မရှိ စစ်ပါတယ်။</li>
+            <li><strong>Task 1 · Quick Speed &amp; SMART:</strong> <span class="btn-chip">⚡ 64MB Quick Speed</span> — SSD/HDD အမြန်နှုန်းနဲ့ သက်တမ်း (Wear %) စစ်ပါတယ်။</li>
+            <li><strong>Task 2 · Fake SSD Check:</strong> <span class="btn-chip">🧪 Fake SSD / Speed-Drop Check (1GB)</span> — 1GB ဖိုင်ရေးပြီး အမြန်နှုန်း ထိုးကျသွားတဲ့ SSD အတု/အညံ့ ဟုတ်/မဟုတ် စစ်ပါတယ်။</li>
+            <li><strong>Task 3 · Surface Scan:</strong> <span class="btn-chip">🔍 Quick 32MB</span> သို့ <span class="btn-chip">🔬 Deep 256MB</span> — Bad Sector / I/O Error ရှိ/မရှိ စစ်ပါတယ်။</li>
           </ul>
         </div>
       </div>
@@ -834,19 +834,19 @@ function buildBookletHtml() {
         <div class="card">
           <div class="card-title">မျက်နှာပြင်ပေါ်က ခလုတ်လေးတွေ နှိပ်ပြီး တစ်ခုချင်း စမ်းပါ</div>
           <ul class="clean-list">
-            <li><strong>LCD Dead Pixel:</strong> <span class="btn-chip">LCD Test</span> နှိပ်ပြီး အနီ/အစိမ်း/အပြာ/အဖြူ/အမည်း ပြောင်းကြည့်ပါ — အစက်အပြောက်၊ အစင်းကြောင်း၊ အဖြူကွက် ရှိ/မရှိ စစ်ပါ။</li>
-            <li><strong>Speaker / Mic:</strong> <span class="btn-chip">Left / Right Speaker</span> နှိပ်ပြီး ဘယ်/ညာ အသံညီ/မညီ နားထောင်ပါ။ <span class="btn-chip">Mic Test</span> နဲ့ အသံဖမ်း/မဖမ်း စမ်းပါ။</li>
-            <li><strong>Touchpad &amp; Touchscreen:</strong> လက်နဲ့ ဆွဲကြည့်ပြီး ထစ်နေလား၊ Left/Right Click ကောင်း/မကောင်း စစ်ပါ (Touchscreen ပါရင် လက်နဲ့ထိစမ်းပါ)။</li>
-            <li><strong>Keyboard Matrix:</strong> ကီးဘုတ်ခလုတ်တိုင်း တစ်လုံးချင်း နှိပ်ကြည့်ပါ — မိတဲ့ခလုတ်က အစိမ်းရောင်ပြောင်းပါမယ်။</li>
-            <li><strong>Webcam:</strong> <span class="btn-chip">Start Camera</span> နှိပ်ပြီး ပုံကြည်/မကြည် စစ်ပါ။</li>
+            <li><strong>LCD Dead Pixel:</strong> <span class="btn-chip">Launch Fullscreen LCD Test</span> နှိပ်ပြီး အရောင်ပြောင်းကြည့်ပါ — အစက်အပြောက်၊ အစင်းကြောင်း၊ အဖြူကွက် ရှိ/မရှိ စစ်ပါ။</li>
+            <li><strong>Speaker (1m Stereo Music):</strong> <span class="btn-chip">🎵 Play Music (1m)</span> နှိပ်ပြီး <strong>Volume slider (0–100%)</strong> နဲ့ <span class="btn-chip">🔊 Stereo (L+R)</span> / <span class="btn-chip">🔈 Left Only</span> / <span class="btn-chip">🔉 Right Only</span> ပြောင်းနားထောင်ပါ (စပီကာအသံကွဲ/တုန်တာနဲ့ ဘယ်/ညာ တစ်ဖက်ပျက်တာ ချက်ချင်းသိနိုင်)။</li>
+            <li><strong>Microphone (15s Record):</strong> <span class="btn-chip">🎤 Record 15s</span> နှိပ်ပြီး စကားပြောအသံသွင်းပါ (15s countdown) → ပြီးရင် <span class="btn-chip">▶ Play Recording</span> နှိပ်ပြီး ကိုယ့်အသံပြန်နားထောင်ပါ (အသံတိုး/ဆူ/မိုက်ပျက် ချက်ချင်းသိနိုင်)။</li>
+            <li><strong>Touchpad &amp; Keyboard:</strong> Touchpad ဆွဲစမ်းပါ၊ ကီးဘုတ်ခလုတ်တိုင်း နှိပ်ကြည့်ပါ (မိတဲ့ခလုတ် အစိမ်းပြောင်း)။</li>
+            <li><strong>Webcam:</strong> <span class="btn-chip">Start Camera</span> / <span class="btn-chip">Stop</span> နှိပ်ပြီး ကင်မရာ ပုံကြည်/မကြည် စစ်ပါ။</li>
           </ul>
         </div>
         <div class="callout info">
-          <strong>💡 အကြံပြုချက်:</strong> စမ်းပြီးတိုင်း တွေ့တဲ့အတိုင်း <strong>Pass / Minor Fault / Major Fault</strong> ရွေးပေးမှ Overall Score မှန်မှန်ကန်ကန် တွက်ပေးပါမယ်။
+          <strong>💡 အကြံပြုချက်:</strong> စမ်းပြီးတိုင်း တွေ့တဲ့အတိုင်း <strong>Pass / Fail / N/A</strong> ရွေးပေးမှ Overall Score မှန်မှန်ကန်ကန် တွက်ပေးပါမယ်။
         </div>
       </div>
       <div class="col-media">
-        ${shotCard(imgs.interactive, 'Interactive Tests — LCD, Speaker/Mic, Touchpad, Keyboard, Webcam')}
+        ${shotCard(imgs.interactive, 'Interactive Tests — LCD, Speaker Music, Mic 15s Record, Keyboard, Webcam')}
       </div>
     </div>
     ${pageFooter(8)}

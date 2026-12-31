@@ -1,12 +1,12 @@
-# 🦁 FlameLion DeskCheck v3.5.1 — First Release
+# 🦁 FlameLion DeskCheck v3.5.2 — First Release
 
 **USB-Portable Second-Hand Laptop Hardware Inspector for Windows 10 & Windows 11 (x64) — Production First Release**
 
-Plug a single portable `.exe` (`FlameLion-DeskCheck-3.5.1.exe`) from a USB stick into any second-hand laptop to run a complete hardware, thermal, stress, and physical inspection — powered by an **8-Category Weighted Start-at-100 Deduction Engine**, **Global Deal-Breaker Safety Caps**, a **7-Task Deterministic Offline GPU Suite (Tasks 1–7)**, and a **Redesigned Direct A4 PDF Inspection Report**.
+Plug a single portable `.exe` (`FlameLion-DeskCheck-3.5.2.exe`) from a USB stick into any second-hand laptop to run a complete hardware, thermal, stress, and physical inspection — powered by an **8-Category Weighted Start-at-100 Deduction Engine**, **Global Deal-Breaker Safety Caps**, a **7-Task Deterministic Offline GPU Suite (Tasks 1–7)**, and a **Redesigned Direct A4 PDF Inspection Report**.
 
 ---
 
-## Key Features (v3.5.1 — First Release)
+## Key Features (v3.5.2 — First Release)
 
 ### 1. 8-Category Weighted Start-at-100 Deduction Scoring (80% Core / 20% Secondary)
 Every category starts at **100** and deducts only for verified issues or failed tests. Unrun or `N/A` categories auto-normalize so the remaining weights always sum to **100%**.
@@ -88,13 +88,13 @@ npm test
 ### Option A: Manual GitHub Actions Build (Recommended)
 1. Go to your GitHub repository → **Actions** tab → **Build Portable Windows EXE** (`.github/workflows/build-portable.yml`).
 2. Click **Run workflow** (manual `workflow_dispatch`).
-3. Once finished, download the **`FlameLion-DeskCheck-Windows`** artifact containing `FlameLion-DeskCheck-3.5.1.exe`.
+3. Once finished, download the **`FlameLion-DeskCheck-Windows`** artifact containing `FlameLion-DeskCheck-3.5.2.exe`.
 
 ### Option B: Local Build on Windows
 ```bash
 npm install
 npm run build:win
 ```
-Copy `dist/FlameLion-DeskCheck-3.5.1.exe` onto your USB stick. Plug it into any second-hand Windows 10/11 laptop and double-click — **no installation required**.
+Copy `dist/FlameLion-DeskCheck-3.5.2.exe` onto your USB stick. Plug it into any second-hand Windows 10/11 laptop and double-click — **no installation required**.
 
 > **Tip on Windows 10 / 11:** **Right-click → Run as Administrator** for full access to **BIOS Lock (WMI)**, **BitLocker**, **SMART / NVMe Reliability Counters**, and **Thermal / Power Sensors**.

@@ -15,7 +15,7 @@
         <div class="brand-icon">🦁</div>
         <div>
           <div class="brand-title">FlameLion DeskCheck</div>
-          <div class="brand-sub">Portable Inspector v3.5.1</div>
+          <div class="brand-sub">Portable Inspector v3.5.2</div>
         </div>
       </div>
 
@@ -735,13 +735,31 @@
                 <button class="btn-pass">Pass</button><button class="btn-fail">Fail</button><button class="btn-na">N/A</button>
               </div>
             </div>
-            <div class="row-gap" style="margin-bottom:10px;">
-              <button id="btnToneL" class="btn btn-secondary">◀ Left Speaker</button>
-              <button id="btnToneR" class="btn btn-secondary">Right Speaker ▶</button>
-              <button id="btnMicTest" class="btn btn-primary">🎤 Test Mic</button>
+            <div class="speaker-section">
+              <div class="row-gap" style="margin-bottom:8px;">
+                <button id="btnSpeakerMusic" class="btn btn-primary">🎵 Play Music (1m)</button>
+                <span id="speakerTime" class="speaker-time mono muted">0:00 / 1:02</span>
+              </div>
+              <div class="speaker-pan-pills" role="group" aria-label="Channel Balance">
+                <button type="button" class="pan-pill active" data-pan="0">🔊 Stereo (L+R)</button>
+                <button type="button" class="pan-pill" data-pan="-1">🔈 Left Only</button>
+                <button type="button" class="pan-pill" data-pan="1">🔉 Right Only</button>
+              </div>
+              <div class="speaker-vol-row">
+                <label for="speakerVolSlider" class="muted">Vol</label>
+                <input type="range" id="speakerVolSlider" min="0" max="100" value="80">
+                <span id="speakerVolVal" class="mono muted">80%</span>
+              </div>
+              <div class="speaker-credit muted">Track: "Stratosphere" by Kevin MacLeod (CC BY)</div>
             </div>
-            <div class="mic-bar-wrap"><div id="micLevel" class="mic-bar"></div></div>
-            <div id="micStatus" class="muted" style="margin-top:6px;">Mic idle</div>
+            <div class="mic-section">
+              <div class="row-gap" style="margin-bottom:8px;">
+                <button id="btnMicTest" class="btn btn-primary">🎤 Record 15s</button>
+                <button id="btnMicPlay" class="btn btn-secondary" disabled>▶ Play Recording</button>
+              </div>
+              <div class="mic-bar-wrap"><div id="micLevel" class="mic-bar"></div></div>
+              <div id="micStatus" class="muted" style="margin-top:6px;">Mic idle</div>
+            </div>
           </div>
 
           <!-- Touchpad -->
@@ -956,7 +974,7 @@
   <div id="ratingGuideModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.5.1)</h3>
+        <h3>ℹ️ FlameLion DeskCheck — Buyer Rating &amp; Scoring Guide (v3.5.2)</h3>
         <button id="btnCloseGuide" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;">✕ Close</button>
       </div>
 
