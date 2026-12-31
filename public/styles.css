@@ -640,6 +640,35 @@ body {
 }
 .flag-check-item.flag-danger { border-color: rgba(244, 63, 94, 0.35); }
 .flag-check-item.flag-warn { border-color: rgba(245, 158, 11, 0.3); }
+.flag-check-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.remark-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 7px;
+  box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.remark-input::placeholder {
+  color: #64748b;
+}
+.remark-input:hover {
+  border-color: rgba(148, 163, 184, 0.42);
+}
+.remark-input:focus {
+  border-color: #38bdf8;
+  background: rgba(15, 23, 42, 0.95);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
 .badge-cyan, .verdict-cyan { color: #38bdf8; }
 
 /* Smart Buyer Suggestion Panel (Overview) */

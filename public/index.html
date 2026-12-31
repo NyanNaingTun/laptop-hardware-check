@@ -688,10 +688,22 @@
         <div class="card" style="margin-bottom:14px;">
           <h3>🛡️ Quick Buyer Lock &amp; Port Verification (Updates Overall Score Live · 5% Weight)</h3>
           <div class="flag-checks-grid" id="boardFlagsGrid">
-            <label class="flag-check-item flag-danger"><input type="checkbox" data-board-flag="biosOrMdmLock" /> 🔒 BIOS Password / Computrace / MDM / Activation Lock <span class="muted">(-85 · Overall ≤40)</span></label>
-            <label class="flag-check-item flag-warn"><input type="checkbox" data-board-flag="looseChargingPort" /> ⚡ Charging Port Loose / Intermittent <span class="muted">(-40 · Max 55)</span></label>
-            <label class="flag-check-item flag-warn"><input type="checkbox" data-board-flag="multipleDeadPortsOrWifi" /> 📡 Multiple Dead USBs / Dead Wi-Fi or LAN <span class="muted">(-35 · Max 60)</span></label>
-            <label class="flag-check-item"><input type="checkbox" data-board-flag="singleDeadUsbOrBt" /> 🔌 1 Dead USB Port or BT-Only Fault <span class="muted">(-15 · Max 85)</span></label>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-danger"><input type="checkbox" data-board-flag="biosOrMdmLock" /> 🔒 BIOS Password / Computrace / MDM / Activation Lock <span class="muted">(-85 · Overall ≤40)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="board" data-remark-key="biosOrMdmLock" />
+            </div>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-warn"><input type="checkbox" data-board-flag="looseChargingPort" /> ⚡ Charging Port Loose / Intermittent <span class="muted">(-40 · Max 55)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="board" data-remark-key="looseChargingPort" />
+            </div>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-warn"><input type="checkbox" data-board-flag="multipleDeadPortsOrWifi" /> 📡 Multiple Dead USBs / Dead Wi-Fi or LAN <span class="muted">(-35 · Max 60)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="board" data-remark-key="multipleDeadPortsOrWifi" />
+            </div>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item"><input type="checkbox" data-board-flag="singleDeadUsbOrBt" /> 🔌 1 Dead USB Port or BT-Only Fault <span class="muted">(-15 · Max 85)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="board" data-remark-key="singleDeadUsbOrBt" />
+            </div>
           </div>
         </div>
         <div id="boardContent" class="cards-grid"></div>
@@ -725,6 +737,7 @@
             </div>
             <p class="muted">Click to cycle fullscreen Red, Green, Blue, White, Black, Gray. Press ESC to exit.</p>
             <button id="btnLcdTest" class="btn btn-primary">Launch Fullscreen LCD Test</button>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="interactive" data-remark-key="lcd" />
           </div>
 
           <!-- Sound & Mic -->
@@ -760,6 +773,7 @@
               <div class="mic-bar-wrap"><div id="micLevel" class="mic-bar"></div></div>
               <div id="micStatus" class="muted" style="margin-top:6px;">Mic idle</div>
             </div>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="interactive" data-remark-key="sound" />
           </div>
 
           <!-- Touchpad -->
@@ -772,6 +786,7 @@
             </div>
             <div id="touchpadZone" class="test-zone">Move cursor, Left/Right Click & Scroll here</div>
             <div id="touchpadLog" class="mono muted" style="margin-top:8px;">Waiting for input...</div>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="interactive" data-remark-key="touchpad" />
           </div>
 
           <!-- Touchscreen -->
@@ -787,6 +802,7 @@
               <button id="btnTouchFullscreen" class="btn btn-primary" type="button">👆 Launch Fullscreen Touch Test</button>
               <span id="touchSummary" class="mono muted">Tap button to test entire screen edge-to-edge</span>
             </div>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="interactive" data-remark-key="touchscreen" />
           </div>
 
           <!-- Keyboard -->
@@ -800,6 +816,7 @@
             <p class="muted">Press any keys on the laptop keyboard to verify they register:</p>
             <div id="kbDisplay" class="kb-display">Press keys...</div>
             <div id="kbCount" class="mono muted" style="margin-top:8px;">Unique keys tested: 0</div>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="interactive" data-remark-key="keyboard" />
           </div>
 
           <!-- Webcam -->
@@ -816,6 +833,7 @@
               <button id="btnCamStop" class="btn btn-secondary">Stop</button>
               <span id="camStatus" class="muted">Idle</span>
             </div>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="interactive" data-remark-key="webcam" />
           </div>
         </div>
         <details class="tab-guide" open>
@@ -851,10 +869,22 @@
             </div>
           </div>
           <div class="flag-checks-grid" id="physicalFlagsGrid">
-            <label class="flag-check-item flag-danger"><input type="checkbox" data-phys-flag="swollenBattery" /> 🔥 Swollen Battery (Fire Hazard) <span class="muted">(Battery -95 · Overall ≤35)</span></label>
-            <label class="flag-check-item flag-danger"><input type="checkbox" data-phys-flag="liquidCorrosion" /> 💧 Liquid Residue / Corrosion <span class="muted">(-80 · Overall ≤45)</span></label>
-            <label class="flag-check-item flag-warn"><input type="checkbox" data-phys-flag="brokenHingeOrBentChassis" /> 🔩 Broken Hinge / Bent Chassis <span class="muted">(-65 · Max 30)</span></label>
-            <label class="flag-check-item flag-warn"><input type="checkbox" data-phys-flag="crackedBezelOrLooseHinge" /> ⚠️ Cracked Bezel / Loose Hinge <span class="muted">(-40 · Max 55)</span></label>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-danger"><input type="checkbox" data-phys-flag="swollenBattery" /> 🔥 Swollen Battery (Fire Hazard) <span class="muted">(Battery -95 · Overall ≤35)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="swollenBattery" />
+            </div>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-danger"><input type="checkbox" data-phys-flag="liquidCorrosion" /> 💧 Liquid Residue / Corrosion <span class="muted">(-80 · Overall ≤45)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="liquidCorrosion" />
+            </div>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-warn"><input type="checkbox" data-phys-flag="brokenHingeOrBentChassis" /> 🔩 Broken Hinge / Bent Chassis <span class="muted">(-65 · Max 30)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="brokenHingeOrBentChassis" />
+            </div>
+            <div class="flag-check-wrap">
+              <label class="flag-check-item flag-warn"><input type="checkbox" data-phys-flag="crackedBezelOrLooseHinge" /> ⚠️ Cracked Bezel / Loose Hinge <span class="muted">(-40 · Max 55)</span></label>
+              <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="crackedBezelOrLooseHinge" />
+            </div>
           </div>
         </div>
 
@@ -870,6 +900,7 @@
               </div>
             </div>
             <p class="muted">ပတ္တာ ချောင်/တင်း/ကွဲ — Open &amp; close lid smoothly, check for wobble or cracks.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="hinges" />
           </div>
 
           <div class="card">
@@ -883,6 +914,7 @@
               </div>
             </div>
             <p class="muted">ကိုယ်ထည် ကွဲ/ပိန်/ခြစ်ရာ — Inspect top cover, corners, bottom screws &amp; dents.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="chassis" />
           </div>
 
           <div class="card">
@@ -896,6 +928,7 @@
               </div>
             </div>
             <p class="muted">မှန်ကွဲ/ဘောင်ဟ — Check for cracks, pressure spots, keyboard marks, or loose bezel.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="bezel" />
           </div>
 
           <div class="card">
@@ -909,6 +942,7 @@
               </div>
             </div>
             <p class="muted">ပေါက်များ ချောင်/ပျက် — Plug in USB/HDMI/Audio to verify snug fit and no bent pins.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="ports" />
           </div>
 
           <div class="card">
@@ -922,6 +956,7 @@
               </div>
             </div>
             <p class="muted">အားသွင်းကြိုး အစစ်/ပေါက်ပြဲ — Check original adapter wattage, frayed wires, or loose DC jack.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="charger" />
           </div>
 
           <div class="card">
@@ -935,6 +970,7 @@
               </div>
             </div>
             <p class="muted">Key ပွန်း/အရောင်ကျွတ် — Check faded keycaps, shiny palmrest, or missing rubber feet.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="wear" />
           </div>
 
           <div class="card">
@@ -948,6 +984,7 @@
               </div>
             </div>
             <p class="muted">ပန်ကာအသံ — Good: Smooth/Quiet airflow • Fair: Loud/Dusty • Damaged: Grinding/Rattling bearing or not spinning.</p>
+            <input type="text" class="remark-input" maxlength="200" placeholder="📝 Remark (optional note)..." data-remark-group="physical" data-remark-key="fan" />
           </div>
         </div>
         <details class="tab-guide" open>

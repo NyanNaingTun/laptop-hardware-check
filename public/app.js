@@ -680,6 +680,45 @@ const sessionResults = {
   physical: {}
 };
 
+const sessionRemarks = {
+  interactive: {},
+  physical: {},
+  board: {}
+};
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+let _remarkSaveTimer = null;
+function scheduleSessionSave() {
+  if (_remarkSaveTimer) clearTimeout(_remarkSaveTimer);
+  _remarkSaveTimer = setTimeout(() => {
+    _remarkSaveTimer = null;
+    if (typeof saveSessionState === 'function') saveSessionState();
+  }, 250);
+}
+
+document.querySelectorAll('.remark-input[data-remark-group][data-remark-key]').forEach(input => {
+  input.addEventListener('input', () => {
+    const group = input.dataset.remarkGroup;
+    const key = input.dataset.remarkKey;
+    if (!group || !key || !sessionRemarks[group]) return;
+    const val = input.value.trim();
+    if (val) {
+      sessionRemarks[group][key] = val;
+    } else {
+      delete sessionRemarks[group][key];
+    }
+    scheduleSessionSave();
+  });
+});
+
 const PHYSICAL_ITEMS = [
   ['hinges', 'Hinges & Lid (ပတ္တာ ချောင်/တင်း/ကွဲ)'],
   ['chassis', 'Body / Chassis & Scratches (ကိုယ်ထည် ကွဲ/ပိန်/ခြစ်ရာ)'],
@@ -1489,7 +1528,9 @@ function buildPdfReportHtml() {
         : st === 'skip'
           ? '<span style="color:#6b7280;font-weight:700">N/A</span>'
           : '<span style="color:#9ca3af">Not Tested</span>';
-    return `<tr><td>${label}</td><td>${badge}</td></tr>`;
+    const remark = (sessionRemarks.interactive && sessionRemarks.interactive[key]) || '';
+    const remarkHtml = remark ? escapeHtml(remark) : '<span style="color:#9ca3af">—</span>';
+    return `<tr><td>${label}</td><td>${badge}</td><td>${remarkHtml}</td></tr>`;
   }).join('');
 
   return `<!DOCTYPE html>
@@ -1571,6 +1612,21 @@ function buildPdfReportHtml() {
       <tr><th>Battery &amp; Power</th><td>${d.battery.hasBattery ? `Health: ${d.battery.healthPercent ?? 'N/A'}% • Wear: ${d.battery.wearPercent ?? 'N/A'}% • Charge: ${d.battery.percent ?? 'N/A'}% • Cycles: ${d.battery.cycleCount ?? 'N/A'}` : 'No Battery (AC / Desktop)'} • AC: ${d.battery.acConnected ? 'Connected' : 'Unplugged'}${typeof d.battery.powerDrawW === 'number' ? ` • Power: ${d.battery.powerDrawW}W` : ''}${d.battery.voltage ? ` • ${d.battery.voltage}V` : ''}</td></tr>
       <tr><th>Motherboard &amp; BIOS</th><td>${d.motherboard.manufacturer} ${d.motherboard.model} • BIOS: ${d.motherboard.biosVersion} • Date: ${d.motherboard.biosDate || 'N/A'} • BIOS Serial: ${d.motherboard.biosSerial || d.system.serial || 'N/A'}</td></tr>
       <tr><th>Security &amp; BIOS Lock</th><td>BIOS Lock: <strong>${d.security.biosLock}</strong> • BitLocker: ${d.security.bitlocker} • TPM: ${d.security.tpm} • Activation: ${d.security.activation}</td></tr>
+      ${(() => {
+        const boardRemarkLabels = [
+          ['biosOrMdmLock', 'BIOS / MDM / Activation Lock'],
+          ['looseChargingPort', 'Charging Port Loose / Intermittent'],
+          ['multipleDeadPortsOrWifi', 'Multiple Dead USBs / Wi-Fi / LAN'],
+          ['singleDeadUsbOrBt', '1 Dead USB or BT-Only Fault']
+        ];
+        const items = boardRemarkLabels
+          .map(([k, lbl]) => {
+            const val = (sessionRemarks.board && sessionRemarks.board[k]) || '';
+            return val ? `<strong>${lbl}:</strong> ${escapeHtml(val)}` : null;
+          })
+          .filter(Boolean);
+        return items.length ? `<tr><th>Board &amp; Lock Remarks</th><td>${items.join('<br>')}</td></tr>` : '';
+      })()}
     </table>
 
     <h2>2. 8-Category Score Breakdown</h2>
@@ -1620,7 +1676,7 @@ function buildPdfReportHtml() {
 
   <h2>5. Interactive Hardware Checklist</h2>
   <table>
-    <thead><tr><th style="width:65%">Device Test</th><th style="width:35%">Status</th></tr></thead>
+    <thead><tr><th style="width:36%">Device Test</th><th style="width:20%">Status</th><th style="width:44%">Remark</th></tr></thead>
     <tbody>${interactiveRows}</tbody>
   </table>
 
@@ -1637,8 +1693,25 @@ function buildPdfReportHtml() {
             : val === 'na'
               ? '<span style="color:#6b7280;font-weight:700">N/A</span>'
               : '<span style="color:#9ca3af">Not Checked</span>';
-      return `<tr><td>${label}</td><td>${badge}</td></tr>`;
+      const remark = (sessionRemarks.physical && sessionRemarks.physical[key]) || '';
+      const remarkHtml = remark ? escapeHtml(remark) : '<span style="color:#9ca3af">—</span>';
+      return `<tr><td>${label}</td><td>${badge}</td><td>${remarkHtml}</td></tr>`;
     }).join('');
+    const physFlagLabels = [
+      ['swollenBattery', 'Swollen Battery (Fire Hazard)'],
+      ['liquidCorrosion', 'Liquid Residue / Corrosion'],
+      ['brokenHingeOrBentChassis', 'Broken Hinge / Bent Chassis'],
+      ['crackedBezelOrLooseHinge', 'Cracked Bezel / Loose Hinge']
+    ];
+    const physFlagRemarks = physFlagLabels
+      .map(([k, lbl]) => {
+        const val = (sessionRemarks.physical && sessionRemarks.physical[k]) || '';
+        return val ? `<li><strong>${lbl}:</strong> ${escapeHtml(val)}</li>` : null;
+      })
+      .filter(Boolean);
+    const physFlagRemarksHtml = physFlagRemarks.length
+      ? `<div style="margin-top:6px;padding:6px 10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;"><strong>Physical Flag Remarks:</strong><ul style="margin:4px 0 0;padding-left:18px;">${physFlagRemarks.join('')}</ul></div>`
+      : '';
     const summaryText = ps.score !== null
       ? `<strong style="color:${ps.color}">${ps.score} / 100 (Grade ${ps.grade}) — ${ps.label}</strong>`
       : '<span style="color:#6b7280">Not Checked Yet</span>';
@@ -1648,9 +1721,10 @@ function buildPdfReportHtml() {
         <strong>Physical Condition Score:</strong> ${summaryText}
       </div>
       <table>
-        <thead><tr><th style="width:65%">Physical Inspection Item</th><th style="width:35%">Condition</th></tr></thead>
+        <thead><tr><th style="width:36%">Physical Inspection Item</th><th style="width:20%">Condition</th><th style="width:44%">Remark</th></tr></thead>
         <tbody>${physRows}</tbody>
       </table>
+      ${physFlagRemarksHtml}
     `;
   })()}
 
@@ -1774,6 +1848,13 @@ document.getElementById('btnRescan').addEventListener('click', async () => {
   sessionResults.diskBench = 'Not Run';
   sessionResults.interactive = {};
   sessionResults.physical = {};
+  if (_remarkSaveTimer) { clearTimeout(_remarkSaveTimer); _remarkSaveTimer = null; }
+  sessionRemarks.interactive = {};
+  sessionRemarks.physical = {};
+  sessionRemarks.board = {};
+  document.querySelectorAll('.remark-input[data-remark-group][data-remark-key]').forEach(el => {
+    el.value = '';
+  });
   gpuSlotStatus.igpu = null;
   gpuSlotStatus.dgpu = null;
   Object.keys(savedStressResults).forEach(k => delete savedStressResults[k]);
@@ -5361,6 +5442,7 @@ function buildSessionPayload(opts = {}) {
     taskBreakdowns,
     taskBadges,
     sessionResults,
+    sessionRemarks,
     gpuSlotStatus,
     savedStressResults,
     sessionGraphs,
@@ -5469,6 +5551,18 @@ async function restoreSessionState() {
       if (parsed.sessionResults.physical && typeof parsed.sessionResults.physical === 'object') {
         sessionResults.physical = { ...parsed.sessionResults.physical };
       }
+    }
+    if (parsed.sessionRemarks && typeof parsed.sessionRemarks === 'object') {
+      ['interactive', 'physical', 'board'].forEach(group => {
+        const savedGroup = parsed.sessionRemarks[group];
+        sessionRemarks[group] = (savedGroup && typeof savedGroup === 'object') ? { ...savedGroup } : {};
+      });
+      document.querySelectorAll('.remark-input[data-remark-group][data-remark-key]').forEach(input => {
+        const group = input.dataset.remarkGroup;
+        const key = input.dataset.remarkKey;
+        const val = sessionRemarks[group]?.[key];
+        input.value = typeof val === 'string' ? val : '';
+      });
     }
     if (parsed.gpuSlotStatus && typeof parsed.gpuSlotStatus === 'object') {
       gpuSlotStatus.igpu = parsed.gpuSlotStatus.igpu ? { ...parsed.gpuSlotStatus.igpu } : null;
