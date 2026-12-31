@@ -1,6 +1,6 @@
-# FlameLion DeskCheck v3.5.3 — AI Report Reader & Context Guide
+# FlameLion DeskCheck v3.5.4+ — AI Report Reader & Context Guide
 
-> **အသုံးပြုနည်း (Myanmar Quick Note):** FlameLion DeskCheck PDF Report ကို ChatGPT / Claude / Gemini စတဲ့ AI တွေဆီ ပို့ပြီး Laptop ဝယ်သင့်/မဝယ်သင့် ခွဲခြမ်းစိတ်ဖြာခိုင်းတဲ့အခါ **ဒီ `AI_REPORT_READER_GUIDE.md` ဖိုင်ကို PDF Report နဲ့အတူ ပူးတွဲ (Attach) ပေးပါ**။ ဒါမှ တခြား AI က FlameLion ရဲ့ Score နဲ့ Metric တွေကို မှားမဖတ်ဘဲ ၁၀၀% တိကျစွာ သုံးသပ်ပေးနိုင်မှာ ဖြစ်ပါတယ်။
+> **အသုံးပြုနည်း (Myanmar Quick Note):** FlameLion DeskCheck PDF Report ကို ChatGPT / Claude / Gemini စတဲ့ AI တွေဆီ ပို့ပြီး Laptop ဝယ်သင့်/မဝယ်သင့် ခွဲခြမ်းစိတ်ဖြာခိုင်းတဲ့အခါ **ဒီ `AI_REPORT_READER_GUIDE.md` ဖိုင်ကို PDF Report နဲ့အတူ ပူးတွဲ (Attach) ပေးပါ**။ ဒါမှ တခြား AI က FlameLion ရဲ့ Score, Metric နဲ့ Inspector Remarks တွေကို မှားမဖတ်ဘဲ ၁၀၀% တိကျစွာ သုံးသပ်ပေးနိုင်မှာ ဖြစ်ပါတယ်။
 
 ---
 
@@ -9,14 +9,15 @@
 Attach **both** this file (`AI_REPORT_READER_GUIDE.md`) and the exported **FlameLion DeskCheck PDF Report** to ChatGPT, Claude, or Gemini, then paste:
 
 ```text
-Please analyze the attached FlameLion DeskCheck v3.5.3 PDF report for a second-hand laptop I am considering buying.
+Please analyze the attached FlameLion DeskCheck v3.5.4+ PDF report for a second-hand laptop I am considering buying.
 Strictly follow all scoring rules, interpretation guidelines, and anti-misreading rules in the attached AI_REPORT_READER_GUIDE.md.
+Pay close attention to all non-empty Inspector Remarks (Interactive, Physical, and Board/Ports/Lock) and factor them into your repair estimates, price negotiation points, and final buyer verdict.
 Provide your response in the 4-section output format specified at the bottom of the guide (Burmese + English).
 ```
 
 ---
 
-## 2. Report Anatomy & Scoring System (v3.5.3)
+## 2. Report Anatomy & Scoring System (v3.5.4+)
 
 ### 8-Category Start-at-100 Deduction Engine
 Every category starts at **100** and subtracts points only for verified defects or thermal/stability degradation:
@@ -46,7 +47,7 @@ Even if all other categories score 100, a single deal-breaker caps the **Overall
 
 ## 3. CRITICAL Misinterpretation Traps (DO NOT MISREAD THESE!)
 
-When analyzing a FlameLion DeskCheck v3.5.3 report, strictly enforce these 11 technical truths:
+When analyzing a FlameLion DeskCheck v3.5.4+ report, strictly enforce these 12 technical truths:
 
 1. **Golden Rule — Zero Spec Bias:**
    - FlameLion grades **hardware health, stability, and degradation**, NEVER hardware tier.
@@ -74,12 +75,21 @@ When analyzing a FlameLion DeskCheck v3.5.3 report, strictly enforce these 11 te
    - On Dual-GPU laptops (iGPU + dGPU), the GPU Category score is **`min(iGPU, dGPU)`** across Tasks 1–7. A broken or overheating dGPU is never masked by a healthy iGPU.
 9. **Flat CPU Temp (e.g., constant `58°C`) & `BIOS Lock: Unknown`:**
    - Usually caused by running the tool **without Administrator privileges** (Windows ACPI static thermal fallback + restricted WMI/UEFI access), **NOT** a broken thermal sensor or a locked BIOS.
-   - Recommend re-running `FlameLion-DeskCheck-3.5.3.exe` via **Right-click → Run as Administrator**, or verifying BIOS lock manually at boot.
+   - Recommend re-running `FlameLion-DeskCheck-3.5.4.exe` via **Right-click → Run as Administrator**, or verifying BIOS lock manually at boot.
 10. **Storage Task 1 (`64MB Quick`) vs Task 2 (`1GB fsync`):**
     - Task 1 (`64MB`) read speed is OS-cached and only checks basic responsiveness.
     - **Task 2 (`1GB fsync`)** is the true **Fake SSD / SLC-cache-collapse** test (`> 70%` sustained write drop = `−15 WARN`).
 11. **Windows 11 Task Manager vs FlameLion NVIDIA GPU Load %:**
     - Under Windows 11 **Hardware-Accelerated GPU Scheduling (HAGS)**, Task Manager's `3D` graph often under-reports GPU load (`10–20%`), while FlameLion reads NVIDIA's driver sensor (`nvidia-smi`) directly (`99–100%`). Always trust FlameLion / `nvidia-smi` telemetry over Task Manager's `3D` graph.
+12. **Read & Weigh Inspector Remarks (Interactive, Physical, Board/Ports/Lock):**
+    - Starting in **v3.5.4+**, the PDF includes firsthand human inspection notes across 3 sections that automated sensors cannot see:
+      1. **Interactive Hardware Checklist (`Remark` column):** e.g., tiny white spot on LCD, faint speaker buzz at 100%, sticky key, webcam flicker.
+      2. **Physical Condition Check (`Remark` column + Physical Flag Remarks):** e.g., lid scratch, slightly tight hinge, frayed charger cable, fan dust noise.
+      3. **Board, Ports & Lock (`Board & Lock Remarks` in Section 1):** e.g., slightly loose USB-C port, minor port wear, BIOS password/MDM details.
+    - **How to weigh them:**
+      - A **`PASS` / `Good`** item with a minor cosmetic Remark (e.g., *"light scratch on top lid"*) does **NOT** turn it into a `FAIL` — use it as a **realistic price negotiation** talking point.
+      - A **`WARN` / `Fair` / `Damaged` / `Flagged`** item's Remark clarifies exact defect severity (e.g., whether a loose USB-C port still charges reliably vs. is completely dead) — factor it directly into **repair cost estimates** and **buyer advice**.
+      - **Never ignore** non-empty Remarks; treat `—` as *"no extra note recorded"*.
 
 ---
 
@@ -88,11 +98,11 @@ When analyzing a FlameLion DeskCheck v3.5.3 report, strictly enforce these 11 te
 When answering the user, structure your analysis into exactly these **4 concise sections** (provide clear **Burmese + English** summaries):
 
 1. **Overall Verdict & Confidence (ဝယ်သင့်/မဝယ်သင့် ဆုံးဖြတ်ချက်):**
-   - State the reported Overall Score, Grade, Verdict, and whether any Deal-Breaker Cap was triggered.
+   - State the reported Overall Score, Grade, Verdict, whether any Deal-Breaker Cap was triggered, and how any critical **Inspector Remarks** affect the final verdict.
    - Note confidence level (High if all 8 categories tested as Admin; Medium if Interactive/Physical are `Pending` or run without Admin).
 2. **Verified Strengths (စစ်ဆေးတွေ့ရှိရတဲ့ ကောင်းကွက်များ):**
    - Bullet the passing core hardware results (CPU, GPU Tasks 1–7, RAM 5-Pass, Storage SMART & 1GB fsync, Battery health, AC power stability).
-3. **Real Risks & Missing Checks (သတိထားရမယ့် အချက်များနှင့် မစစ်ရသေးတဲ့ အပိုင်းများ):**
-   - Separate **confirmed issues** (real deductions/warnings/fails) from **missing checks** (`Pending` categories or Non-Admin caveats). Never invent defects from the traps in Section 3.
-4. **Fair Negotiation Points (ဈေးညှိရန် အချက်များ — Burmese + English):**
-   - Give practical, buyer-friendly negotiation points (e.g., thermal repaste cost, battery wear, cosmetic/port faults, or "Walk Away" if a Deal-Breaker is present).
+3. **Real Risks, Inspector Remarks & Missing Checks (သတိထားရမယ့် အချက်များ၊ မှတ်ချက်များနှင့် မစစ်ရသေးတဲ့ အပိုင်းများ):**
+   - Separate **confirmed issues** (real deductions/warnings/fails), **non-empty Inspector Remarks** (Interactive / Physical / Board & Lock notes), and **missing checks** (`Pending` categories or Non-Admin caveats). Never invent defects from the traps in Section 3.
+4. **Fair Negotiation Points & Repair Estimate (ဈေးညှိရန် အချက်များနှင့် ပြင်စရိတ်ခန့်မှန်းချက် — Burmese + English):**
+   - Incorporate both automated deductions and **Inspector Remarks** into practical, buyer-friendly negotiation talking points and rough repair cost considerations (e.g., thermal repaste, battery wear, cosmetic/port/keyboard notes, or *"Walk Away"* if a Deal-Breaker is present).
