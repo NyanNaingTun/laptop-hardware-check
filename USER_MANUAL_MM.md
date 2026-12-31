@@ -1,4 +1,4 @@
-# FlameLion DeskCheck v3.5.3 — အသုံးပြုနည်း လမ်းညွှန် (First Release)
+# FlameLion DeskCheck v3.5.4 — အသုံးပြုနည်း လမ်းညွှန် (First Release)
 
 **Second-hand / Used Laptop ဝယ်မယ့်သူတိုင်း နည်းပညာမကျွမ်းလည်း လွယ်လွယ်ကူကူ စစ်ဆေးနိုင်အောင်** ရေးဆွဲထားတဲ့ Portable စစ်ဆေးရေး Tool ဖြစ်ပါတယ်။ စက်ထဲ Install လုပ်စရာမလိုဘဲ USB Stick ထဲကနေ တိုက်ရိုက်ဖွင့်စစ်ရုံပါပဲ။
 
@@ -9,7 +9,7 @@
 ## ၁။ စစစ်ဆေးရမယ့် အဆင့် ၇ ဆင့် (Step-by-Step)
 
 ### အဆင့် ၁ & ၂ — စတင်ဖွင့်ခြင်း + Overview Dashboard
-1. USB Stick ကို စစ်မယ့် Laptop မှာ ထိုးပြီး `FlameLion-DeskCheck-3.5.3.exe` ကို **Right-click → Run as Administrator** နှိပ်ဖွင့်ပါ။
+1. USB Stick ကို စစ်မယ့် Laptop မှာ ထိုးပြီး `FlameLion-DeskCheck-3.5.4.exe` ကို **Right-click → Run as Administrator** နှိပ်ဖွင့်ပါ။
 2. Browser မှာ ပွင့်လာတဲ့ **Overview Dashboard** မှာ အောက်ပါ ၄ ချက်ကို အရင်ကြည့်ပါ —
    - **စက် Spec:** CPU, RAM, SSD/HDD, GPU မှန်/မမှန် တိုက်စစ်ပါ။
    - **Battery Health:** ဘက်ထရီ ကျန်ရှိရာခိုင်နှုန်း (`≥ 85%` ဆို ကောင်းမွန်)။

@@ -1,4 +1,4 @@
-# AGENTS.md — 🦁 FlameLion DeskCheck (v3.5.3)
+# AGENTS.md — 🦁 FlameLion DeskCheck (v3.5.4)
 
 ## Team Roles (8-Agent Pro Swarm)
 - **Model Assignment:** ALL agents (`@pm`/Coordinator, `@sse`, `@design`, `@code`, `@reviewer`, `@auto`, `@hardware-expert`, `@gpu-expert`) run on `gemini-4-neon-low` with small, single-file / single-concern briefs.
