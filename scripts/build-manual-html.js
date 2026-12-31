@@ -67,6 +67,18 @@ function markdownToHtml(md) {
       continue;
     }
 
+    if (trimmed.startsWith('```')) {
+      i++;
+      const codeLines = [];
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
     const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
     if (hMatch) {
       const level = hMatch[1].length;
@@ -347,6 +359,24 @@ function build() {
       padding: 2px 6px;
       border-radius: 4px;
       border: 1px solid var(--border);
+    }
+    pre {
+      margin: 10px 0 14px;
+      padding: 12px 14px;
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 8px;
+      overflow-x: auto;
+      break-inside: avoid;
+    }
+    pre code {
+      background: transparent;
+      color: inherit;
+      border: 0;
+      padding: 0;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-all;
     }
     .table-wrap {
       overflow-x: auto;

@@ -129,3 +129,21 @@
 > ဘက်ထရီဖောင်း **`≤ 35`** · BIOS/MDM Lock သို့ GPU TDR **`≤ 40`** · RAM Error / SMART FAIL / ရေဝင် **`≤ 45`** · GPU/CPU အပူလွန် Auto-Stop သို့ Compute/VRAM Error **`≤ 50`** (တခြားအပိုင်းတွေ ၁၀၀ ရနေလည်း Overall Score ဒီထက် မကျော်တော့ပါ)။
 
 ![Rating Guide GPU Tasks 1–7](docs/images/09_rating_guide_gpu.png)
+
+---
+
+## ၄။ GPU စစ်တဲ့အခါ သိထားသင့်တဲ့ အချက် ၂ ချက်
+
+### ၁) Monitor Hz ထက် FPS ပိုများနေတာ ဘာလို့လဲ? (Offscreen Render / VSync Limit ဖြုတ်ထားခြင်း)
+- ဥပမာ Laptop Screen က **60Hz** သို့မဟုတ် **144Hz** ပဲ ရှိပေမဲ့ Task 4 / Task 5 မှာ FPS က **200–400 FPS** အထိ ပြနိုင်ပါတယ်။
+- App က Screen ရဲ့ VSync ကန့်သတ်ချက်ကို ဖြုတ်ပြီး **Offscreen Render** နဲ့ စစ်ထားလို့ GPU ကို **100% အပြည့်အဝ** ဖိစစ်နိုင်တာပါ — Error မဟုတ်ဘဲ GPU စွမ်းအားအစစ်ကို တိုင်းနေတာ ဖြစ်ပါတယ်။
+
+### ၂) Task Manager နဲ့ App မှာ NVIDIA GPU Load % မတူတတ်ရင် ဘယ်လို ကိုယ်တိုင်စစ်မလဲ?
+- Windows 11 + NVIDIA Laptop တွေမှာ **Hardware-Accelerated GPU Scheduling (HAGS)** ဖွင့်ထားရင် Windows Task Manager ရဲ့ `3D` graph က `10–20%` လောက်ပဲ မှားပြတတ်ပါတယ်။
+- ကျွန်တော်တို့ App က NVIDIA driver sensor (`nvidia-smi`) ကနေ တိုက်ရိုက်ဖတ်လို့ `99–100%` အမှန်ပြတာပါ။
+- ကိုယ်တိုင် Double-Check စစ်ချင်ရင် GPU Stress run နေတုန်း Windows **Command Prompt (`cmd`)** ဖွင့်ပြီး အောက်ပါ command ကို ရိုက်စစ်နိုင်ပါတယ် (Load %, အပူချိန် °C, Watt W, Clock MHz အစစ်တွေ 1 စက္ကန့်တိုင်း ပြပေးပါမယ်) —
+
+```cmd
+nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,power.draw,clocks.gr --format=csv -l 1
+```
+
