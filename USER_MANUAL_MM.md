@@ -1,4 +1,4 @@
-# FlameLion DeskCheck v3.5.2 — အသုံးပြုနည်း လမ်းညွှန် (First Release)
+# FlameLion DeskCheck v3.5.3 — အသုံးပြုနည်း လမ်းညွှန် (First Release)
 
 **Second-hand / Used Laptop ဝယ်မယ့်သူတိုင်း နည်းပညာမကျွမ်းလည်း လွယ်လွယ်ကူကူ စစ်ဆေးနိုင်အောင်** ရေးဆွဲထားတဲ့ Portable စစ်ဆေးရေး Tool ဖြစ်ပါတယ်။ စက်ထဲ Install လုပ်စရာမလိုဘဲ USB Stick ထဲကနေ တိုက်ရိုက်ဖွင့်စစ်ရုံပါပဲ။
 
@@ -9,7 +9,7 @@
 ## ၁။ စစစ်ဆေးရမယ့် အဆင့် ၇ ဆင့် (Step-by-Step)
 
 ### အဆင့် ၁ & ၂ — စတင်ဖွင့်ခြင်း + Overview Dashboard
-1. USB Stick ကို စစ်မယ့် Laptop မှာ ထိုးပြီး `FlameLion-DeskCheck-3.5.2.exe` ကို **Right-click → Run as Administrator** နှိပ်ဖွင့်ပါ။
+1. USB Stick ကို စစ်မယ့် Laptop မှာ ထိုးပြီး `FlameLion-DeskCheck-3.5.3.exe` ကို **Right-click → Run as Administrator** နှိပ်ဖွင့်ပါ။
 2. Browser မှာ ပွင့်လာတဲ့ **Overview Dashboard** မှာ အောက်ပါ ၄ ချက်ကို အရင်ကြည့်ပါ —
    - **စက် Spec:** CPU, RAM, SSD/HDD, GPU မှန်/မမှန် တိုက်စစ်ပါ။
    - **Battery Health:** ဘက်ထရီ ကျန်ရှိရာခိုင်နှုန်း (`≥ 85%` ဆို ကောင်းမွန်)။
@@ -61,6 +61,7 @@ nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,power.draw,clocks.gr --fo
 - **LCD Dead Pixel:** `Launch Fullscreen LCD Test` နှိပ်ပြီး အရောင်ပြောင်းကြည့်ပါ။
 - **Speaker (1m Stereo Music):** `🎵 Play Music (1m)` နှိပ်ပြီး Volume slider (0–100%) နဲ့ `🔊 Stereo (L+R)` / `🔈 Left Only` / `🔉 Right Only` ပြောင်းနားထောင်ပါ (စပီကာအသံကွဲ/တုန်တာနဲ့ ဘယ်/ညာ တစ်ဖက်ပျက်တာ ချက်ချင်းသိနိုင်)။
 - **Microphone (15s Record):** `🎤 Record 15s` နှိပ်ပြီး စကားပြောအသံသွင်း → `▶ Play Recording` နှိပ်ပြီး ပြန်နားထောင်ပါ (အသံတိုး/ဆူ/မိုက်ပျက် ချက်ချင်းသိနိုင်)။
+- **Touchscreen (Fullscreen 12×8):** `👆 Launch Fullscreen Touch Test` နှိပ်ပြီး Screen တစ်ခုလုံး (96 zones, ထောင့် ၄ ထောင့်အပါအဝင်) လက်နဲ့ပွတ်စမ်းပါ → `✅ Pass & Exit` / `❌ Fail & Exit` / `✕ Exit (ESC)` (Touchscreen မပါတဲ့စက်ဆို `N/A`)။
 - **Touchpad & Keyboard Matrix:** Touchpad ဆွဲစမ်းပါ၊ ကီးဘုတ်ခလုတ်တိုင်း နှိပ်ကြည့်ပါ။
 - **Webcam:** `Start Camera` / `Stop` နှိပ်ပြီး ကင်မရာ ပုံကြည်/မကြည် စစ်ပါ။
 
