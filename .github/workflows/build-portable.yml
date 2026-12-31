@@ -41,14 +41,14 @@ jobs:
       - name: Build Windows Portable EXE
         run: npm run build:win
 
-      - name: Build Myanmar User Manual HTML
+      - name: Build Myanmar User Manual PDF
         run: npm run build:manual
 
-      - name: Upload Portable EXE & Manual Artifact
+      - name: Upload Portable EXE & Manual PDF Artifact
         uses: actions/upload-artifact@v6
         with:
           name: FlameLion-DeskCheck-Windows
           path: |
             dist/*.exe
-            dist/FlameLion-DeskCheck-User-Manual-MM.html
+            dist/*.pdf
           if-no-files-found: error

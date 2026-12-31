@@ -3,11 +3,16 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..');
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const VERSION = PKG.version || '3.5.1';
 const INPUT_MD = path.join(ROOT, 'USER_MANUAL_MM.md');
 const OUTPUT_DIR = path.join(ROOT, 'dist');
-const OUTPUT_HTML = path.join(OUTPUT_DIR, 'FlameLion-DeskCheck-User-Manual-MM.html');
+const OUTPUT_HTML = path.join(OUTPUT_DIR, `FlameLion-DeskCheck-User-Manual-MM-v${VERSION}.html`);
+const OUTPUT_PDF = path.join(OUTPUT_DIR, `FlameLion-DeskCheck-User-Manual-MM-v${VERSION}.pdf`);
 
 function escapeHtml(str) {
   return str
@@ -29,7 +34,6 @@ function embedImage(imgRelPath) {
 }
 
 function renderInline(text) {
-  // Handle inline code first so contents inside backticks are not bold-parsed
   const parts = text.split(/(`[^`]+`)/g);
   return parts
     .map((part) => {
@@ -37,7 +41,6 @@ function renderInline(text) {
         return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
       }
       let s = escapeHtml(part);
-      // Bold **text**
       s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
       return s;
     })
@@ -58,14 +61,12 @@ function markdownToHtml(md) {
       continue;
     }
 
-    // Horizontal rule
     if (/^---+$/.test(trimmed)) {
       out.push('<hr>');
       i++;
       continue;
     }
 
-    // Headings
     const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
     if (hMatch) {
       const level = hMatch[1].length;
@@ -74,19 +75,17 @@ function markdownToHtml(md) {
       continue;
     }
 
-    // Standalone image line: ![alt](path)
     const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
       const alt = escapeHtml(imgMatch[1]);
       const dataUri = embedImage(imgMatch[2].trim());
       out.push(
-        `<figure class="screenshot"><img src="${dataUri}" alt="${alt}" loading="lazy"><figcaption>${alt}</figcaption></figure>`
+        `<figure class="screenshot"><img src="${dataUri}" alt="${alt}"><figcaption>${alt}</figcaption></figure>`
       );
       i++;
       continue;
     }
 
-    // Blockquote
     if (trimmed.startsWith('>')) {
       const bqLines = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -97,7 +96,6 @@ function markdownToHtml(md) {
       continue;
     }
 
-    // Table
     if (trimmed.startsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
       const parseRow = (row) =>
         row
@@ -108,7 +106,7 @@ function markdownToHtml(md) {
           .map((c) => c.trim());
 
       const headers = parseRow(lines[i]);
-      i += 2; // skip header & separator
+      i += 2;
       const rows = [];
       while (i < lines.length && lines[i].trim().startsWith('|')) {
         rows.push(parseRow(lines[i]));
@@ -131,7 +129,6 @@ function markdownToHtml(md) {
       continue;
     }
 
-    // Ordered list
     if (/^\d+\.\s+/.test(trimmed)) {
       let html = '<ol>';
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
@@ -144,7 +141,6 @@ function markdownToHtml(md) {
       continue;
     }
 
-    // Unordered list (supports 1 level of nested indented "- ")
     if (/^-\s+/.test(trimmed)) {
       let html = '<ul>';
       while (i < lines.length && /^\s*-\s+/.test(lines[i])) {
@@ -152,7 +148,6 @@ function markdownToHtml(md) {
         const indent = raw.match(/^(\s*)/)[1].length;
         const content = raw.trim().replace(/^-\s+/, '');
         if (indent >= 2 && html.endsWith('</li>')) {
-          // Attach nested list to previous <li>
           html = html.slice(0, -5) + '<ul>';
           while (i < lines.length && /^\s{2,}-\s+/.test(lines[i])) {
             const sub = lines[i].trim().replace(/^-\s+/, '');
@@ -170,7 +165,6 @@ function markdownToHtml(md) {
       continue;
     }
 
-    // Paragraph
     const pLines = [];
     while (
       i < lines.length &&
@@ -186,6 +180,61 @@ function markdownToHtml(md) {
   return out.join('\n');
 }
 
+function findHeadlessBrowser() {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+          'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+          'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+          'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+          'msedge',
+          'chrome',
+        ]
+      : ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'];
+
+  for (const bin of candidates) {
+    if (bin.includes('\\') || bin.includes('/')) {
+      if (fs.existsSync(bin)) return bin;
+    } else {
+      try {
+        execFileSync(process.platform === 'win32' ? 'where' : 'which', [bin], {
+          stdio: 'ignore',
+        });
+        return bin;
+      } catch {
+        // try next
+      }
+    }
+  }
+  return null;
+}
+
+function renderPdf(htmlPath, pdfPath) {
+  const browser = findHeadlessBrowser();
+  if (!browser) {
+    throw new Error(
+      'No headless Edge/Chrome/Chromium browser found to render PDF. Install Edge or Chrome/Chromium.'
+    );
+  }
+  const fileUrl = pathToFileURL(htmlPath).href;
+  const args = [
+    '--headless',
+    '--disable-gpu',
+    '--no-sandbox',
+    `--print-to-pdf=${pdfPath}`,
+    '--print-to-pdf-no-header',
+    fileUrl,
+  ];
+  console.log(`Rendering PDF with ${browser}...`);
+  execFileSync(browser, args, { stdio: 'inherit', timeout: 120000 });
+  if (!fs.existsSync(pdfPath) || fs.statSync(pdfPath).size === 0) {
+    throw new Error(`PDF rendering failed: ${pdfPath} was not created or is empty.`);
+  }
+  const pdfBytes = fs.statSync(pdfPath).size;
+  console.log(`Built ${path.relative(ROOT, pdfPath)} (${(pdfBytes / 1024).toFixed(1)} KB)`);
+}
+
 function build() {
   if (!fs.existsSync(INPUT_MD)) {
     throw new Error(`Input manual not found: ${INPUT_MD}`);
@@ -198,7 +247,7 @@ function build() {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FlameLion DeskCheck v3.5.0 — အသုံးပြုနည်း လမ်းညွှန် (Myanmar User Manual)</title>
+  <title>FlameLion DeskCheck v${VERSION} — အသုံးပြုနည်း လမ်းညွှန် (Myanmar User Manual)</title>
   <style>
     :root {
       --bg: #f8fafc;
@@ -217,7 +266,7 @@ function build() {
       padding: 24px 16px 48px;
       background: var(--bg);
       color: var(--text);
-      font-family: "Pyidaungsu", "Noto Sans Myanmar", "Myanmar Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-family: "Myanmar Text", "Noto Sans Myanmar", "Padauk", "Pyidaungsu", "Segoe UI", system-ui, -apple-system, sans-serif;
       font-size: 15px;
       line-height: 1.75;
     }
@@ -241,10 +290,7 @@ function build() {
       border-radius: 8px;
       cursor: pointer;
       box-shadow: 0 2px 6px rgba(234, 88, 12, 0.25);
-      transition: background 0.15s ease, transform 0.1s ease;
     }
-    .print-btn:hover { background: #c2410c; }
-    .print-btn:active { transform: translateY(1px); }
     .page {
       max-width: 920px;
       margin: 0 auto;
@@ -346,10 +392,6 @@ function build() {
       font-size: 13px;
       color: var(--muted);
     }
-    @media (max-width: 640px) {
-      .page { padding: 20px 16px; }
-      body { padding: 12px 8px 32px; }
-    }
     @page {
       size: A4;
       margin: 12mm;
@@ -361,7 +403,7 @@ function build() {
         font-size: 12px;
         line-height: 1.55;
       }
-      .toolbar { display: none !important; }
+      .toolbar, .print-btn { display: none !important; }
       .page {
         max-width: none;
         border: 0;
@@ -388,6 +430,8 @@ ${bodyHtml}
   fs.writeFileSync(OUTPUT_HTML, html, 'utf8');
   const sizeBytes = fs.statSync(OUTPUT_HTML).size;
   console.log(`Built ${path.relative(ROOT, OUTPUT_HTML)} (${(sizeBytes / 1024).toFixed(1)} KB)`);
+
+  renderPdf(OUTPUT_HTML, OUTPUT_PDF);
 }
 
 build();
