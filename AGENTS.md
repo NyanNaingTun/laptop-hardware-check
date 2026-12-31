@@ -28,4 +28,4 @@
 - **Before coding major features, PM holds a quick alignment discussion with Design, Hardware Expert, GPU Expert & Reviewer and asks the User for approval.**
 - **Mandatory Post-Implementation Review:** After EVERY implementation, `@reviewer` and `@hw-expert` (plus `@gpu-expert` for GPU changes) MUST run unit/integration tests, audit for potential bugs/edge cases, and report review scores + suggestions before shipping.
 - **Reviewer sends bugs directly back to Code until all unit tests (`npm test`) pass.**
-- **Manual `.exe` builds only:** Only trigger Windows Portable `.exe` builds when the user explicitly asks.
+- **Manual `.exe` builds only:** Only trigger Windows Portable `.exe` builds when the user explicitly asks, and **always attach the self-contained Myanmar User Manual (`FlameLion-DeskCheck-User-Manual-MM.html`)** in both the GitHub Actions artifact and Google Drive download links alongside the `.exe`.

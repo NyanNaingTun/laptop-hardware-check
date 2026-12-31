@@ -1,0 +1,393 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const INPUT_MD = path.join(ROOT, 'USER_MANUAL_MM.md');
+const OUTPUT_DIR = path.join(ROOT, 'dist');
+const OUTPUT_HTML = path.join(OUTPUT_DIR, 'FlameLion-DeskCheck-User-Manual-MM.html');
+
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function embedImage(imgRelPath) {
+  const fullPath = path.resolve(ROOT, imgRelPath);
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`Image not found: ${fullPath}`);
+  }
+  const ext = path.extname(fullPath).toLowerCase().replace('.', '') || 'png';
+  const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
+  const b64 = fs.readFileSync(fullPath).toString('base64');
+  return `data:${mime};base64,${b64}`;
+}
+
+function renderInline(text) {
+  // Handle inline code first so contents inside backticks are not bold-parsed
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+        return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
+      }
+      let s = escapeHtml(part);
+      // Bold **text**
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      return s;
+    })
+    .join('');
+}
+
+function markdownToHtml(md) {
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^---+$/.test(trimmed)) {
+      out.push('<hr>');
+      i++;
+      continue;
+    }
+
+    // Headings
+    const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (hMatch) {
+      const level = hMatch[1].length;
+      out.push(`<h${level}>${renderInline(hMatch[2])}</h${level}>`);
+      i++;
+      continue;
+    }
+
+    // Standalone image line: ![alt](path)
+    const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      const alt = escapeHtml(imgMatch[1]);
+      const dataUri = embedImage(imgMatch[2].trim());
+      out.push(
+        `<figure class="screenshot"><img src="${dataUri}" alt="${alt}" loading="lazy"><figcaption>${alt}</figcaption></figure>`
+      );
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (trimmed.startsWith('>')) {
+      const bqLines = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        bqLines.push(lines[i].trim().replace(/^>\s?/, ''));
+        i++;
+      }
+      out.push(`<blockquote>${bqLines.map((l) => renderInline(l)).join('<br>')}</blockquote>`);
+      continue;
+    }
+
+    // Table
+    if (trimmed.startsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+      const parseRow = (row) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+
+      const headers = parseRow(lines[i]);
+      i += 2; // skip header & separator
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseRow(lines[i]));
+        i++;
+      }
+      let tableHtml = '<div class="table-wrap"><table><thead><tr>';
+      for (const h of headers) {
+        tableHtml += `<th>${renderInline(h)}</th>`;
+      }
+      tableHtml += '</tr></thead><tbody>';
+      for (const r of rows) {
+        tableHtml += '<tr>';
+        for (let c = 0; c < headers.length; c++) {
+          tableHtml += `<td>${renderInline(r[c] || '')}</td>`;
+        }
+        tableHtml += '</tr>';
+      }
+      tableHtml += '</tbody></table></div>';
+      out.push(tableHtml);
+      continue;
+    }
+
+    // Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      let html = '<ol>';
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const content = lines[i].trim().replace(/^\d+\.\s+/, '');
+        html += `<li>${renderInline(content)}</li>`;
+        i++;
+      }
+      html += '</ol>';
+      out.push(html);
+      continue;
+    }
+
+    // Unordered list (supports 1 level of nested indented "- ")
+    if (/^-\s+/.test(trimmed)) {
+      let html = '<ul>';
+      while (i < lines.length && /^\s*-\s+/.test(lines[i])) {
+        const raw = lines[i];
+        const indent = raw.match(/^(\s*)/)[1].length;
+        const content = raw.trim().replace(/^-\s+/, '');
+        if (indent >= 2 && html.endsWith('</li>')) {
+          // Attach nested list to previous <li>
+          html = html.slice(0, -5) + '<ul>';
+          while (i < lines.length && /^\s{2,}-\s+/.test(lines[i])) {
+            const sub = lines[i].trim().replace(/^-\s+/, '');
+            html += `<li>${renderInline(sub)}</li>`;
+            i++;
+          }
+          html += '</ul></li>';
+        } else {
+          html += `<li>${renderInline(content)}</li>`;
+          i++;
+        }
+      }
+      html += '</ul>';
+      out.push(html);
+      continue;
+    }
+
+    // Paragraph
+    const pLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,3}\s+|---+$|>|\||\d+\.\s+|-\s+|!\[)/.test(lines[i].trim())
+    ) {
+      pLines.push(lines[i].trim());
+      i++;
+    }
+    out.push(`<p>${pLines.map((l) => renderInline(l)).join(' ')}</p>`);
+  }
+
+  return out.join('\n');
+}
+
+function build() {
+  if (!fs.existsSync(INPUT_MD)) {
+    throw new Error(`Input manual not found: ${INPUT_MD}`);
+  }
+  const md = fs.readFileSync(INPUT_MD, 'utf8');
+  const bodyHtml = markdownToHtml(md);
+
+  const html = `<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlameLion DeskCheck v3.5.0 — အသုံးပြုနည်း လမ်းညွှန် (Myanmar User Manual)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --paper: #ffffff;
+      --text: #1e293b;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #ea580c;
+      --accent-soft: #fff7ed;
+      --code-bg: #f1f5f9;
+      --th-bg: #f8fafc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Pyidaungsu", "Noto Sans Myanmar", "Myanmar Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 15px;
+      line-height: 1.75;
+    }
+    .toolbar {
+      max-width: 920px;
+      margin: 0 auto 14px;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 10px;
+    }
+    .print-btn {
+      appearance: none;
+      border: 1px solid #c2410c;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(234, 88, 12, 0.25);
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .print-btn:hover { background: #c2410c; }
+    .print-btn:active { transform: translateY(1px); }
+    .page {
+      max-width: 920px;
+      margin: 0 auto;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 36px 40px;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.65rem;
+      line-height: 1.4;
+      color: #0f172a;
+      border-bottom: 3px solid var(--accent);
+      padding-bottom: 12px;
+    }
+    h2 {
+      margin-top: 30px;
+      font-size: 1.25rem;
+      color: #0f172a;
+      border-left: 4px solid var(--accent);
+      padding-left: 10px;
+    }
+    h3 {
+      margin-top: 22px;
+      font-size: 1.05rem;
+      color: #c2410c;
+    }
+    p { margin: 10px 0; }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 26px 0;
+    }
+    blockquote {
+      margin: 14px 0;
+      padding: 12px 16px;
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      border-radius: 6px;
+      color: #7c2d12;
+    }
+    ul, ol {
+      margin: 8px 0 12px;
+      padding-left: 24px;
+    }
+    li { margin: 4px 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--code-bg);
+      color: #0f172a;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      background: var(--paper);
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--th-bg);
+      font-weight: 700;
+      color: #0f172a;
+    }
+    tbody tr:nth-child(even) { background: #fcfcfd; }
+    figure.screenshot {
+      margin: 16px 0 22px;
+      padding: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      text-align: center;
+      break-inside: avoid;
+    }
+    figure.screenshot img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      display: block;
+      margin: 0 auto;
+    }
+    figure.screenshot figcaption {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    @media (max-width: 640px) {
+      .page { padding: 20px 16px; }
+      body { padding: 12px 8px 32px; }
+    }
+    @page {
+      size: A4;
+      margin: 12mm;
+    }
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+        font-size: 12px;
+        line-height: 1.55;
+      }
+      .toolbar { display: none !important; }
+      .page {
+        max-width: none;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+        box-shadow: none;
+      }
+      table, figure.screenshot, blockquote { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="print-btn" type="button" onclick="window.print()">🖨️ Print / Save PDF</button>
+  </div>
+  <main class="page">
+${bodyHtml}
+  </main>
+</body>
+</html>
+`;
+
+  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+  fs.writeFileSync(OUTPUT_HTML, html, 'utf8');
+  const sizeBytes = fs.statSync(OUTPUT_HTML).size;
+  console.log(`Built ${path.relative(ROOT, OUTPUT_HTML)} (${(sizeBytes / 1024).toFixed(1)} KB)`);
+}
+
+build();

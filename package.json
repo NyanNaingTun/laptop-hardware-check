@@ -8,6 +8,7 @@
     "server": "node server/index.js",
     "dev": "node server/index.js",
     "test": "node tests/scoring.test.js",
+    "build:manual": "node scripts/build-manual-html.js",
     "build:win": "electron-builder --win portable",
     "build:linux": "electron-builder --linux AppImage",
     "build:mac": "electron-builder --mac dmg"
