@@ -1738,6 +1738,8 @@ function buildPdfReportHtml() {
 document.getElementById('btnRescan').addEventListener('click', async () => {
   if (!confirm('Clear all saved test results, graphs & scores and re-scan hardware from scratch?')) return;
   stopMediaStreams();
+  if (typeof closeTouchFullscreen === 'function') closeTouchFullscreen();
+  if (typeof resetTouchFsGrid === 'function') resetTouchFsGrid();
   if (gpuVramRunning) gpuVramAbortRequested = true;
   if (gpuAuxTaskRunning) gpuAuxTaskRunning.abort = true;
   if (_sessionSaveTimer) { clearTimeout(_sessionSaveTimer); _sessionSaveTimer = null; }
@@ -5056,20 +5058,138 @@ tpZone.addEventListener('wheel', (e) => {
   tpLog.textContent = `Scroll detected: deltaY=${Math.round(e.deltaY)}`;
 });
 
-// Touchscreen Test
+// Touchscreen Test (Fullscreen Edge-to-Edge 12x8 = 96-cell Grid)
+const TOUCH_FS_TOTAL = 96;
 const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-document.getElementById('touchDetect').textContent = hasTouch
-  ? `Touchscreen Detected (Max Touch Points: ${navigator.maxTouchPoints}) — Tap all cells:`
-  : 'No Touchscreen Detected (Click cells to test pointer):';
-const touchGrid = document.getElementById('touchGrid');
-for (let i = 0; i < 15; i++) {
-  const cell = document.createElement('div');
-  cell.className = 'touch-cell';
-  const hit = () => cell.classList.add('hit');
-  cell.addEventListener('touchstart', hit, { passive: true });
-  cell.addEventListener('mousedown', hit);
-  touchGrid.appendChild(cell);
+const touchDetectEl = document.getElementById('touchDetect');
+if (touchDetectEl) {
+  touchDetectEl.textContent = hasTouch
+    ? `Touchscreen Detected (Max Touch Points: ${navigator.maxTouchPoints}) — Drag across all 96 zones including corners & edges:`
+    : 'No Touchscreen Detected (You can still test with mouse/stylus drag or mark N/A):';
 }
+
+const touchFsOverlay = document.getElementById('touchFullscreenOverlay');
+const touchFsGrid = document.getElementById('touchFsGrid');
+const touchFsCounter = document.getElementById('touchFsCounter');
+const touchSummaryEl = document.getElementById('touchSummary');
+const btnTouchFullscreen = document.getElementById('btnTouchFullscreen');
+const btnTouchFsReset = document.getElementById('btnTouchFsReset');
+const btnTouchFsPass = document.getElementById('btnTouchFsPass');
+const btnTouchFsFail = document.getElementById('btnTouchFsFail');
+const btnTouchFsClose = document.getElementById('btnTouchFsClose');
+
+let touchFsCount = 0;
+
+function updateTouchFsProgress() {
+  const pct = Math.round((touchFsCount / TOUCH_FS_TOTAL) * 100);
+  if (touchFsCounter) {
+    if (touchFsCount >= TOUCH_FS_TOTAL) {
+      touchFsCounter.textContent = '✅ 100% Full Screen Touched!';
+      touchFsCounter.classList.add('complete');
+    } else {
+      touchFsCounter.textContent = `${touchFsCount} / ${TOUCH_FS_TOTAL} (${pct}%)`;
+      touchFsCounter.classList.remove('complete');
+    }
+  }
+  if (touchSummaryEl) {
+    touchSummaryEl.textContent = touchFsCount === 0
+      ? 'Tap button to test entire screen edge-to-edge'
+      : `${touchFsCount} / ${TOUCH_FS_TOTAL} zones touched (${pct}%)`;
+  }
+}
+
+function buildTouchFsGrid() {
+  if (!touchFsGrid || touchFsGrid.childElementCount >= TOUCH_FS_TOTAL) return;
+  touchFsGrid.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < TOUCH_FS_TOTAL; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'touch-fs-cell';
+    frag.appendChild(cell);
+  }
+  touchFsGrid.appendChild(frag);
+}
+
+function markTouchCellAt(clientX, clientY) {
+  const el = document.elementFromPoint(clientX, clientY);
+  if (!el || !el.classList.contains('touch-fs-cell') || el.classList.contains('touched')) return;
+  el.classList.add('touched');
+  touchFsCount++;
+  updateTouchFsProgress();
+}
+
+function resetTouchFsGrid() {
+  if (touchFsGrid) {
+    touchFsGrid.querySelectorAll('.touch-fs-cell.touched').forEach(c => c.classList.remove('touched'));
+  }
+  touchFsCount = 0;
+  updateTouchFsProgress();
+}
+
+function closeTouchFullscreen() {
+  if (touchFsOverlay && !touchFsOverlay.classList.contains('hidden')) {
+    touchFsOverlay.classList.add('hidden');
+  }
+  if (document.fullscreenElement === touchFsOverlay && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+function finishTouchFullscreen(status) {
+  const group = document.querySelector('.pf-btns[data-test="touchscreen"]');
+  if (group) setInteractive('touchscreen', status, group);
+  closeTouchFullscreen();
+}
+
+if (btnTouchFullscreen && touchFsOverlay) {
+  btnTouchFullscreen.addEventListener('click', () => {
+    buildTouchFsGrid();
+    updateTouchFsProgress();
+    touchFsOverlay.classList.remove('hidden');
+    touchFsOverlay.requestFullscreen?.().catch(() => {});
+  });
+}
+
+if (touchFsOverlay) {
+  const handleTouchEvent = (e) => {
+    if (e.target && e.target.closest('.touch-fs-hud')) return;
+    e.preventDefault();
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      markTouchCellAt(t.clientX, t.clientY);
+    }
+  };
+  touchFsOverlay.addEventListener('touchstart', handleTouchEvent, { passive: false });
+  touchFsOverlay.addEventListener('touchmove', handleTouchEvent, { passive: false });
+
+  touchFsOverlay.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest('.touch-fs-hud')) return;
+    markTouchCellAt(e.clientX, e.clientY);
+  });
+  touchFsOverlay.addEventListener('pointermove', (e) => {
+    if (e.target && e.target.closest('.touch-fs-hud')) return;
+    if (e.buttons > 0 || e.pointerType === 'touch' || e.pointerType === 'pen') {
+      markTouchCellAt(e.clientX, e.clientY);
+    }
+  });
+}
+
+btnTouchFsReset?.addEventListener('click', resetTouchFsGrid);
+btnTouchFsPass?.addEventListener('click', () => finishTouchFullscreen('pass'));
+btnTouchFsFail?.addEventListener('click', () => finishTouchFullscreen('fail'));
+btnTouchFsClose?.addEventListener('click', closeTouchFullscreen);
+
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && touchFsOverlay && !touchFsOverlay.classList.contains('hidden')) {
+    touchFsOverlay.classList.add('hidden');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && touchFsOverlay && !touchFsOverlay.classList.contains('hidden')) {
+    closeTouchFullscreen();
+  }
+});
 
 // Keyboard Matrix Test
 const testedKeys = new Set();

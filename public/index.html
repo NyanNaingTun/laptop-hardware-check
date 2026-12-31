@@ -783,7 +783,10 @@
               </div>
             </div>
             <div id="touchDetect" class="muted" style="margin-bottom:8px;">Detecting touch capability...</div>
-            <div id="touchGrid" class="touch-grid"></div>
+            <div class="row-gap" style="margin-top:8px;">
+              <button id="btnTouchFullscreen" class="btn btn-primary" type="button">👆 Launch Fullscreen Touch Test</button>
+              <span id="touchSummary" class="mono muted">Tap button to test entire screen edge-to-edge</span>
+            </div>
           </div>
 
           <!-- Keyboard -->
@@ -1023,6 +1026,18 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Edge-to-Edge Touchscreen Test Overlay -->
+  <div id="touchFullscreenOverlay" class="touch-fs-overlay hidden" role="dialog" aria-label="Fullscreen Touchscreen Test">
+    <div id="touchFsGrid" class="touch-fs-grid"></div>
+    <div class="touch-fs-hud">
+      <span id="touchFsCounter" class="touch-fs-counter">0 / 96 (0%)</span>
+      <button id="btnTouchFsReset" type="button" class="btn-hud">🔄 Reset</button>
+      <button id="btnTouchFsPass" type="button" class="btn-hud btn-hud-pass">✅ Pass &amp; Exit</button>
+      <button id="btnTouchFsFail" type="button" class="btn-hud btn-hud-fail">❌ Fail &amp; Exit</button>
+      <button id="btnTouchFsClose" type="button" class="btn-hud">✕ Exit (ESC)</button>
     </div>
   </div>
 
