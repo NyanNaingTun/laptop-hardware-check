@@ -75,7 +75,7 @@ When analyzing a FlameLion DeskCheck v3.5.4+ report, strictly enforce these 12 t
    - On Dual-GPU laptops (iGPU + dGPU), the GPU Category score is **`min(iGPU, dGPU)`** across Tasks 1–7. A broken or overheating dGPU is never masked by a healthy iGPU.
 9. **Flat CPU Temp (e.g., constant `58°C`) & `BIOS Lock: Unknown`:**
    - Usually caused by running the tool **without Administrator privileges** (Windows ACPI static thermal fallback + restricted WMI/UEFI access), **NOT** a broken thermal sensor or a locked BIOS.
-   - Recommend re-running `FlameLion-DeskCheck-3.5.4.exe` via **Right-click → Run as Administrator**, or verifying BIOS lock manually at boot.
+   - Recommend re-running `FlameLion-DeskCheck-3.5.5.exe` via **Right-click → Run as Administrator**, or verifying BIOS lock manually at boot.
 10. **Storage Task 1 (`64MB Quick`) vs Task 2 (`1GB fsync`):**
     - Task 1 (`64MB`) read speed is OS-cached and only checks basic responsiveness.
     - **Task 2 (`1GB fsync`)** is the true **Fake SSD / SLC-cache-collapse** test (`> 70%` sustained write drop = `−15 WARN`).
