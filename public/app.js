@@ -792,7 +792,9 @@ document.querySelectorAll('.phys-btns').forEach(group => {
 });
 
 // --- v3.5.0 Zero-Lag Inline SVG Graph Engine (High-Contrast Dark UI & Light PDF) ---
-const MAX_GRAPH_POINTS = 300;
+const MAX_RAW_GRAPH_POINTS = 3600; // 1 full hour at 1Hz
+const MAX_SAVED_GRAPH_POINTS = 360; // Compacted full-timeline budget for localStorage / /api/session
+const MAX_SVG_PLOT_POINTS = 240; // Peak-preserving min-max SVG plotting threshold
 const sessionGraphs = {
   cpuHeat: [],
   gpuIgpu: [],
@@ -835,11 +837,106 @@ const GRAPH_PALETTE = {
   }
 };
 
+function downsampleGraphPoints(arr, maxPoints) {
+  if (!Array.isArray(arr) || maxPoints <= 0) return [];
+  if (arr.length <= maxPoints) return arr.slice();
+  if (maxPoints === 1) return [arr[0]];
+  const out = [];
+  const lastIdx = arr.length - 1;
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = i === maxPoints - 1
+      ? lastIdx
+      : Math.round((i / (maxPoints - 1)) * lastIdx);
+    out.push(arr[idx]);
+  }
+  return out;
+}
+
+function downsampleSeriesMinMax(values, maxPoints = MAX_SVG_PLOT_POINTS) {
+  if (!Array.isArray(values)) return [];
+  const finitePts = [];
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      finitePts.push({ origIdx: i, val: v });
+    }
+  }
+  if (finitePts.length <= maxPoints || maxPoints < 3) return finitePts;
+
+  const out = [finitePts[0]];
+  const innerStart = 1;
+  const innerEnd = finitePts.length - 1;
+  const innerCount = innerEnd - innerStart;
+  const bucketCount = Math.max(1, Math.floor((maxPoints - 2) / 2));
+
+  for (let b = 0; b < bucketCount; b++) {
+    const start = innerStart + Math.floor((b * innerCount) / bucketCount);
+    const end = innerStart + Math.floor(((b + 1) * innerCount) / bucketCount);
+    if (start >= end) continue;
+    let minPt = finitePts[start];
+    let maxPt = finitePts[start];
+    for (let j = start + 1; j < end; j++) {
+      const p = finitePts[j];
+      if (p.val < minPt.val) minPt = p;
+      if (p.val > maxPt.val) maxPt = p;
+    }
+    if (minPt.origIdx === maxPt.origIdx) {
+      out.push(minPt);
+    } else if (minPt.origIdx < maxPt.origIdx) {
+      out.push(minPt, maxPt);
+    } else {
+      out.push(maxPt, minPt);
+    }
+  }
+
+  out.push(finitePts[finitePts.length - 1]);
+  return out;
+}
+
+function formatElapsedTimeLabel(seconds, totalDurationSec = 0) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '';
+  const s = Math.max(0, Math.round(seconds));
+  if (totalDurationSec >= 60) {
+    const mins = Math.floor(s / 60);
+    const secs = s % 60;
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${s}s`;
+}
+
+function buildElapsedXLabels(pts) {
+  if (!Array.isArray(pts) || !pts.length) return [];
+  let maxT = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const t = pts[i]?.t;
+    if (typeof t === 'number' && Number.isFinite(t) && t > maxT) maxT = t;
+  }
+  return pts.map(p => (
+    typeof p?.t === 'number' && Number.isFinite(p.t)
+      ? formatElapsedTimeLabel(p.t, maxT)
+      : (p?.label || '')
+  ));
+}
+
+function compactSessionGraphs(graphs, maxPoints = MAX_SAVED_GRAPH_POINTS) {
+  const out = {};
+  for (const [k, arr] of Object.entries(graphs || {})) {
+    if (!Array.isArray(arr)) {
+      out[k] = [];
+      continue;
+    }
+    out[k] = arr.length > maxPoints ? downsampleGraphPoints(arr, maxPoints) : arr.slice();
+  }
+  return out;
+}
+
 function pushGraphPoint(arr, pt) {
   if (!Array.isArray(arr)) return;
   arr.push(pt);
-  if (arr.length > MAX_GRAPH_POINTS) {
-    arr.splice(0, arr.length - MAX_GRAPH_POINTS);
+  if (arr.length > MAX_RAW_GRAPH_POINTS) {
+    const compacted = downsampleGraphPoints(arr, MAX_RAW_GRAPH_POINTS);
+    arr.length = 0;
+    for (let i = 0; i < compacted.length; i++) arr.push(compacted[i]);
   }
 }
 
@@ -915,10 +1012,18 @@ function buildSvgGraphHtml(series, opts = {}) {
   const xLabels = Array.isArray(opts.xLabels) && opts.xLabels.length ? opts.xLabels : [];
   let xAxisHtml = '';
   if (xLabels.length >= 2) {
-    const midIdx = Math.floor((xLabels.length - 1) / 2);
-    const idxs = xLabels.length === 2 ? [0, 1] : [0, midIdx, xLabels.length - 1];
+    const lastIdx = xLabels.length - 1;
+    let idxs;
+    if (width >= 500 && xLabels.length >= 5) {
+      const raw = [0, Math.round(lastIdx * 0.25), Math.round(lastIdx * 0.5), Math.round(lastIdx * 0.75), lastIdx];
+      idxs = raw.filter((v, i, a) => i === 0 || v !== a[i - 1]);
+    } else if (xLabels.length === 2) {
+      idxs = [0, 1];
+    } else {
+      idxs = [0, Math.floor(lastIdx / 2), lastIdx];
+    }
     xAxisHtml = idxs.map((i, pos) => {
-      const x = padL + (i / Math.max(xLabels.length - 1, 1)) * plotW;
+      const x = padL + (i / Math.max(lastIdx, 1)) * plotW;
       const anchor = pos === 0 ? 'start' : pos === idxs.length - 1 ? 'end' : 'middle';
       return `<text x="${x.toFixed(1)}" y="${height - 4}" text-anchor="${anchor}" font-size="9" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[i]}</text>`;
     }).join('');
@@ -926,26 +1031,7 @@ function buildSvgGraphHtml(series, opts = {}) {
     xAxisHtml = `<text x="${padL}" y="${height - 4}" text-anchor="start" font-size="9" fill="${axisColor}" font-family="system-ui,sans-serif">${xLabels[0]}</text>`;
   }
 
-  const linesHtml = validSeries.map(s => {
-    const pts = [];
-    const n = Math.max(maxLen - 1, 1);
-    s.values.forEach((v, i) => {
-      if (typeof v !== 'number' || !Number.isFinite(v)) return;
-      const x = padL + (maxLen === 1 ? plotW / 2 : (i / n) * plotW);
-      const y = toY(Math.max(minY, Math.min(maxY, v)));
-      pts.push({ x, y });
-    });
-    if (!pts.length) return '';
-    if (pts.length === 1) {
-      return `<circle cx="${pts[0].x.toFixed(1)}" cy="${pts[0].y.toFixed(1)}" r="3.5" fill="${s.color}" />`;
-    }
-    const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-    const dots = pts.length <= 12
-      ? pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="${s.color}" />`).join('')
-      : '';
-    return `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />${dots}`;
-  }).join('');
-
+  // Compute legend stats from 100% of raw points BEFORE downsampling for SVG polyline rendering
   const legendHtml = validSeries.map(s => {
     const nums = s.values.filter(v => typeof v === 'number' && Number.isFinite(v));
     const latest = nums[nums.length - 1];
@@ -967,6 +1053,24 @@ function buildSvgGraphHtml(series, opts = {}) {
       + `<span class="svg-graph-dot" style="width:8px;height:8px;border-radius:50%;display:inline-block;background:${s.color};"></span>`
       + `<span><strong>${s.name}:</strong> ${statText}</span>`
       + `</span>`;
+  }).join('');
+
+  const linesHtml = validSeries.map(s => {
+    const n = Math.max(maxLen - 1, 1);
+    const sampled = downsampleSeriesMinMax(s.values, MAX_SVG_PLOT_POINTS);
+    const pts = sampled.map(p => ({
+      x: padL + (maxLen === 1 ? plotW / 2 : (p.origIdx / n) * plotW),
+      y: toY(Math.max(minY, Math.min(maxY, p.val)))
+    }));
+    if (!pts.length) return '';
+    if (pts.length === 1) {
+      return `<circle cx="${pts[0].x.toFixed(1)}" cy="${pts[0].y.toFixed(1)}" r="3.5" fill="${s.color}" />`;
+    }
+    const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const dots = pts.length <= 12
+      ? pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="${s.color}" />`).join('')
+      : '';
+    return `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${poly}" />${dots}`;
   }).join('');
 
   const wrapStyle = theme === 'light'
@@ -1072,7 +1176,7 @@ function getCpuTask2GraphHtml(theme = 'dark') {
     },
     { title: 'CPU Load (%)', name: 'Load', color: pal.gpuLoad, unit: '%', values: pts.map(p => p.load), minY: 0, maxY: 100 }
   ], {
-    xLabels: pts.map(p => `${p.t}s`),
+    xLabels: buildElapsedXLabels(pts),
     theme
   });
 }
@@ -1116,7 +1220,7 @@ function getGpuTaskGraphHtml(slotKey, theme = 'dark', titleOverride = '') {
     });
   }
   return buildMiniGraphGridHtml(titleOverride || defaultTitle, panels, {
-    xLabels: pts.map(p => `${p.t}s`),
+    xLabels: buildElapsedXLabels(pts),
     theme
   });
 }
@@ -1197,7 +1301,7 @@ function getGpuTask3GraphHtml(slotOrTheme = 'dark', themeArg = 'dark', titleOver
   }
 
   return buildMiniGraphGridHtml(titleOverride || defaultTitle, panels, {
-    xLabels: pts.map(p => `${p.t}s`),
+    xLabels: buildElapsedXLabels(pts),
     theme
   });
 }
@@ -5445,7 +5549,7 @@ function buildSessionPayload(opts = {}) {
     sessionRemarks,
     gpuSlotStatus,
     savedStressResults,
-    sessionGraphs,
+    sessionGraphs: compactSessionGraphs(sessionGraphs, MAX_SAVED_GRAPH_POINTS),
     physicalFlags: collectPhysicalFlags(),
     boardResults: collectBoardResults(),
     ...(opts.reopenTab ? { reopenTab: opts.reopenTab } : {}),
@@ -5458,15 +5562,7 @@ function trimPayloadForBeacon(payload, maxBytes = 56000) {
   let json = JSON.stringify(payload);
   if (utf8Len(json) <= maxBytes) return payload;
 
-  const trimmed = { ...payload, sessionGraphs: {} };
-  for (const [k, arr] of Object.entries(payload.sessionGraphs || {})) {
-    if (!Array.isArray(arr)) {
-      trimmed.sessionGraphs[k] = [];
-      continue;
-    }
-    const stride = Math.max(2, Math.ceil(arr.length / 40));
-    trimmed.sessionGraphs[k] = arr.filter((_, idx) => idx % stride === 0 || idx === arr.length - 1);
-  }
+  const trimmed = { ...payload, sessionGraphs: compactSessionGraphs(payload.sessionGraphs, 40) };
   json = JSON.stringify(trimmed);
   if (utf8Len(json) <= maxBytes) return trimmed;
 
@@ -5606,7 +5702,10 @@ async function restoreSessionState() {
     if (parsed.sessionGraphs && typeof parsed.sessionGraphs === 'object') {
       ['cpuHeat', 'gpuIgpu', 'gpuDgpu', 'gpuCombined', 'gpuCombinedIgpu', 'gpuCombinedDgpu', 'ramDeep', 'diskSustained'].forEach(k => {
         if (Array.isArray(parsed.sessionGraphs[k])) {
-          sessionGraphs[k] = parsed.sessionGraphs[k].slice(-MAX_GRAPH_POINTS);
+          const savedArr = parsed.sessionGraphs[k];
+          sessionGraphs[k] = savedArr.length > MAX_RAW_GRAPH_POINTS
+            ? downsampleGraphPoints(savedArr, MAX_RAW_GRAPH_POINTS)
+            : savedArr.slice();
         }
       });
     }

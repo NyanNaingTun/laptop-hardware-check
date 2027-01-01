@@ -1885,6 +1885,111 @@ function postJson(port, path, body) {
     assert.strictEqual(normalizeProgress(NaN, 'Invalid').pct, null);
   });
 
+  // --- Full-Timeline Graph Engine Unit Tests (Start -> Middle -> End) ---
+  function loadAppGraphHelpers() {
+    const vm = require('vm');
+    const appSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    const startMarker = '// --- v3.5.0 Zero-Lag Inline SVG Graph Engine';
+    const endMarker = 'function buildMiniGraphGridHtml(';
+    const startIdx = appSrc.indexOf(startMarker);
+    const endIdx = appSrc.indexOf(endMarker, startIdx);
+    assert.ok(startIdx !== -1 && endIdx > startIdx, 'Could not locate graph engine block in public/app.js');
+    const snippet = appSrc.slice(startIdx, endIdx)
+      + '\nmodule.exports = { MAX_RAW_GRAPH_POINTS, MAX_SAVED_GRAPH_POINTS, MAX_SVG_PLOT_POINTS, downsampleGraphPoints, downsampleSeriesMinMax, formatElapsedTimeLabel, buildElapsedXLabels, compactSessionGraphs, pushGraphPoint, buildSvgGraphHtml };';
+    const sandbox = { module: { exports: {} } };
+    vm.runInNewContext(snippet, sandbox);
+    return sandbox.module.exports;
+  }
+
+  test('pushGraphPoint & compactSessionGraphs retain Start (t=0), Middle (t=900), and End (t=1800) on 30-min run', () => {
+    const g = loadAppGraphHelpers();
+    assert.strictEqual(g.MAX_RAW_GRAPH_POINTS, 3600);
+    assert.strictEqual(g.MAX_SAVED_GRAPH_POINTS, 360);
+
+    const arr = [];
+    for (let t = 0; t <= 1800; t++) {
+      g.pushGraphPoint(arr, { t, temp: 70 + (t % 10), load: 95 });
+    }
+    // 1801 points (t=0..1800) must all be retained without truncation
+    assert.strictEqual(arr.length, 1801);
+    assert.strictEqual(arr[0].t, 0);
+    assert.strictEqual(arr[900].t, 900);
+    assert.strictEqual(arr[1800].t, 1800);
+
+    // Compacting for localStorage / /api/session keeps Start, Middle, and End
+    const compacted = g.compactSessionGraphs({ cpuHeat: arr }).cpuHeat;
+    assert.strictEqual(compacted.length, 360);
+    assert.strictEqual(compacted[0].t, 0);
+    assert.strictEqual(compacted[compacted.length - 1].t, 1800);
+    const midPt = compacted[Math.floor(compacted.length / 2)];
+    assert.ok(Math.abs(midPt.t - 900) <= 10, `Expected middle point near t=900, got t=${midPt.t}`);
+
+    // Exceeding MAX_RAW_GRAPH_POINTS (3600) evenly decimates instead of dropping Start
+    const longArr = [];
+    for (let t = 0; t <= 4000; t++) {
+      g.pushGraphPoint(longArr, { t, temp: 75 });
+    }
+    assert.strictEqual(longArr.length, 3600);
+    assert.strictEqual(longArr[0].t, 0, 'Start point t=0 must never be dropped');
+    assert.strictEqual(longArr[longArr.length - 1].t, 4000, 'End point t=4000 must be preserved');
+  });
+
+  test('downsampleSeriesMinMax & buildSvgGraphHtml preserve mid-run spike in legend and SVG polyline', () => {
+    const g = loadAppGraphHelpers();
+    const pts = [];
+    for (let t = 0; t <= 1800; t++) {
+      let temp = 72;
+      if (t === 900) temp = 99; // sharp spike in the exact middle of a 30-min run
+      if (t === 905) temp = 42; // sharp drop right after
+      pts.push({ t, temp });
+    }
+    const values = pts.map(p => p.temp);
+    const sampled = g.downsampleSeriesMinMax(values, g.MAX_SVG_PLOT_POINTS);
+    assert.ok(sampled.length <= g.MAX_SVG_PLOT_POINTS, `Expected <= ${g.MAX_SVG_PLOT_POINTS} sampled points, got ${sampled.length}`);
+    assert.strictEqual(sampled[0].origIdx, 0);
+    assert.strictEqual(sampled[sampled.length - 1].origIdx, 1800);
+    assert.ok(sampled.some(p => p.origIdx === 900 && p.val === 99), 'Mid-run peak (99°C at t=900) must be preserved');
+    assert.ok(sampled.some(p => p.origIdx === 905 && p.val === 42), 'Mid-run drop (42°C at t=905) must be preserved');
+
+    const xLabels = g.buildElapsedXLabels(pts);
+    assert.strictEqual(xLabels[0], '0:00');
+    assert.strictEqual(xLabels[900], '15:00');
+    assert.strictEqual(xLabels[1800], '30:00');
+
+    // Mini card (compact width 280): Start · Mid · End labels + Peak 99°C in legend
+    const miniHtml = g.buildSvgGraphHtml(
+      [{ name: 'Temp', color: '#f97316', unit: '°C', values }],
+      { title: 'CPU Temp (°C)', xLabels, minY: 0, maxY: 110, width: 280, height: 108, mini: true }
+    );
+    assert.ok(miniHtml.includes('Peak 99°C'), 'Mini graph legend must include Peak 99°C from raw points');
+    assert.ok(miniHtml.includes('>0:00</text>'), 'Mini graph must show Start label 0:00');
+    assert.ok(miniHtml.includes('>15:00</text>'), 'Mini graph must show Middle label 15:00');
+    assert.ok(miniHtml.includes('>30:00</text>'), 'Mini graph must show End label 30:00');
+
+    // Full-width graph (width 560): 5 ticks (0%, 25%, 50%, 75%, 100%)
+    const fullHtml = g.buildSvgGraphHtml(
+      [{ name: 'Temp', color: '#f97316', unit: '°C', values }],
+      { title: 'CPU Temp (°C)', xLabels, minY: 0, maxY: 110, width: 560, height: 136, mini: false }
+    );
+    assert.ok(fullHtml.includes('>0:00</text>'));
+    assert.ok(fullHtml.includes('>7:30</text>'));
+    assert.ok(fullHtml.includes('>15:00</text>'));
+    assert.ok(fullHtml.includes('>22:30</text>'));
+    assert.ok(fullHtml.includes('>30:00</text>'));
+  });
+
+  test('formatElapsedTimeLabel & buildElapsedXLabels handle short runs and non-time labels cleanly', () => {
+    const g = loadAppGraphHelpers();
+    assert.strictEqual(g.formatElapsedTimeLabel(0, 45), '0s');
+    assert.strictEqual(g.formatElapsedTimeLabel(30, 45), '30s');
+    assert.strictEqual(g.formatElapsedTimeLabel(0, 900), '0:00');
+    assert.strictEqual(g.formatElapsedTimeLabel(450, 900), '7:30');
+    assert.strictEqual(g.formatElapsedTimeLabel(900, 900), '15:00');
+
+    const ramLabels = g.buildElapsedXLabels([{ label: 'Pass 1' }, { label: 'Pass 2' }]);
+    assert.deepStrictEqual(ramLabels, ['Pass 1', 'Pass 2']);
+  });
+
   console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 })();
